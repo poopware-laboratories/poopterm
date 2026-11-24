@@ -109,6 +109,21 @@ packaging files through `scripts/release.py`, in the release commit.
 - **AUR.** Publish `packaging/arch/PKGBUILD` (with a generated `.SRCINFO`)
   to the AUR from the release job, with its own deploy key.
 
+## Windows port
+
+A native Windows backend behind the existing `sys` contract, with ConPTY for
+shells and the software renderer first; the POSIX path stays as it is. The
+plan, the ConPTY differences and the tests are in
+[windows](docs/windows.md). Work lands in this order, one pull request each:
+
+- `sys` contract and a Windows handle type, so the core compiles for
+  `x86_64-pc-windows-msvc` with the PTY and window still stubbed.
+- Memory mappings and font discovery on Windows.
+- ConPTY: pairs, spawning, resize, exit and reaping.
+- Window and software presenter, clipboard, links, desktop paths.
+- Windows CI (tests and clippy), then the optional Vulkan surface and
+  PowerShell shell integration.
+
 ## Build and layout optimizations
 
 Heavier, stable optimizations of the shipped binary and of our data layout.
