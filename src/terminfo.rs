@@ -7,7 +7,7 @@
 //! get `TERM=xterm-256color`.
 use std::path::PathBuf;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod effect_tests;
 #[cfg(test)]
 mod size_tests;

@@ -1,5 +1,9 @@
 //! Who draws the window's title bar and edges on Linux and FreeBSD: the
 //! desktop, or the window itself, in its header bar.
+#![cfg_attr(
+	windows,
+	allow(dead_code, reason = "Linux/FreeBSD window decoration policy")
+)]
 use super::{frame::WindowFrame, window_controls::ButtonLayout};
 use crate::config::Preferences;
 

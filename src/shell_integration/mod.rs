@@ -1,19 +1,19 @@
 //! Shell integration: prompt/command markers (OSC 133), working-directory
 //! reports (OSC 7), and the optional shell hooks that emit them.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod bash_command_tests;
 pub(crate) mod command_line;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod continuation_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod fish_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod host_tests;
 pub(crate) mod inject;
 mod markers;
 #[cfg(test)]
 mod nushell_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 
 use std::path::PathBuf;

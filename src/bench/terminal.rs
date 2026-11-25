@@ -134,7 +134,7 @@ impl Drop for Terminal {
 	}
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) mod tests {
 	use super::*;
 	use crate::pty::device::{self, WindowSize};
