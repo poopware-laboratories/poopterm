@@ -92,6 +92,24 @@ RUSTFLAGS=-Zsanitizer=address ASAN_OPTIONS=detect_leaks=0 CARGO_TARGET_DIR=targe
 	cargo test --target x86_64-unknown-linux-gnu
 ```
 
+## Fuzzing
+
+The tokenizer has a dev-only `cargo-fuzz` target, kept out of the shipped
+binary and of pull-request CI:
+
+```sh
+cd fuzz
+cargo fuzz run tokenizer          # add -- -max_total_time=60 for a timed run
+```
+
+It feeds arbitrary bytes to `vt::Parser` and to vte 0.15 and asserts that
+the event logs match, whole and split at every byte for short inputs, so a
+divergence or a panic names the stream that caused it. The target includes
+the sources it needs with `#[path]`, so the product's dependencies do not
+change. Seeds live in `fuzz/corpus/tokenizer/`, and the test
+`fuzz_seed_corpus_matches_vte` runs the same seeds inside `cargo test`, so
+the harness and its corpus cannot rot unnoticed.
+
 ## Writing emulation tests
 
 Use the helpers at the top of `src/term/tests.rs`:
