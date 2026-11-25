@@ -100,6 +100,7 @@ pub(crate) fn held_mouse_buttons() -> Option<usize> {
 
 /// This process's real user ID, which names its runtime files and finds
 /// its account.
+#[cfg(unix)]
 pub(crate) use crate::sys::user::uid;
 
 #[cfg(all(test, target_os = "linux"))]

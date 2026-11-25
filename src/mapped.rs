@@ -6,18 +6,21 @@
 //! mapped would make reads past its new end fault (`SIGBUS`), as it would in
 //! any program that maps fonts; we accept that for files under the system's
 //! and user's font directories.
-use std::{
-	fs::OpenOptions,
-	io,
-	ops::Deref,
-	os::{fd::AsFd, unix::fs::OpenOptionsExt},
-	path::Path,
-};
+//!
+//! Windows has no `mmap` spelling we use yet, so there the file is read into
+//! memory; the surface is the same, and moving to a section object later is
+//! an implementation detail.
+use std::{io, ops::Deref, path::Path};
 
+#[cfg(unix)]
 use crate::sys::mem::Map;
+#[cfg(unix)]
+use std::{fs::OpenOptions, os::fd::AsFd, os::unix::fs::OpenOptionsExt};
 
+#[cfg(unix)]
 pub(crate) struct Mapped(Map);
 
+#[cfg(unix)]
 impl Mapped {
 	/// Maps the regular file at `path`. Refuses other kinds of file and
 	/// empty ones (`InvalidInput`), as `mmap` cannot map nothing; procfs
@@ -40,14 +43,38 @@ impl Mapped {
 	}
 }
 
+#[cfg(windows)]
+pub(crate) struct Mapped(Vec<u8>);
+
+#[cfg(windows)]
+impl Mapped {
+	/// Reads the regular file at `path`, refusing other kinds of file and
+	/// empty ones (`InvalidInput`), as a mapping would.
+	pub(crate) fn open(path: &Path) -> io::Result<Self> {
+		let metadata = std::fs::metadata(path)?;
+		let refused = || io::Error::from(io::ErrorKind::InvalidInput);
+		if !metadata.is_file() || metadata.len() == 0 {
+			return Err(refused());
+		}
+		std::fs::read(path).map(Self)
+	}
+}
+
 impl Deref for Mapped {
 	type Target = [u8];
 
 	fn deref(&self) -> &[u8] {
-		self.0.bytes()
+		#[cfg(unix)]
+		{
+			self.0.bytes()
+		}
+		#[cfg(windows)]
+		{
+			&self.0
+		}
 	}
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "mapped_tests.rs"]
 mod tests;

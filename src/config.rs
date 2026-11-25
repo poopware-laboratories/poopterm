@@ -70,6 +70,13 @@ pub struct Preferences {
 		all(target_os = "ios", not(test)),
 		expect(dead_code, reason = "iOS draws no title bar")
 	)]
+	#[cfg_attr(
+		windows,
+		allow(
+			dead_code,
+			reason = "window decoration policy is Linux/FreeBSD-specific"
+		)
+	)]
 	pub(crate) decorations: DecorationPreference,
 	/// Whether the window keeps its frame or is just a square.
 	pub(crate) window_frame: WindowFrame,
@@ -255,8 +262,8 @@ fn at_path(operation: &str, path: &Path, error: io::Error) -> io::Error {
 	)
 }
 
-/// Config file location: `$POOPTERM_CONFIG`, then `$XDG_CONFIG_HOME/poopterm`,
-/// then the platform default.
+/// Config file location: `$POOPTERM_CONFIG`, then the platform config
+/// directory, then `./poopterm/config.toml` as a last resort.
 pub fn config_path() -> PathBuf {
 	let override_path = env::var_os("POOPTERM_CONFIG").map(PathBuf::from);
 	let home = home_dir();
@@ -268,7 +275,7 @@ pub fn config_path() -> PathBuf {
 			.map(|home| ios_config_path(&home))
 			.unwrap_or_else(|| PathBuf::from("./poopterm/config.toml"));
 	}
-	user_dir("XDG_CONFIG_HOME", ".config")
+	config_dir()
 		.unwrap_or_else(|| PathBuf::from("./poopterm"))
 		.join("config.toml")
 }
@@ -287,24 +294,45 @@ fn ios_user_dir(home: &Path, xdg: Option<PathBuf>) -> PathBuf {
 		.unwrap_or_else(|| ios_support_dir(home).join("Poopterm"))
 }
 
+/// Per-user configuration directory.
+fn config_dir() -> Option<PathBuf> {
+	#[cfg(windows)]
+	{
+		windows_dir("APPDATA")
+	}
+	#[cfg(not(windows))]
+	user_dir("XDG_CONFIG_HOME", ".config")
+}
+
 /// Per-user data directory for generated files: `$XDG_DATA_HOME/poopterm`
 /// (default `~/.local/share/poopterm`), or the app's `Library/Application Support/Poopterm`
 /// directory on Apple mobile platforms and macOS.
 pub fn data_dir() -> Option<PathBuf> {
+	#[cfg(windows)]
+	{
+		windows_dir("LOCALAPPDATA")
+	}
+	#[cfg(not(windows))]
 	user_dir("XDG_DATA_HOME", ".local/share")
 }
 
-/// Per-user state that is not worth backing up, such as open tabs:
-/// `$XDG_STATE_HOME/poopterm` (default `~/.local/state/poopterm`), or
-/// `~/Library/Application Support/poopterm` on macOS.
+/// Per-user state that is not worth backing up, such as open tabs.
 pub fn state_dir() -> Option<PathBuf> {
+	#[cfg(windows)]
+	{
+		windows_dir("LOCALAPPDATA")
+	}
+	#[cfg(not(windows))]
 	user_dir("XDG_STATE_HOME", ".local/state")
 }
 
-/// Regenerable files such as the font database:
-/// `$XDG_CACHE_HOME/poopterm` (default `~/.cache/poopterm`), or
-/// `~/Library/Application Support/poopterm` on macOS.
+/// Regenerable files such as the font database.
 pub fn cache_dir() -> Option<PathBuf> {
+	#[cfg(windows)]
+	{
+		windows_dir("LOCALAPPDATA")
+	}
+	#[cfg(not(windows))]
 	user_dir("XDG_CACHE_HOME", ".cache")
 }
 
@@ -352,9 +380,20 @@ pub(crate) fn preferred_home(
 	}
 }
 
+/// `%APPDATA%\poopterm` or `%LOCALAPPDATA%\poopterm`.
+#[cfg(windows)]
+fn windows_dir(variable: &str) -> Option<PathBuf> {
+	let base = env::var_os(variable).map(PathBuf::from)?;
+	if base.as_os_str().is_empty() {
+		return None;
+	}
+	Some(base.join("poopterm"))
+}
+
 /// `poopterm` inside an XDG base directory. On macOS, an unset variable
 /// means Application Support instead of `default`; iOS always uses its sandboxed
 /// Application Support directory unless a sandbox-local XDG path is set.
+#[cfg(not(windows))]
 fn user_dir(variable: &str, default: &str) -> Option<PathBuf> {
 	let home = home_dir();
 	if cfg!(target_os = "ios") {
@@ -392,6 +431,13 @@ fn sandbox_path(home: &Path, path: &Path) -> Option<PathBuf> {
 
 /// An XDG base directory: `value` if absolute (the spec says to ignore empty
 /// and relative values), else `default` under `home`.
+#[cfg_attr(
+	windows,
+	allow(
+		dead_code,
+		reason = "used by Unix font root resolution and config tests"
+	)
+)]
 pub(crate) fn xdg_base(
 	value: Option<OsString>,
 	home: Option<&Path>,

@@ -74,9 +74,24 @@ pub(crate) fn save_session_dirs(dirs: &[PathBuf]) -> std::io::Result<()> {
 }
 
 pub(crate) fn default_cwd() -> PathBuf {
-	crate::config::home_dir()
-		.or_else(|| env::current_dir().ok())
-		.unwrap_or_else(|| PathBuf::from("/"))
+	#[cfg(windows)]
+	{
+		if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
+			return home;
+		}
+		if let (Some(drive), Some(path)) = (env::var_os("HOMEDRIVE"), env::var_os("HOMEPATH")) {
+			let mut home = PathBuf::from(drive);
+			home.push(path);
+			return home;
+		}
+		env::current_dir().unwrap_or_else(|_| PathBuf::from("C:\\"))
+	}
+	#[cfg(not(windows))]
+	{
+		crate::config::home_dir()
+			.or_else(|| env::current_dir().ok())
+			.unwrap_or_else(|| PathBuf::from("/"))
+	}
 }
 
 pub(crate) fn restored_session_dirs() -> Vec<PathBuf> {

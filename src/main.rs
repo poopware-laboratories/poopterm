@@ -17,7 +17,7 @@ mod allocator;
 mod app;
 mod bench;
 mod blur;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod busy_tests;
 #[cfg(target_os = "linux")]
 mod cgroup;
@@ -31,7 +31,7 @@ mod codename;
 mod config;
 mod cpu;
 mod cpu_baseline;
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod dbus;
 mod fonts;
 mod gif;
@@ -77,9 +77,9 @@ mod parser;
 mod pkg;
 mod platform;
 mod png;
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
-#[cfg(all(test, not(target_vendor = "apple")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
 mod portal_tests;
 #[cfg_attr(
 	not(test),

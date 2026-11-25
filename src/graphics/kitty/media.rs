@@ -4,14 +4,16 @@
 //! Files are read only when they are regular files outside `/proc`, `/sys`
 //! and `/dev`, without blocking (FIFOs) and up to [`MAX_TRANSFER`] bytes.
 //! Only marked files in temporary directories are deleted.
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
 	fs::{File, OpenOptions},
 	io::{self, Read, Seek, SeekFrom},
-	os::unix::fs::OpenOptionsExt,
 	path::{Path, PathBuf},
 };
 
 use super::{Command, Error, MAX_TRANSFER};
+#[cfg(unix)]
 use crate::sys::mem;
 
 /// Temporary files must contain this in their name to be read and deleted.
@@ -33,7 +35,17 @@ pub(crate) fn load(command: &Command, payload: Vec<u8>) -> Result<Vec<u8>, Error
 			let _ = std::fs::remove_file(&path);
 			data
 		}
-		b's' => read_shared_memory(&payload, command),
+		b's' => {
+			#[cfg(unix)]
+			{
+				read_shared_memory(&payload, command)
+			}
+			#[cfg(not(unix))]
+			{
+				let _ = command;
+				Err(invalid("shared memory is not available on Windows"))
+			}
+		}
 		_ => Err(invalid("unknown transmission medium")),
 	}
 }
@@ -108,11 +120,11 @@ fn range(command: &Command, len: usize) -> Result<(usize, usize), Error> {
 
 fn read_file(path: &Path, command: &Command) -> Result<Vec<u8>, Error> {
 	// Non-blocking, so a FIFO swapped in after the checks cannot hang us.
-	let file = OpenOptions::new()
-		.read(true)
-		.custom_flags(libc::O_NONBLOCK)
-		.open(path)
-		.map_err(|error| io_error(&error))?;
+	let mut options = OpenOptions::new();
+	options.read(true);
+	#[cfg(unix)]
+	options.custom_flags(libc::O_NONBLOCK);
+	let file = options.open(path).map_err(|error| io_error(&error))?;
 	let metadata = file.metadata().map_err(|error| io_error(&error))?;
 	if !metadata.is_file() {
 		return Err(invalid("not a regular file"));
@@ -134,6 +146,7 @@ fn read_range(mut file: File, len: usize, command: &Command) -> Result<Vec<u8>, 
 	Ok(data)
 }
 
+#[cfg(unix)]
 fn read_shared_memory(payload: &[u8], command: &Command) -> Result<Vec<u8>, Error> {
 	let name = std::str::from_utf8(payload).map_err(|_| invalid("bad shared memory name"))?;
 	let name = if name.starts_with('/') {
@@ -155,6 +168,10 @@ fn read_shared_memory(payload: &[u8], command: &Command) -> Result<Vec<u8>, Erro
 /// Linux and FreeBSD read shared memory like a file, so a client shrinking
 /// it while we read only shortens the data.
 #[cfg(not(target_os = "macos"))]
+#[cfg_attr(
+	windows,
+	allow(dead_code, reason = "Windows rejects kitty shared-memory transfers")
+)]
 fn read_shared(file: File, len: usize, command: &Command) -> Result<Vec<u8>, Error> {
 	read_range(file, len, command)
 }
@@ -171,7 +188,7 @@ fn read_shared(file: File, len: usize, command: &Command) -> Result<Vec<u8>, Err
 	Ok(map.bytes()[offset..].to_vec())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
 	use super::*;
 	use std::path::PathBuf;
