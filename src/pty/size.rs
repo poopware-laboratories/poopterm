@@ -3,7 +3,6 @@
 //! the grid still tells programs, which size images by pixels, the new cell.
 use std::{
 	io,
-	os::fd::AsFd,
 	sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -26,11 +25,11 @@ impl SentSize {
 		Self(AtomicU64::new(pack(size)))
 	}
 
-	/// Sets `fd`'s size to `cols`×`rows` cells of `cell` pixels (width,
+	/// Sets `master`'s size to `cols`×`rows` cells of `cell` pixels (width,
 	/// height) unless that is the size set last; whether it was set.
 	pub(crate) fn set(
 		&self,
-		fd: &impl AsFd,
+		master: &device::Master,
 		(cols, rows): (usize, usize),
 		cell: (usize, usize),
 	) -> io::Result<bool> {
@@ -38,7 +37,7 @@ impl SentSize {
 		if pack(size) == self.0.load(Ordering::Relaxed) {
 			return Ok(false);
 		}
-		device::set_size(fd, size)?;
+		device::set_size(master, size)?;
 		self.0.store(pack(size), Ordering::Relaxed);
 		Ok(true)
 	}

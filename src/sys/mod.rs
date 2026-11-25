@@ -1,9 +1,16 @@
 //! Safe wrappers over the operating system calls that `std` lacks: the one
 //! place outside the C bindings (`gpu::vk`, `present::x11`, …) where calls
 //! into the kernel are written, so the rest of the program stays safe code.
+//!
+//! The PTY and process modules have one implementation per platform: POSIX
+//! `fork`/`exec` and a PTY pair on Unix, ConPTY and `CreateProcessW` on
+//! Windows. Everything else here is either shared or Unix-only.
+#[cfg(unix)]
 pub(crate) mod command;
 pub(crate) mod dl;
+#[cfg(unix)]
 pub(crate) mod exits;
+#[cfg(unix)]
 pub(crate) mod fd;
 #[cfg(target_vendor = "apple")]
 pub(crate) mod jit;
@@ -13,10 +20,22 @@ pub(crate) mod jit;
 )]
 pub(crate) mod mem;
 pub(crate) mod process;
+#[cfg(unix)]
 pub(crate) mod pty;
+#[cfg(windows)]
+#[path = "pty_windows.rs"]
+pub(crate) mod pty;
+#[cfg(unix)]
 pub(crate) mod retry;
+#[cfg(unix)]
 pub(crate) mod signal;
+#[cfg(unix)]
 pub(crate) mod spawn;
+#[cfg(windows)]
+#[path = "spawn_windows.rs"]
+pub(crate) mod spawn;
+#[cfg(unix)]
 pub(crate) mod sshd;
+#[cfg(unix)]
 pub(crate) mod termios;
 pub(crate) mod user;

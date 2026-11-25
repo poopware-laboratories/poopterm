@@ -7,10 +7,10 @@ mod queue;
 pub(crate) mod reader;
 pub(crate) mod reap;
 pub(crate) mod running;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod running_tests;
 mod size;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod size_tests;
 mod writer;
 #[cfg(test)]
@@ -18,8 +18,6 @@ mod writer_tests;
 
 use std::{
 	error::Error,
-	fs::File,
-	os::fd::OwnedFd,
 	path::{Path, PathBuf},
 	sync::{Arc, atomic::Ordering},
 	thread,
@@ -80,7 +78,10 @@ pub(crate) struct Session {
 	/// Tab-relevant state the UI last saw, to detect changes.
 	pub(crate) seen: Seen,
 	pub(crate) custom_title: Option<String>,
+	#[cfg(unix)]
 	master: OwnedFd,
+	#[cfg(windows)]
+	master: device::Master,
 	/// The size `master` was last given.
 	size: size::SentSize,
 	/// The in-process device's size, which no `ioctl` reaches.
@@ -199,28 +200,46 @@ pub(crate) fn spawn_session(
 	// The cells' pixels come with the first resize.
 	let window = WindowSize::of(cols, rows, (0, 0));
 	let mut device_size = None;
-	let (master, reader, input, child) = if in_process() {
-		// No program may run: a built-in shell in this process stands in.
-		let support = crate::config::home_dir().unwrap_or_else(|| cwd.clone());
-		let home = crate::config::shell_home().unwrap_or_else(|| support.clone());
-		let device = crate::inproc::spawn(id, cwd.clone(), home, support, (cols, rows))?;
-		device_size = Some(device.size.clone());
-		let master = OwnedFd::from(device.output.try_clone()?);
-		let reader: Box<dyn std::io::Read + Send> = Box::new(device.output);
-		let input: Box<dyn std::io::Write + Send> = Box::new(device.input);
-		(master, reader, input, None)
-	} else {
-		let pair = device::open(window)?;
-		let shell = login_shell::login_shell();
-		let child = spawn::spawn(&shell_command(&shell, term_env, &cwd), &pair.slave)?;
-		// The shell holds the slave now; ours would keep the PTY open after
-		// it exits, and the reader would never see the end.
-		drop(pair.slave);
-		#[cfg(target_os = "linux")]
-		crate::cgroup::place(child.id());
-		let reader: Box<dyn std::io::Read + Send> = Box::new(File::from(pair.master.try_clone()?));
-		let input: Box<dyn std::io::Write + Send> = Box::new(File::from(pair.master.try_clone()?));
-		(pair.master, reader, input, Some(child))
+	let (master, reader, input, child) = {
+		#[cfg(unix)]
+		{
+			if in_process() {
+				// No program may run: a built-in shell in this process stands in.
+				let support = crate::config::home_dir().unwrap_or_else(|| cwd.clone());
+				let home = crate::config::shell_home().unwrap_or_else(|| support.clone());
+				let device = crate::inproc::spawn(id, cwd.clone(), home, support, (cols, rows))?;
+				device_size = Some(device.size.clone());
+				let master = OwnedFd::from(device.output.try_clone()?);
+				let reader: Box<dyn std::io::Read + Send> = Box::new(device.output);
+				let input: Box<dyn std::io::Write + Send> = Box::new(device.input);
+				(master, reader, input, None)
+			} else {
+				let pair = device::open(window)?;
+				let shell = login_shell::login_shell();
+				let child = spawn::spawn(&shell_command(&shell, term_env, &cwd), &pair.slave)?;
+				// The shell holds the slave now; ours would keep the PTY open after
+				// it exits, and the reader would never see the end.
+				drop(pair.slave);
+				#[cfg(target_os = "linux")]
+				crate::cgroup::place(child.id());
+				let reader: Box<dyn std::io::Read + Send> =
+					Box::new(File::from(pair.master.try_clone()?));
+				let input: Box<dyn std::io::Write + Send> =
+					Box::new(File::from(pair.master.try_clone()?));
+				(pair.master, reader, input, Some(child))
+			}
+		}
+		#[cfg(windows)]
+		{
+			let mut pair = device::open(window)?;
+			let shell = login_shell::login_shell();
+			let child = spawn::spawn(&shell_command(&shell, term_env, &cwd), &pair)?;
+			// ConPTY keeps both pipes itself, so there is nothing to release
+			// there after the shell starts.
+			let reader = pair.reader()?;
+			let input = pair.writer()?;
+			(pair.master, reader, input, Some(child))
+		}
 	};
 	let writer = PtyWriter::spawn(input);
 	let output = Arc::new(OutputQueue::new(OUTPUT_LIMIT));
@@ -295,6 +314,6 @@ fn shell_command(shell: &str, term_env: &TermEnv, cwd: &Path) -> Command {
 		.cwd(cwd)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "session_tests.rs"]
 mod tests;
