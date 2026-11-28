@@ -1,0 +1,71 @@
+//! Tests for the file URIs shells report as working directories, on every
+//! platform: the Windows rules are pure text, so each target pins them.
+use std::path::PathBuf;
+
+use super::{decode_uri_path, decode_uri_text, is_windows_path, uri_path};
+
+#[test]
+fn percent_escapes_decode_to_text_or_fail() {
+	assert_eq!(
+		decode_uri_text("/tmp/%E7%8C%AB%23x%25").as_deref(),
+		Some("/tmp/猫#x%")
+	);
+	for path in ["%", "%2", "%zz", "a%00b", "a%1fb", "a%7fb", "\u{7f}"] {
+		assert_eq!(decode_uri_text(path), None, "{path:?}");
+	}
+}
+
+#[test]
+fn windows_paths_are_drives_and_unc_shares() {
+	for path in [
+		r"C:\Users",
+		"C:/Users",
+		r"\\server\share",
+		r"\\server\share\dir",
+	] {
+		assert!(is_windows_path(path), "{path}");
+	}
+	for path in [
+		"C:",
+		"C:Users",
+		"/c/Users",
+		"\\",
+		"\\\\",
+		"relative/path",
+		"https://example.com",
+	] {
+		assert!(!is_windows_path(path), "{path}");
+	}
+}
+
+#[test]
+fn a_windows_uri_path_drops_its_root_before_the_drive() {
+	let path = uri_path("/C:/Users/me");
+	#[cfg(windows)]
+	assert_eq!(path, PathBuf::from(r"C:\Users\me"));
+	#[cfg(unix)]
+	assert_eq!(path, PathBuf::from("/C:/Users/me"));
+	assert_eq!(uri_path("/tmp/x"), PathBuf::from("/tmp/x"));
+}
+
+#[test]
+fn only_absolute_uri_paths_are_directories() {
+	#[cfg(unix)]
+	{
+		assert_eq!(decode_uri_path("/tmp/x"), Some(PathBuf::from("/tmp/x")));
+		assert_eq!(decode_uri_path("tmp/x"), None);
+	}
+	#[cfg(windows)]
+	{
+		assert_eq!(
+			decode_uri_path("/C:/Users/me"),
+			Some(PathBuf::from(r"C:\Users\me"))
+		);
+		assert_eq!(
+			decode_uri_path(r"C:\Users\me"),
+			Some(PathBuf::from(r"C:\Users\me"))
+		);
+		assert_eq!(decode_uri_path("/home/me"), None, "a POSIX path is not one");
+		assert_eq!(decode_uri_path("Users/me"), None);
+	}
+}

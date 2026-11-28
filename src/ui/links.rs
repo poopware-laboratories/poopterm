@@ -6,7 +6,9 @@
 //! desktop's opener can run it, so those are copied instead of opened.
 use std::path::{Path, PathBuf};
 
-use crate::shell_integration::decode_uri_path;
+#[cfg(windows)]
+use crate::shell_integration::is_windows_path;
+use crate::shell_integration::{decode_uri_text, uri_path};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LinkAction {
@@ -29,14 +31,30 @@ pub(crate) fn link_action(target: &str) -> Option<LinkAction> {
 		return Some(LinkAction::OpenUrl(target.to_owned()));
 	}
 	if let Some(uri) = target.strip_prefix("file://") {
-		let path = uri.strip_prefix("localhost").unwrap_or(uri);
-		let path = path.starts_with('/').then(|| decode_uri_path(path))??;
+		let uri = uri.strip_prefix("localhost").unwrap_or(uri);
+		// The text as the URI spelled it: a missing file is copied as such,
+		// not as an error or a path that never existed.
+		let text = decode_uri_text(uri).filter(|text| !text.is_empty())?;
+		let path = uri_path(&text);
 		// Checked and opened as what it resolves to: a link's own name may
 		// say nothing of its target (`readme.txt` to an app bundle).
-		return Some(match path.canonicalize() {
-			Ok(real) if safe_to_open(&real) => LinkAction::OpenPath(real),
-			_ => LinkAction::CopyPath(path.display().to_string()),
-		});
+		let real = path
+			.is_absolute()
+			.then(|| path.canonicalize().ok())
+			.flatten()
+			.filter(|real| safe_to_open(real));
+		return Some(real.map_or(LinkAction::CopyPath(text), LinkAction::OpenPath));
+	}
+	#[cfg(windows)]
+	if is_windows_path(target) {
+		let real = Path::new(target)
+			.canonicalize()
+			.ok()
+			.filter(|real| safe_to_open(real));
+		return Some(real.map_or_else(
+			|| LinkAction::CopyPath(target.to_owned()),
+			LinkAction::OpenPath,
+		));
 	}
 	target
 		.contains('/')
@@ -116,8 +134,37 @@ mod tests {
 		let uri = format!("file://{}", doc.display());
 		let real = |path: &PathBuf| path.canonicalize().unwrap();
 		assert_eq!(link_action(&uri), Some(LinkAction::OpenPath(real(&doc))));
+		#[cfg(unix)]
 		let uri = format!("file://localhost{}", dir.display());
+		#[cfg(windows)]
+		let uri = format!(
+			"file://localhost/{}",
+			dir.display().to_string().replace('\\', "/")
+		);
 		assert_eq!(link_action(&uri), Some(LinkAction::OpenPath(real(&dir))));
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_drive_paths_open_documents_and_copy_programs() {
+		let guard = TempDir(temp_dir("drive"));
+		let dir = guard.0.clone();
+		let doc = dir.join("notes.txt");
+		fs::write(&doc, "hi").unwrap();
+		let real = doc.canonicalize().unwrap();
+		let plain = doc.display().to_string();
+		assert_eq!(
+			link_action(&plain),
+			Some(LinkAction::OpenPath(real.clone()))
+		);
+		let uri = format!("file:///{}", plain.replace('\\', "/"));
+		assert_eq!(link_action(&uri), Some(LinkAction::OpenPath(real)));
+		let script = dir.join("run.cmd");
+		fs::write(&script, "echo").unwrap();
+		assert_eq!(
+			link_action(&script.display().to_string()),
+			Some(LinkAction::CopyPath(script.display().to_string()))
+		);
 	}
 
 	#[test]

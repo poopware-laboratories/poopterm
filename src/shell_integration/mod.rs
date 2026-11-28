@@ -15,12 +15,16 @@ mod markers;
 mod nushell_tests;
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(test)]
+mod uri_tests;
 
 use std::path::PathBuf;
 
 pub(crate) use markers::{Phase, ShellIntegration};
 
-pub(crate) fn decode_uri_path(path: &str) -> Option<PathBuf> {
+/// `path` percent-decoded and as text, or `None` if it is malformed, not
+/// UTF-8, or holds a NUL or other control character.
+pub(crate) fn decode_uri_text(path: &str) -> Option<String> {
 	let mut decoded = Vec::with_capacity(path.len());
 	let mut bytes = path.bytes();
 	while let Some(byte) = bytes.next() {
@@ -31,13 +35,45 @@ pub(crate) fn decode_uri_path(path: &str) -> Option<PathBuf> {
 		} else {
 			byte
 		};
-		if byte == 0 || byte < 32 {
+		if byte < 32 || byte == 0x7f {
 			return None;
 		}
 		decoded.push(byte);
 	}
-	let path = PathBuf::from(String::from_utf8(decoded).ok()?);
+	String::from_utf8(decoded).ok()
+}
+
+/// The path a decoded `file://` URI names: a Windows URI spells its drive
+/// path with a leading slash (`/C:/Users`), which is removed, while POSIX
+/// paths keep theirs.
+pub(crate) fn uri_path(text: &str) -> PathBuf {
+	#[cfg(windows)]
+	{
+		if let Some(rest) = text.strip_prefix('/')
+			&& is_windows_path(rest)
+		{
+			return PathBuf::from(rest);
+		}
+	}
+	PathBuf::from(text)
+}
+
+/// The absolute path a URI names, if it is one.
+pub(crate) fn decode_uri_path(path: &str) -> Option<PathBuf> {
+	let path = uri_path(&decode_uri_text(path)?);
 	path.is_absolute().then_some(path)
+}
+
+/// Whether `text` spells a Windows path: a drive with a separator
+/// (`C:\Users`, `C:/Users`) or a UNC share (`\\server\share`). Kept
+/// platform-neutral so every target's tests pin the same rule.
+pub(crate) fn is_windows_path(text: &str) -> bool {
+	let bytes = text.as_bytes();
+	let drive = bytes.len() >= 3
+		&& bytes[0].is_ascii_alphabetic()
+		&& bytes[1] == b':'
+		&& matches!(bytes[2], b'/' | b'\\');
+	drive || (text.len() >= 3 && text.starts_with(r"\\"))
 }
 
 /// Returns the optional prompt hooks for `shell`, as printed by

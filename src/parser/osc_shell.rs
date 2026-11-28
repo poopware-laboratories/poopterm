@@ -1,6 +1,8 @@
 //! Shell integration beyond OSC 133: the working directory (OSC 7), ConEmu's
 //! OSC 9 commands, and VS Code's OSC 633 markers, command lines and
 //! properties.
+#[cfg(windows)]
+use crate::shell_integration::is_windows_path;
 use crate::{
 	shell_integration::decode_uri_path,
 	term::{
@@ -9,6 +11,19 @@ use crate::{
 	},
 };
 
+/// Splits the part after `file://` into its host and path. A Windows drive
+/// starts the path, so `file://C:/dir` names no host.
+fn split_file_uri(rest: &str) -> Option<(&str, &str)> {
+	#[cfg(windows)]
+	{
+		if is_windows_path(rest) {
+			return Some(("", rest));
+		}
+	}
+	let at = rest.find('/')?;
+	Some(rest.split_at(at))
+}
+
 impl Term {
 	/// Sets the working directory from a `file://` URI. A directory on
 	/// another host is not one here: it only names the remote host.
@@ -16,7 +31,7 @@ impl Term {
 		let Some((host, path)) = std::str::from_utf8(uri)
 			.ok()
 			.and_then(|uri| uri.strip_prefix("file://"))
-			.and_then(|rest| rest.find('/').map(|at| rest.split_at(at)))
+			.and_then(split_file_uri)
 		else {
 			return;
 		};
@@ -115,7 +130,7 @@ impl Term {
 	/// characters; anything else is ignored.
 	pub(super) fn set_cwd_path(&mut self, path: &[u8]) {
 		if let Ok(path) = std::str::from_utf8(path)
-			&& path.starts_with('/')
+			&& std::path::Path::new(path).is_absolute()
 			&& !path.chars().any(char::is_control)
 			&& self.cwd != std::path::Path::new(path)
 		{

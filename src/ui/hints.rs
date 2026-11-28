@@ -122,13 +122,11 @@ fn is_url(text: &str) -> bool {
 }
 
 /// A path: a slash and a letter, not only slashes, a `//` comment, or a
-/// URL that is not one.
+/// URL that is not one. Windows spells its paths with backslashes.
 fn is_path(text: &str) -> bool {
-	text.contains('/')
-		&& !text.starts_with("//")
-		&& !text.contains("://")
-		&& text.chars().any(|c| c.is_alphabetic())
-		&& text.chars().count() >= 3
+	let slashed = text.contains('/') && !text.starts_with("//") && !text.contains("://");
+	let windows = cfg!(windows) && crate::shell_integration::is_windows_path(text);
+	(slashed || windows) && text.chars().any(|c| c.is_alphabetic()) && text.chars().count() >= 3
 }
 
 /// A commit hash: 7 to 40 lower-case hex digits, with a digit and a letter.
