@@ -53,6 +53,11 @@ pub(crate) struct KeyModes {
 
 /// Encodes one key press, or returns `None` when the key produces no input.
 pub(crate) fn encode_key(key: &Key, mods: Modifiers, modes: KeyModes) -> Option<Vec<u8>> {
+	// Alt+Tab switches windows in Windows; forwarding it would also complete a
+	// name in the shell, as the shell reads Escape+Tab as Tab.
+	if cfg!(windows) && mods.alt && *key == Key::Named(NamedKey::Tab) {
+		return None;
+	}
 	// xterm's modifier parameter: 1 + shift + 2·alt + 4·ctrl + 8·super.
 	let param = 1
 		+ u8::from(mods.shift)
@@ -229,6 +234,31 @@ mod tests {
 		alt: true,
 		super_key: false,
 	};
+
+	#[cfg(windows)]
+	#[test]
+	fn alt_tab_is_left_to_the_system_on_windows() {
+		let alt_shift = Modifiers {
+			alt: true,
+			shift: true,
+			..Default::default()
+		};
+		assert_eq!(
+			encode_key(&named(NamedKey::Tab), ALT, KeyModes::default()),
+			None
+		);
+		assert_eq!(
+			encode_key(&named(NamedKey::Tab), alt_shift, KeyModes::default()),
+			None
+		);
+		let kitty = KeyModes {
+			kitty: true,
+			..KeyModes::default()
+		};
+		assert_eq!(encode_key(&named(NamedKey::Tab), ALT, kitty), None);
+		// Plain Tab still reaches the shell, where it completes names.
+		assert_eq!(legacy(named(NamedKey::Tab), Modifiers::default()), b"\t");
+	}
 
 	#[test]
 	fn alt_prefixes_characters_with_escape() {
