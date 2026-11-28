@@ -2,10 +2,9 @@
 use crate::{
 	parser::Parser,
 	shell_integration::Phase,
-	term::Term,
+	term::{Term, test_paths},
 	theme::{Theme, ThemeKind},
 };
-use std::path::Path;
 
 fn terminal() -> Term {
 	Term::new(10, 3, Theme::from_kind(ThemeKind::Poop), "/".into())
@@ -34,15 +33,23 @@ fn icon_names_and_titles_are_separate() {
 fn conemu_sets_the_working_directory() {
 	let mut t = terminal();
 	let generation = t.cwd_generation;
-	send(&mut t, "\x1b]9;9;\"/srv/my dir\"\x07");
-	assert_eq!(t.cwd, Path::new("/srv/my dir"));
+	let quoted = test_paths::dir("/srv/my dir");
+	send(&mut t, &format!("\x1b]9;9;\"{}\"\x07", quoted.display()));
+	assert_eq!(t.cwd, quoted);
 	assert_eq!(t.cwd_generation, generation.wrapping_add(1));
-	send(&mut t, "\x1b]9;9;/unquoted\x1b\\");
-	assert_eq!(t.cwd, Path::new("/unquoted"));
-	// Windows and relative paths, and control characters, are ignored.
-	for path in ["\"C:\\\\Users\"", "relative", "\"/a\u{85}b\"", "\"\""] {
+	let unquoted = test_paths::dir("/unquoted");
+	send(&mut t, &format!("\x1b]9;9;{}\x1b\\", unquoted.display()));
+	assert_eq!(t.cwd, unquoted);
+	// Relative and empty paths, and control characters, are ignored.
+	for path in ["relative", "\"/a\u{85}b\"", "\"\""] {
 		send(&mut t, &format!("\x1b]9;9;{path}\x07"));
-		assert_eq!(t.cwd, Path::new("/unquoted"), "{path}");
+		assert_eq!(t.cwd, unquoted, "{path}");
+	}
+	// A path from another platform's file system is relative here.
+	#[cfg(unix)]
+	{
+		send(&mut t, "\x1b]9;9;\"C:\\\\Users\"\x07");
+		assert_eq!(t.cwd, unquoted);
 	}
 }
 

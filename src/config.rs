@@ -433,10 +433,7 @@ fn sandbox_path(home: &Path, path: &Path) -> Option<PathBuf> {
 /// and relative values), else `default` under `home`.
 #[cfg_attr(
 	windows,
-	allow(
-		dead_code,
-		reason = "used by Unix font root resolution and config tests"
-	)
+	allow(dead_code, reason = "used by Unix font root resolution")
 )]
 pub(crate) fn xdg_base(
 	value: Option<OsString>,
@@ -845,6 +842,7 @@ mod tests {
 		assert_eq!(preferences.padding, 7);
 		assert!(preferences.show_tabs);
 	}
+	#[cfg(unix)]
 	#[test]
 	fn xdg_variables_must_be_absolute_paths() {
 		// The XDG Base Directory spec says to ignore empty and relative values.

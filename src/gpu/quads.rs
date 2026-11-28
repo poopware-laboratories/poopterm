@@ -75,6 +75,13 @@ pub(crate) struct QuadPen {
 	pub clear: bool,
 	/// Pixel rows changed since the last frame shown, when known: the
 	/// window takes them as it presents.
+	#[cfg_attr(
+		windows,
+		expect(
+			dead_code,
+			reason = "Windows presents with software, which takes no rows"
+		)
+	)]
 	pub changed: Option<Vec<(usize, usize)>>,
 	/// What the atlas lacked room for, for a larger one to hold.
 	pub wanted: Wanted,

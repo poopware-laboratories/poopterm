@@ -27,7 +27,7 @@ fn a_program_runs_on_the_pseudoconsole_and_its_output_arrives() {
 
 #[test]
 fn the_programs_exit_status_comes_back() {
-	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
 	let command = Command::new("cmd.exe").arg("/C").arg("exit 3");
 	let mut child = spawn(&command, &pair).unwrap();
 	assert_eq!(child.wait().unwrap(), Exit::Code(3));

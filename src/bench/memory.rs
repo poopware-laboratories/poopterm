@@ -197,6 +197,9 @@ mod tests {
 		assert!(kib > 1024, "{kib}");
 	}
 
+	/// Only Unix reports a process's terminal and memory: Windows has no
+	/// `/proc` and no `ps`, so the benchmark reports them unknown there.
+	#[cfg(unix)]
 	#[test]
 	fn this_process_has_a_stat_and_resident_memory() {
 		let pid = std::process::id();

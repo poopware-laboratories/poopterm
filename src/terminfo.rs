@@ -61,24 +61,35 @@ pub(crate) fn installed_in(dirs: &[PathBuf]) -> bool {
 }
 
 /// System-wide directories ncurses searches, which root and `sudo` see too.
+/// Native Windows programs ignore terminfo, so there is none to find there
+/// and shells get `xterm-256color`.
 fn search_dirs() -> Vec<PathBuf> {
-	[
-		"/etc/terminfo",
-		"/lib/terminfo",
-		"/usr/share/terminfo",
-		"/usr/lib/terminfo",
-		"/usr/local/share/terminfo",
-		"/opt/homebrew/share/terminfo",
-		"/usr/local/opt/ncurses/share/terminfo",
-	]
-	.map(PathBuf::from)
-	.to_vec()
+	#[cfg(unix)]
+	{
+		[
+			"/etc/terminfo",
+			"/lib/terminfo",
+			"/usr/share/terminfo",
+			"/usr/lib/terminfo",
+			"/usr/local/share/terminfo",
+			"/opt/homebrew/share/terminfo",
+			"/usr/local/opt/ncurses/share/terminfo",
+		]
+		.map(PathBuf::from)
+		.to_vec()
+	}
+	#[cfg(not(unix))]
+	{
+		Vec::new()
+	}
 }
 
 #[cfg(test)]
 pub(super) mod tests {
 	use super::*;
-	use std::{env, fs, path::Path, process::Command};
+	#[cfg(unix)]
+	use std::env;
+	use std::{fs, path::Path, process::Command};
 
 	/// The ncurses version a `tic -V` banner names, as (major, minor).
 	pub(super) fn ncurses_version(banner: &str) -> Option<(u32, u32)> {
@@ -146,6 +157,7 @@ pub(super) mod tests {
 		assert!(!installed_in(std::slice::from_ref(&empty.0)));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn only_system_wide_entries_count() {
 		// sudo resets HOME and TERMINFO*, and ssh carries none of them, so an

@@ -9,7 +9,7 @@ use crate::{
 	graphics::base64::encode,
 	parser::Parser,
 	shell_integration::Phase,
-	term::Term,
+	term::{Term, test_paths},
 	theme::{Theme, ThemeKind},
 };
 
@@ -64,10 +64,14 @@ fn marks_directories_and_hosts() {
 	assert_eq!(t.shell.phase, Phase::Prompt);
 	assert_eq!(t.shell.previous_prompt(3), Some(2));
 	assert_eq!(t.shell.previous_prompt(2), Some(0));
-	send(&mut t, "\x1b]1337;CurrentDir=/srv/www\x07");
-	assert_eq!(t.cwd, std::path::Path::new("/srv/www"));
+	let dir = test_paths::dir("/srv/www");
+	send(
+		&mut t,
+		&format!("\x1b]1337;CurrentDir={}\x07", dir.display()),
+	);
+	assert_eq!(t.cwd, dir);
 	send(&mut t, "\x1b]1337;CurrentDir=relative\x07");
-	assert_eq!(t.cwd, std::path::Path::new("/srv/www"));
+	assert_eq!(t.cwd, dir);
 	send(&mut t, "\x1b]1337;RemoteHost=me@web1.example.com\x07");
 	assert_eq!(t.iterm.remote_host.as_deref(), Some("me@web1.example.com"));
 	let long = format!("u@{}", "h".repeat(254));

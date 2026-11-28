@@ -176,6 +176,8 @@ pub(crate) mod tab_style;
 #[cfg(test)]
 mod tab_style_tests;
 #[cfg(test)]
+mod test_paths;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod title_modes_tests;

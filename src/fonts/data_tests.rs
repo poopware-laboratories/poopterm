@@ -124,7 +124,10 @@ fn the_configured_font_is_mapped() {
 fn a_configured_font_that_is_missing_reports_why() {
 	let dir = scratch("configured-missing");
 	let error = load_font(&dir.join("gone.ttf"), 0).err().expect("missing");
-	assert!(error.contains("No such file"), "{error}");
+	// The platform's own words for ENOENT: "No such file" on Unix, "The
+	// system cannot find the file specified" on Windows.
+	let expected = std::io::Error::from_raw_os_error(2).to_string();
+	assert_eq!(error, expected);
 }
 
 #[test]

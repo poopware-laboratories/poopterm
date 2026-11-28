@@ -2,7 +2,10 @@
 use crate::{
 	parser::{Parser, PerCharacter},
 	shell_integration::{self, decode_uri_path},
-	term::{Cell, Frame, Term},
+	term::{
+		Cell, Frame, Term,
+		test_paths::{dir, uri_path},
+	},
 	theme::{Theme, ThemeKind},
 };
 
@@ -353,15 +356,17 @@ fn unsupported_private_sequences_do_not_execute_normal_commands() {
 
 #[test]
 fn uri_decoding_handles_unicode_and_rejects_malformed_paths() {
+	// A Windows URI path is `/C:/tmp/…`; Unix spells it `/tmp/…`.
+	let root = if cfg!(windows) { "/C:/" } else { "/" };
 	assert_eq!(
-		decode_uri_path("/tmp/%E7%8C%AB%23x%25"),
-		Some("/tmp/猫#x%".into())
+		decode_uri_path(&format!("{root}tmp/%E7%8C%AB%23x%25")),
+		Some(dir("/tmp/猫#x%"))
 	);
-	for path in [
-		"relative", "/bad%", "/bad%gg", "/bad%00", "/bad%0a", "/bad%ff",
-	] {
-		assert!(decode_uri_path(path).is_none(), "{path}");
+	for path in ["bad%", "bad%gg", "bad%00", "bad%0a", "bad%ff"] {
+		let path = format!("{root}{path}");
+		assert!(decode_uri_path(&path).is_none(), "{path}");
 	}
+	assert!(decode_uri_path("relative").is_none());
 }
 
 #[test]
@@ -691,9 +696,13 @@ fn complete_sixel_color_chart_survives_the_following_prompt() {
 
 #[test]
 fn osc_directory_and_bell_are_tracked() {
-	let mut term = Term::new(20, 2, Theme::from_kind(ThemeKind::Poop), "/tmp".into());
-	Parser::new().advance(&mut term, b"\x1b]7;file://localhost/tmp/my%20dir\x07\x07");
-	assert_eq!(term.cwd, std::path::PathBuf::from("/tmp/my dir"));
+	let mut term = Term::new(20, 2, Theme::from_kind(ThemeKind::Poop), dir("/tmp"));
+	let uri = format!(
+		"\x1b]7;file://localhost{}\x07\x07",
+		uri_path("/tmp/my%20dir")
+	);
+	Parser::new().advance(&mut term, uri.as_bytes());
+	assert_eq!(term.cwd, dir("/tmp/my dir"));
 	assert!(term.bell);
 }
 
