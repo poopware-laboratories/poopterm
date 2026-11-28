@@ -1,8 +1,11 @@
 # Windows port
 
-Status: **planned, not started**. This page is the plan and the contract. Each
-workstream below lands as its own pull request, and none of them change the
-POSIX builds.
+Status: **in progress**. The build skeleton, the `sys` contract, ConPTY,
+memory mappings, the window and software presenter, clipboard and links,
+desktop paths and font discovery have landed. Windows CI, the startup and CPU
+checks, `sys::dl` and the optional Vulkan surface (workstreams 9–11) remain.
+This page is the plan and the contract. Each workstream below lands as its own
+pull request, and none of them change the POSIX builds.
 
 ## The shape of the port
 
