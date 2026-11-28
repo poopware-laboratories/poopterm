@@ -1,0 +1,4 @@
+# Text files check out with LF on every platform: tests compare the help
+# text and other fixtures byte for byte, and a CRLF checkout changes the
+# bytes `include_str!` embeds.
+* text=auto eol=lf
