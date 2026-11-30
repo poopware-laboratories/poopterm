@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.11.87 "Lunar Moth" — 2026-11-30
+
+### Added
+
+- Run poopterm on iphone and ipad (#379) (ios).
+
 ## 26.11.86 "Lunar Moth" — 2026-11-22
 
 ### Security
