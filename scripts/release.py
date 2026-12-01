@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Prepare coordinated calendar-version releases; publishing lives in release.sh."""
 import datetime
+import json
 from pathlib import Path
 import re
 import secrets
 import subprocess
+import sys
 import tomllib
 
 # Changelog sections for Conventional Commits types, in order. Other types
@@ -164,13 +166,30 @@ def update_pkgbuild(root, version):
     path.write_text(pkgbuild)
 
 
+def release_state(releases, version):
+    """(state, deb, rpm, ipa) of `version` in a GitHub release listing: state is
+    none, draft or published, then whether each of its assets is attached."""
+    release = next((r for r in releases if r['tag_name'] == f'v{version}'), None)
+    names = [asset['name'] for asset in release['assets']] if release else []
+    state = 'none' if release is None else 'draft' if release['draft'] else 'published'
+    return (state, any(name.startswith(f'poopterm_{version}-1_') for name in names),
+            any(name.startswith(f'poopterm-{version}-1.') for name in names),
+            f'Poopterm-{version}.ipa' in names)
+
+
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--formula', metavar='VERSION')
     parser.add_argument('--pkgbuild', metavar='VERSION')
     parser.add_argument('--due', metavar='EVENT', help='exit 0 if a run for EVENT releases now')
+    parser.add_argument('--state', metavar='VERSION',
+                        help="print VERSION's release state from the GitHub listing on stdin")
     args = parser.parse_args()
+    if args.state is not None:
+        state, *assets = release_state(json.load(sys.stdin), args.state)
+        print(state, *('yes' if attached else 'no' for attached in assets))
+        raise SystemExit(0)
     root = Path(__file__).resolve().parents[1]
     today = datetime.datetime.now(datetime.timezone.utc).date()
     if args.due is not None:

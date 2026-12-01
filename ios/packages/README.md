@@ -46,7 +46,9 @@ loader, which is how to check it on a device.
 ## Porting a program
 
 1. **Get the source** into `target/ios-ports/<name>` (a release tarball or a
-   tag). Downloaded build scripts are never run: no `./configure`.
+   tag), and pin its archive in `ios/ports/sources` with its SHA-256, so
+   `ios/ports/fetch.py` (run by `ios/bundle-ipa.sh`, and so by releases)
+   fetches it. Downloaded build scripts are never run: no `./configure`.
 2. **Write its configuration by hand.** Where the program expects a
    generated `config.h`, write one in `ios/packages/<name>/` with the values
    that are true on iOS (see `ios/packages/curl/curl_config.h` and

@@ -1,0 +1,47 @@
+# The sources of the programs ported to iOS: what ios/commands/build.sh and
+# ios/packages/*/build.sh expect in target/ios-ports/<directory>. Each
+# archive is checked against its SHA-256 before it is unpacked, and its
+# one top-level folder becomes <directory>; nothing in it is run.
+# ios/ports/fetch.py reads this file.
+#
+# directory sha256 url
+
+# Apple's open-source commands (ios/commands/build.sh).
+shell_cmds aac04685b104840b72128ff0cc33bea690380bb27d99760aa5f0153467839713 https://github.com/apple-oss-distributions/shell_cmds/archive/refs/tags/shell_cmds-329.tar.gz
+file_cmds 999c5e6f24b26587aaec996b7ebcca5d6e668f9319667331ebcaf2ac1a5ac7bb https://github.com/apple-oss-distributions/file_cmds/archive/refs/tags/file_cmds-479.tar.gz
+text_cmds b8006eb4ed139af53802d30e6330f1eb6e2b94244e9cb314c67ca4152e54c4f8 https://github.com/apple-oss-distributions/text_cmds/archive/refs/tags/text_cmds-199.tar.gz
+adv_cmds ab644d648dd851c5514ec7abe91a835c9ad418d2530e73730d1281e9b3d68ef5 https://github.com/apple-oss-distributions/adv_cmds/archive/refs/tags/adv_cmds-237.tar.gz
+misc_cmds 13bd44ff5a84ce33ef3445f06b24b020c1042225cc4af93df5f4a1acd438ae4e https://github.com/apple-oss-distributions/misc_cmds/archive/refs/tags/misc_cmds-45.tar.gz
+patch_cmds 7a3a07ee003ae50665e0bb63d7c4cea2d247d51dd6a868fe8b63677816ebc7f2 https://github.com/apple-oss-distributions/patch_cmds/archive/refs/tags/patch_cmds-75.tar.gz
+awk 0254582eb68d292348fb825036d601eac609ad83967e6e0b65a61c0249965809 https://github.com/apple-oss-distributions/awk/archive/refs/tags/awk-40.tar.gz
+less ae4a5ddcd9e005ba51485aacdbf0912e353f977f8ef1cd2877afd9c23c10fb7b https://github.com/apple-oss-distributions/less/archive/refs/tags/less-50.tar.gz
+gnudiff 6daee92811c925c92074c8ec517906e0e8c5d8f1aa99fafd6ac2b53fb7ece017 https://github.com/apple-oss-distributions/gnudiff/archive/refs/tags/gnudiff-35.tar.gz
+
+# Ports (ios/packages/<name>/build.sh).
+ncurses-6.5 136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6 https://ftp.gnu.org/gnu/ncurses/ncurses-6.5.tar.gz
+fastfetch e71d93de41e8e4b2554c36d2ae51758112a21ecf3a8c98605a2c689251e62987 https://github.com/fastfetch-cli/fastfetch/archive/refs/tags/2.71.0.tar.gz
+curl-8.11.1 c7ca7db48b0909743eaef34250da02c19bc61d4f1dcedd6603f109409536ab56 https://curl.se/download/curl-8.11.1.tar.xz
+git-2.47.1 f3d8f9bb23ae392374e91cd9d395970dabc5b9c5ee72f39884613cd84a6ed310 https://www.kernel.org/pub/software/scm/git/git-2.47.1.tar.xz
+jq-1.7.1 478c9ca129fd2e3443fe27314b455e211e0d8c60bc8ff7df703873deeee580c2 https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-1.7.1.tar.gz
+lua-5.4.7 9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30 https://www.lua.org/ftp/lua-5.4.7.tar.gz
+sqlite-autoconf-3470200 f1b2ee412c28d7472bc95ba996368d6f0cdcf00362affdadb27ed286c179540b https://www.sqlite.org/2024/sqlite-autoconf-3470200.tar.gz
+tree 5caddcbca805131ff590b126d3218019882e4ca10bc9eb490bba51c05b9b3b75 https://github.com/Old-Man-Programmer/tree/archive/refs/tags/2.2.1.tar.gz
+nano-8.7 afd287aa672c48b8e1a93fdb6c6588453d527510d966822b687f2835f0d986e9 https://www.nano-editor.org/dist/v8/nano-8.7.tar.xz
+dropbear-2026.94 e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81 https://matt.ucc.asn.au/dropbear/releases/dropbear-2026.94.tar.bz2
+bzip2-1.0.8 ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269 https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+zip30 f0e8bb1f9b7eb0b01285495a2699df3a4b766784c1765a8f1aeedf63c0806369 https://downloads.sourceforge.net/project/infozip/Zip%203.x%20%28latest%29/3.0/zip30.tar.gz
+unzip60 036d96991646d0449ed0aa952e4fbe21b476ce994abc276e49d30e686708bd37 https://downloads.sourceforge.net/project/infozip/UnZip%206.x%20%28latest%29/UnZip%206.0/unzip60.tar.gz
+tinycc 7c3cb3fa9a685fa0d45e6c2cc278b4df3aa5d175107b6eb48cf2b52457086e79 https://github.com/TinyCC/tinycc/archive/e9e9e7f6236895a32c5e905aada486bab6671e95.tar.gz
+make-4.4.1 dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3 https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
+xz bdbc23fbf9098843357e71e49685724fda2c320c29cb1b25fd90505f14bb0b3d https://github.com/tukaani-project/xz/archive/refs/tags/v5.8.1.tar.gz
+zstd 37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3 https://github.com/facebook/zstd/archive/refs/tags/v1.5.7.tar.gz
+file 73c5f11a8edf0fded2fe3471b23a7fccb3f3369a13ea612529b869c8dc96aa2b https://github.com/file/file/archive/refs/tags/FILE5_46.tar.gz
+nnn 9faaff1e3f5a2fd3ed570a83f6fb3baf0bfc6ebd6a9abac16203d057ac3fffe3 https://github.com/jarun/nnn/archive/refs/tags/v5.1.tar.gz
+vim c8ccd457bba5563513ab3e2088ad10d62b982682af9a9278686b48202b8c7697 https://github.com/vim/vim/archive/refs/tags/v9.1.1000.tar.gz
+cpufetch b8ec1339cf3a3bb9325cde7fb0748dd609043e8d2938c292956da7e457bdb7d9 https://github.com/Dr-Noob/cpufetch/archive/refs/tags/v1.06.tar.gz
+cmatrix ad93ba39acd383696ab6a9ebbed1259ecf2d3cf9f49d6b97038c66f80749e99a https://github.com/abishekvashok/cmatrix/archive/refs/tags/v2.0.tar.gz
+sl 1e5996757f879c81f202a18ad8e982195cf51c41727d3fea4af01fdcbbb5563a https://github.com/mtoyoda/sl/archive/refs/tags/5.02.tar.gz
+figlet 4d366c4a618ecdd6fdb81cde90edc54dbff9764efb635b3be47a929473f13930 https://github.com/cmatsuoka/figlet/archive/refs/tags/2.2.5.tar.gz
+lolcat 2af79bed90e0bda52ae500d16e7e7022037fad10c487c317e7f0ff17ec4b14f5 https://github.com/jaseg/lolcat/archive/refs/tags/v1.5.tar.gz
+nyancat 88cdcaa9c7134503dd0364a97fa860da3381a09cb555c3aae9918360827c2032 https://github.com/klange/nyancat/archive/refs/tags/1.5.2.tar.gz
+ncdu-1.22 0ad6c096dc04d5120581104760c01b8f4e97d4191d6c9ef79654fa3c691a176b https://dev.yorhel.nl/download/ncdu-1.22.tar.gz

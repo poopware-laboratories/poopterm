@@ -119,14 +119,15 @@ class Provenance(unittest.TestCase):
         attest = step('Attest the released package')
         self.assertIn("if: hashFiles('dist/poopterm_*.deb') != ''", attest)
 
-    def test_only_the_release_job_may_sign(self):
-        release = job('release')
-        for permission in ['contents: write', 'id-token: write', 'attestations: write']:
-            self.assertIn(permission, release)
+    def test_only_the_release_jobs_may_sign(self):
+        for name in ['release', 'release-ios']:
+            for permission in ['contents: write', 'id-token: write', 'attestations: write']:
+                self.assertIn(permission, job(name), name)
         top = WORKFLOW.split('\njobs:', 1)[0]
         self.assertIn('contents: read', top)
         self.assertNotIn('id-token', top)
-        self.assertEqual(WORKFLOW.count('id-token: write'), 1)
+        self.assertEqual(WORKFLOW.count('id-token: write'), 2)
+        self.assertEqual(WORKFLOW.count('contents: write'), 2)
 
 
 class FedoraPackage(unittest.TestCase):
@@ -189,7 +190,8 @@ class CiPassed(unittest.TestCase):
     def test_it_waits_for_every_other_job(self):
         # A new job left out here would not be required by the ruleset.
         jobs = set(re.findall(r'(?m)^  ([a-z-]+):$', WORKFLOW.split('\njobs:\n', 1)[1]))
-        self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release'})
+        self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release', 'release-ios'})
+        self.assertIn('ios', self.needs('ci-passed'))
 
     def test_it_is_the_name_the_ruleset_requires(self):
         self.assertRegex(job('ci-passed'), r'(?m)^    name: CI passed$')
@@ -204,6 +206,66 @@ class CiPassed(unittest.TestCase):
 
     def test_releases_wait_for_it_and_so_for_every_package(self):
         self.assertEqual(self.needs('release'), {'ci-passed'})
+        self.assertEqual(self.needs('release-ios'), {'release'})
+
+
+class IosApp(unittest.TestCase):
+    """The unsigned IPA: built for every pull request, and attached to releases."""
+
+    def test_pull_requests_build_the_ipa_on_macos(self):
+        ios = job('ios')
+        self.assertIn('runs-on: macos-latest', ios)
+        self.assertIn('run: ios/bundle-ipa.sh', ios)
+        self.assertIn('--target aarch64-apple-ios', step('Install nightly Rust for iOS'))
+
+    def test_the_ipa_uploads_as_itself_and_must_exist(self):
+        upload = step('Upload the IPA')
+        self.assertIn('actions/upload-artifact@v7', upload)
+        self.assertRegex(upload, r'archive: false\n')
+        self.assertRegex(upload, r'path: target/ios/Poopterm\.ipa\n')
+        self.assertRegex(upload, r'if-no-files-found: error\n')
+
+    def test_the_pull_request_build_cannot_write_or_sign(self):
+        ios = job('ios')
+        self.assertNotIn('permissions:', ios)
+        self.assertIn('persist-credentials: false', ios)
+
+    def test_both_builds_cache_the_ports_sources_by_their_pins(self):
+        for name in ['ios', 'release-ios']:
+            body = job(name)
+            self.assertIn('path: target/ios-ports-cache', body, name)
+            self.assertIn("key: ios-ports-${{ hashFiles('ios/ports/sources') }}", body, name)
+            self.assertIn('target/aarch64-apple-ios', body, name)
+
+    def test_the_release_job_hands_its_version_to_the_ios_job(self):
+        release = job('release')
+        self.assertIn('version: ${{ steps.publish.outputs.version }}', release)
+        self.assertIn('id: publish', step('Publish the checked main revision'))
+        self.assertIn("if: needs.release.outputs.version != ''", job('release-ios'))
+
+    def test_the_release_app_is_built_from_the_tag(self):
+        self.assertIn('ref: v${{ needs.release.outputs.version }}', job('release-ios'))
+
+    def test_the_version_reaches_the_script_through_the_environment(self):
+        # Never interpolated into the shell command itself.
+        publish = step('Attach the iOS app and publish the release')
+        self.assertIn('VERSION: ${{ needs.release.outputs.version }}', publish)
+        self.assertIn('run: bash scripts/release-ios.sh "$VERSION"', publish)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', publish)
+
+    def test_the_ios_release_has_its_own_concurrency_group(self):
+        # In the release job's group, a newer pending run would cancel it.
+        self.assertIn('group: poopterm-release-ios', job('release-ios'))
+        self.assertIn('cancel-in-progress: false', job('release-ios'))
+
+    def test_the_released_app_gets_a_signed_build_provenance(self):
+        body = job('release-ios')
+        attest = step('Attest the released app')
+        self.assertIn('uses: actions/attest-build-provenance@v4', attest)
+        self.assertIn('subject-path: dist/Poopterm-*.ipa', attest)
+        self.assertIn("if: hashFiles('dist/Poopterm-*.ipa') != ''", attest)
+        self.assertLess(body.index('- name: Attach the iOS app and publish the release'),
+                        body.index('- name: Attest the released app'))
 
 
 class FreeBSD(unittest.TestCase):
