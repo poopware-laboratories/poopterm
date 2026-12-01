@@ -48,17 +48,9 @@ else
 fi
 # Look the release up first, drafts included (the tag endpoint omits them);
 # API failures must stop publication. State is none, draft or published,
-# then whether this version's Debian and RPM packages are attached.
+# then whether this version's Debian and RPM packages and iOS app are attached.
 gh api "repos/${GH_REPO}/releases?per_page=100" > /tmp/poopterm-releases.json
-read -r state deb rpm < <(python3 - "v${version}" "poopterm_${version}-1_" "poopterm-${version}-1." <<'PY'
-import json, sys
-tag, *packages = sys.argv[1:]
-release = next((r for r in json.load(open('/tmp/poopterm-releases.json')) if r['tag_name'] == tag), None)
-names = [a['name'] for a in release['assets']] if release else []
-state = 'none' if release is None else 'draft' if release['draft'] else 'published'
-print(state, *('yes' if any(n.startswith(p) for n in names) else 'no' for p in packages))
-PY
-)
+read -r state deb rpm _ < <(python3 scripts/release.py --state "$version" < /tmp/poopterm-releases.json)
 # A rerun of a finished release has nothing left to do.
 if [[ $state == published && $deb == yes && $rpm == yes ]]; then
   echo "v${version} is already published."
@@ -80,7 +72,7 @@ if [[ $deb == no || $rpm == no ]]; then
     exit 1
   fi
 fi
-# Releases start as drafts and are published once the package is attached,
+# Releases start as drafts and are published once every package is attached,
 # since immutable releases refuse new assets after publication.
 if [[ $state == none ]]; then
   python3 -c 'from pathlib import Path; s=Path("CHANGELOG.md").read_text(); print("## " + s.split("\n## ", 2)[1])' > /tmp/poopterm-release-notes.md
@@ -93,6 +85,9 @@ fi
 if [[ $rpm == no ]]; then
   gh release upload "v${version}" "${rpms[0]}" --clobber
 fi
+# The release stays a draft until scripts/release-ios.sh, on macOS, attaches
+# the iOS app and publishes it; this run hands it the version.
 if [[ $state != published ]]; then
-  gh release edit "v${version}" --draft=false
+  echo "version=${version}" >> "${GITHUB_OUTPUT:-/dev/null}"
+  echo "v${version} is a draft holding its Linux packages; scripts/release-ios.sh publishes it."
 fi

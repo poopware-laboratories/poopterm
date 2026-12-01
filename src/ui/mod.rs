@@ -80,10 +80,6 @@ pub(crate) mod hover;
 #[cfg(test)]
 mod hover_tests;
 pub(crate) mod insets;
-#[cfg_attr(
-	not(any(target_os = "ios", test)),
-	expect(dead_code, reason = "only iOS shows the key bar")
-)]
 pub(crate) mod key_bar;
 pub(crate) mod layout;
 pub(crate) mod links;
@@ -137,6 +133,7 @@ mod tabs_vertical_edge_tests;
 mod tabs_vertical_tests;
 #[cfg(test)]
 mod tabs_window_reserve_tests;
+pub(crate) mod touch_ui;
 pub(crate) mod ui_font;
 #[cfg(test)]
 mod ui_font_drawn_tests;

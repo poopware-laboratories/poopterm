@@ -1,7 +1,7 @@
-//! The key bar above a phone's on-screen keyboard (iOS), for the keys it
-//! lacks: Esc, Tab, the arrows, a Ctrl that holds for the next key typed,
-//! and the command palette, plus a key to hide it. Where the keys sit, which
-//! one a tap is on, and what Ctrl does to the key after it.
+//! The key bar above a phone's on-screen keyboard (iOS, mobile Linux), for
+//! the keys it lacks: Esc, Tab, the arrows, a Ctrl that holds for the next
+//! key typed, and the command palette, plus a key to hide it. Where the keys
+//! sit, which one a tap is on, and what Ctrl does to the key after it.
 use crate::{input::keys::Modifiers, render::scene::Rect};
 use winit::keyboard::{Key, NamedKey};
 
@@ -131,16 +131,47 @@ impl KeyBar {
 	}
 }
 
-/// Whether the bar shows: on iOS while the on-screen keyboard is up, its
-/// top `covered` pixels above the home indicator's `home`.
-pub(crate) fn shown(ios: bool, bottom: usize, home: usize) -> bool {
-	ios && bottom > home
+/// How the on-screen keyboard is known to be up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Keyboard {
+	/// The system reports it as a bottom inset (iOS): `bottom` pixels kept,
+	/// of which the home indicator's `home`.
+	Inset { bottom: usize, home: usize },
+	/// The compositor fits the window above it and says nothing (Wayland's
+	/// text-input): up while the terminal asks for it.
+	Asked(bool),
+}
+
+impl Keyboard {
+	/// The keyboard on a system that `reports_insets`, with the bottom and
+	/// home indicator insets `(bottom, home)`, and the terminal having
+	/// `asked` for it.
+	pub(crate) fn of(reports_insets: bool, (bottom, home): (usize, usize), asked: bool) -> Self {
+		if reports_insets {
+			Self::Inset { bottom, home }
+		} else {
+			Self::Asked(asked)
+		}
+	}
+
+	/// Whether it is up: covering more than the home indicator, or asked for.
+	pub(crate) fn up(self) -> bool {
+		match self {
+			Self::Inset { bottom, home } => bottom > home,
+			Self::Asked(asked) => asked,
+		}
+	}
+}
+
+/// Whether the bar shows: in the touch UI, while the keyboard is up.
+pub(crate) fn shown(touch_ui: bool, keyboard: Keyboard) -> bool {
+	touch_ui && keyboard.up()
 }
 
 /// The bottom inset with the bar: `bottom` (the keyboard's and home
-/// indicator's) plus the bar's height while it shows.
-pub(crate) fn bottom_with_bar(ios: bool, bottom: usize, home: usize, scale: usize) -> usize {
-	if shown(ios, bottom, home) {
+/// indicator's) plus the bar's height while it is `shown`.
+pub(crate) fn bottom_with_bar(shown: bool, bottom: usize, scale: usize) -> usize {
+	if shown {
 		bottom + HEIGHT * scale
 	} else {
 		bottom

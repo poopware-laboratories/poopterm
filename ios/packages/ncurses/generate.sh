@@ -66,6 +66,9 @@ AWK=$awk $sh "$src/include/MKparametrized.sh" $caps >"$inc/parametrized.h"
 : >"$inc/config.h"
 
 # Programs run here, while generating: the build machine's compiler.
+# Built for this Mac, whatever deployment target the caller exported
+# (ios/bundle-ipa.sh exports iOS's, which would make them iOS programs).
+unset IPHONEOS_DEPLOYMENT_TARGET
 n="$out/ncurses"
 tinfo="$src/ncurses/tinfo"
 base="$src/ncurses/base"
