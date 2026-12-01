@@ -214,3 +214,54 @@ fn starts_point_each_old_row_at_its_first_character() {
 	let (_, _, starts) = run(&["abcdef>", "ghij", "k"], 6, 3, at(2, 0));
 	assert_eq!(starts, [0, 2, 4]);
 }
+
+#[test]
+fn colored_blanks_at_a_line_end_are_dropped() {
+	// Spaces a scroll or an erase left in the foreground color then in force.
+	let mut old = rows(&["ab  "]);
+	old[0].0[2].fg = 0xff0000;
+	old[0].0[3].fg = 0xff0000;
+	let refs: Vec<(&[Cell], bool)> = old.iter().map(|(row, w)| (row.as_slice(), *w)).collect();
+	let out = rewrap(&refs, 4, 2, at(0, 0), Cell::default());
+	assert_eq!(text(&out.rows), ["ab"]);
+}
+
+#[test]
+fn a_colored_blank_left_by_a_wide_character_goes_on_joining() {
+	let mut old = rows(&["abc >", "界d"]);
+	old[0].0[3].fg = 0x00ff00;
+	let refs: Vec<(&[Cell], bool)> = old.iter().map(|(row, w)| (row.as_slice(), *w)).collect();
+	let out = rewrap(&refs, 4, 8, at(1, 0), Cell::default());
+	assert_eq!(text(&out.rows), ["abc界d"]);
+}
+
+#[test]
+fn a_cursor_after_blanks_that_end_on_a_row_end_waits_to_wrap() {
+	// `ab` and two spaces, printed at four columns, wait for the next
+	// character; at two columns the spaces fill a row of their own.
+	let pending = Cursor {
+		row: 0,
+		col: 3,
+		pending: true,
+	};
+	let (rows, cursor, _) = run(&["ab"], 4, 2, pending);
+	assert_eq!(rows, ["ab>", ""]);
+	assert_eq!(
+		cursor,
+		Cursor {
+			row: 1,
+			col: 1,
+			pending: true
+		}
+	);
+	// A cursor moved there without printing lands the same way.
+	let (_, cursor, _) = run(&["abc"], 8, 3, at(0, 6));
+	assert_eq!(
+		cursor,
+		Cursor {
+			row: 1,
+			col: 2,
+			pending: true
+		}
+	);
+}

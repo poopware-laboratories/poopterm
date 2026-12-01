@@ -46,10 +46,7 @@ pub(crate) fn rewrap(
 	for (index, &(row, wrapped)) in rows.iter().enumerate() {
 		row_offsets.push(line.len());
 		if index == cursor.row {
-			cursor_offset = Some((
-				line.len() + cursor.col + usize::from(cursor.pending),
-				cursor.pending,
-			));
+			cursor_offset = Some(line.len() + cursor.col + usize::from(cursor.pending));
 		}
 		let continues = wrapped && index + 1 < rows.len();
 		if continues {
@@ -60,7 +57,7 @@ pub(crate) fn rewrap(
 				.0
 				.first()
 				.is_some_and(|cell| cell.width == 2);
-			if next_wide && row.last() == Some(&pad) {
+			if next_wide && row.last().is_some_and(|cell| blank(cell, pad)) {
 				row.pop();
 			}
 			line.extend_from_slice(&row);
@@ -75,23 +72,31 @@ pub(crate) fn rewrap(
 	out
 }
 
-/// Length of `row` without its trailing `pad` cells.
+/// Length of `row` without its trailing blanks: spaces on the padding's
+/// background with nothing else to show. Their foreground color is not
+/// shown, and rows a scroll filled with it would otherwise rewrap into
+/// several blank rows.
 fn trimmed(row: &[Cell], pad: Cell) -> usize {
 	row
 		.iter()
-		.rposition(|cell| *cell != pad)
+		.rposition(|cell| !blank(cell, pad))
 		.map_or(0, |last| last + 1)
 }
 
+/// Whether `cell` shows nothing: a space on the padding's background.
+fn blank(cell: &Cell, pad: Cell) -> bool {
+	(cell.ch, cell.width, cell.bg, cell.attrs, cell.extra) == (' ', 1, pad.bg, 0, pad.extra)
+}
+
 /// Appends `line` wrapped to `cols`, recording where its old rows start and
-/// where the cursor, `cursor` cells into it (after the character with a
+/// where the cursor, `cursor` cells into it (past the character with a
 /// pending wrap), lands.
 fn wrap_line(
 	line: &[Cell],
 	cols: usize,
 	pad: Cell,
 	row_offsets: &[usize],
-	cursor: Option<(usize, bool)>,
+	cursor: Option<usize>,
 	out: &mut Rewrapped,
 ) {
 	let first = out.rows.len();
@@ -125,7 +130,7 @@ fn wrap_line(
 			.starts
 			.push(places.get(offset).map_or(end.0, |place| place.0));
 	}
-	let Some((offset, pending)) = cursor else {
+	let Some(offset) = cursor else {
 		return;
 	};
 	let (row, col, pending) = if let Some(&(row, col)) = places.get(offset) {
@@ -133,8 +138,10 @@ fn wrap_line(
 	} else {
 		// Past the text: the cursor keeps its distance from the line's end.
 		let past = end.1 + (offset - line.len());
-		if pending && offset == line.len() && past == cols {
-			(end.0, cols - 1, true)
+		// At a row's end a character would wrap first, as it would printed
+		// at this width (blanks past the text were dropped, not printed).
+		if past > 0 && past.is_multiple_of(cols) {
+			(end.0 + (past - 1) / cols, cols - 1, true)
 		} else {
 			(end.0 + past / cols, past % cols, false)
 		}

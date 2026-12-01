@@ -208,3 +208,22 @@ fn changing_only_the_height_keeps_the_rows_as_they_are() {
 	assert_eq!(screen(&t), ["abcd", "ef", "", "", ""]);
 	assert!(t.grid.wrapped(0));
 }
+
+#[test]
+fn changing_only_the_height_keeps_a_pending_wrap() {
+	let mut t = terminal(4, 3);
+	feed(&mut t, "abcd");
+	t.resize(4, 5);
+	assert!(t.wrap_pending);
+	feed(&mut t, "e");
+	assert_eq!(screen(&t)[..2], ["abcd", "e"]);
+}
+
+#[test]
+fn the_shell_keeps_its_pending_wrap_under_a_full_screen_program() {
+	let mut t = terminal(4, 3);
+	feed(&mut t, "abcd\x1b[?1049h");
+	t.resize(4, 5);
+	feed(&mut t, "\x1b[?1049le");
+	assert_eq!(screen(&t)[..2], ["abcd", "e"]);
+}

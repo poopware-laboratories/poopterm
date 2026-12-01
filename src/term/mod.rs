@@ -96,6 +96,8 @@ mod recolor;
 mod recolor_tests;
 mod reflow;
 #[cfg(test)]
+mod reflow_property_tests;
+#[cfg(test)]
 mod reflow_resize_tests;
 #[cfg(test)]
 mod reflow_tests;

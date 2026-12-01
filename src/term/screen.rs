@@ -49,7 +49,9 @@ impl Term {
 		}
 		self.cols = cols;
 		self.rows = rows;
-		self.wrap_pending = reflow && !alternate && shell_pending;
+		// The same width keeps the cursor's column, and with it a pending wrap.
+		let same = cols == old_cols;
+		self.wrap_pending = (same && self.wrap_pending) || (reflow && !alternate && shell_pending);
 		self.scroll_top = 0;
 		self.scroll_bottom = rows.saturating_sub(1);
 		self.reset_lr_margins();
@@ -60,7 +62,7 @@ impl Term {
 		self.cx = self.cx.min(cols - 1);
 		self.cy = self.cy.min(rows - 1);
 		if let Some(modes) = &mut self.primary_modes {
-			modes.3 = reflow && shell_pending;
+			modes.3 = (same && modes.3) || (reflow && shell_pending);
 		}
 		if !reflow && rows > old_rows {
 			self.take_back_history(old_rows);
