@@ -133,6 +133,8 @@ fn a_configs_blur_and_opacity_together_decide() {
 		("blur = true\nopacity = 80", true),
 		("blur = false\nopacity = 80", false),
 		("blur = true\nopacity = 100", false),
+		("blur = true\nopacity = 99", true),
+		("blur = yes\nopacity = 80", false),
 		// Clamped to the lowest opacity offered, which is translucent.
 		("blur = true\nopacity = 10", true),
 		// An unreadable opacity falls back to opaque.
