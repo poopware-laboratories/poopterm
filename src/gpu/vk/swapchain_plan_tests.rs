@@ -77,7 +77,8 @@ fn a_wayland_surface_takes_the_windows_size_and_three_images() {
 		extent: [1280, 720],
 		images: 3,
 		transform: 1,
-		alpha: OPAQUE,
+		// A window drawn per pixel takes the pre-multiplied alpha offered.
+		alpha: PRE_MULTIPLIED,
 	};
 	assert_eq!(planned(&wayland(), [1280, 720]), Ok(expected));
 }
