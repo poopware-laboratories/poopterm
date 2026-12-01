@@ -39,7 +39,7 @@ implementation; see [protocols and compatibility](docs/protocols.md).
 | **Input** | The kitty keyboard protocol, SGR mouse reporting, bracketed paste, drag and rectangle selection, double-click word and triple-click row selection, and the system clipboard. |
 | **Links** | Modifier-click opens HTTP(S), OSC 8 and `file://` links; executables and launchers are copied, never opened. |
 | **Search** | Scrollback search with highlighted matches and next/previous navigation. |
-| **Look** | 13 built-in themes plus a custom one, PNG/JPEG/WebP wallpapers, padding, compact or vertical tabs, and window opacity: the whole window on macOS, the background and wallpaper behind opaque text on Linux and the BSDs, with optional blur of what shows through. |
+| **Look** | 34 built-in themes plus a custom one, PNG/JPEG/WebP wallpapers, padding, compact or vertical tabs, and window opacity: the whole window on macOS, the background and wallpaper behind opaque text on Linux and the BSDs, with optional blur of what shows through. |
 | **Isolation** | On Linux, each tab's shell runs in its own cgroup with a memory cap, so a runaway program cannot starve the terminal or the other tabs. |
 
 ## Install

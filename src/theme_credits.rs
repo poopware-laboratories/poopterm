@@ -38,6 +38,33 @@ impl ThemeKind {
 			Self::GruvboxDark | Self::GruvboxLight => {
 				("Pavel Pertsev", "github.com/morhetz/gruvbox", "MIT")
 			}
+			Self::TokyoNight | Self::TokyoNightStorm | Self::TokyoNightLight => {
+				("Enkia", "github.com/enkia/tokyo-night-vscode-theme", "MIT")
+			}
+			Self::SolarizedDark | Self::SolarizedLight => (
+				"Ethan Schoonover",
+				"github.com/altercation/solarized",
+				"MIT",
+			),
+			Self::OneDark => ("Joshua Dick", "github.com/joshdick/onedark.vim", "MIT"),
+			Self::OneHalfLight => ("Son A. Pham", "github.com/sonph/onehalf", "MIT"),
+			Self::KanagawaWave | Self::KanagawaDragon | Self::KanagawaLotus => (
+				"Tommaso Laurenzi",
+				"github.com/rebelot/kanagawa.nvim",
+				"MIT",
+			),
+			Self::EverforestDark => ("sainnhe", "github.com/sainnhe/everforest", "MIT"),
+			Self::AyuDark | Self::AyuMirage | Self::AyuLight => (
+				"Konstantin Pschera & Ike Kurghinyan",
+				"github.com/ayu-theme/vscode-ayu",
+				"MIT",
+			),
+			Self::Sonokai => ("sainnhe", "github.com/sainnhe/sonokai", "MIT"),
+			Self::NightOwl | Self::LightOwl => (
+				"Sarah Drasner",
+				"github.com/sdras/night-owl-vscode-theme",
+				"MIT",
+			),
 			Self::MacOsDark | Self::MacOsLight | Self::AmoledBlack | Self::Poop | Self::Custom => {
 				return POOPTERM;
 			}

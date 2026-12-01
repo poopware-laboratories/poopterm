@@ -20,12 +20,24 @@ terminfo. Settings (the menu button, ☰, by the tabs) edits the same file.
 
 Poopterm includes Dark Mode, Light Mode, the official Nord palette, all three
 Rosé Pine variants (Main, Moon, Dawn), all four Catppuccin flavors, Bark, AMOLED
-Black, Dracula and its light Alucard, Gruvbox Dark and Light, and signature
-Poop themes. A theme recolors the terminal itself: its 16 ANSI colors, default
+Black, Dracula and its light Alucard, Gruvbox Dark and Light, Tokyo Night,
+Solarized, One Dark, One Half Light, Kanagawa, Everforest Dark, Ayu, Sonokai (a
+Monokai Pro-like palette), Night Owl and Light Owl, and signature Poop themes. A theme recolors the terminal itself: its 16 ANSI colors, default
 foreground and background, and (where the theme publishes them) cursor and
 selection. Switching themes recolors text already on screen and in scrollback;
 colors a program set with OSC 4, 10–12, 17 or 19 stay on top of the new theme.
 On light themes, bright colors 8–15 are darkened only as far as needed to read.
+
+Name a theme in `config.toml` with `theme = "…"`. The community themes are
+named `tokyo-night`, `tokyo-night-storm`, `tokyo-night-light`,
+`solarized-dark` (or `solarized`), `solarized-light`, `one-dark`,
+`one-half-light` (or `one-light`), `kanagawa-wave` (or `kanagawa`),
+`kanagawa-dragon`, `kanagawa-lotus`, `everforest-dark` (or `everforest`), `ayu-dark` (or `ayu`), `ayu-mirage`, `ayu-light`,
+`sonokai`, `night-owl` and `light-owl` (or `night-owl-light`). Where a
+published text color is too faint for tabs, buttons and popovers to stay at
+WCAG AA, a stronger color of the same palette draws the text: `base1` in
+Solarized Dark, `base02` in Solarized Light `lotusInk2` in Kanagawa Lotus
+and the opaque text color in Ayu Light.
 
 To follow the desktop's light or dark appearance, name a theme for each:
 
@@ -45,6 +57,15 @@ said, or for an appearance without its own key, `theme` shows; and
 | Catppuccin (all flavors) | Catppuccin | MIT | catppuccin.com |
 | Dracula, Alucard | Zeno Rocha and Dracula Theme | MIT | draculatheme.com |
 | Gruvbox Dark, Light | Pavel Pertsev | MIT | github.com/morhetz/gruvbox |
+| Tokyo Night, Storm, Light | Enkia | MIT | github.com/enkia/tokyo-night-vscode-theme |
+| Solarized Dark, Light | Ethan Schoonover | MIT | github.com/altercation/solarized |
+| One Dark | Joshua Dick | MIT | github.com/joshdick/onedark.vim |
+| One Half Light | Son A. Pham | MIT | github.com/sonph/onehalf |
+| Kanagawa Wave, Dragon, Lotus | Tommaso Laurenzi | MIT | github.com/rebelot/kanagawa.nvim |
+| Everforest Dark | sainnhe | MIT | github.com/sainnhe/everforest |
+| Ayu Dark, Mirage, Light | Konstantin Pschera & Ike Kurghinyan | MIT | github.com/ayu-theme/vscode-ayu |
+| Sonokai | sainnhe | MIT | github.com/sainnhe/sonokai |
+| Night Owl, Light Owl | Sarah Drasner | MIT | github.com/sdras/night-owl-vscode-theme |
 | Bark | after Chris Kempson's base16 | MIT | github.com/chriskempson/base16 |
 | Dark/Light Mode, AMOLED Black, Poop | Poopterm contributors | AGPL-3.0-or-later | this repository |
 
