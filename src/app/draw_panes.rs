@@ -43,6 +43,7 @@ impl App {
 			std::mem::take(&mut self.pane_frames),
 			self.tab_places(self.active),
 		);
+		let bg = self.window_background();
 		// pr-check: window glue: hands the live panes to the tested pane views and drawing
 		let views: Vec<_> = (places.iter().zip(&frames))
 			.map(|(place, frame)| {
@@ -52,7 +53,6 @@ impl App {
 			})
 			.collect();
 		let (border, strength) = (self.border, self.wallpaper_strength);
-		let bg = self.window_background();
 		let paper =
 			(self.wallpaper.as_mut()).map(|paper| paper.inside(size, border, bg, strength).clone());
 		let restore = |p: &mut _, rect| fill_inside(p, rect, border, (bg, paper.as_ref()));
