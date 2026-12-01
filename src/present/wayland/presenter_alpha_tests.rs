@@ -2,8 +2,9 @@
 //! buffers, which every compositor offers, holding the frame premultiplied,
 //! only once asked, and XRGB8888 copied as is otherwise.
 use super::{
-	fake_tests::{ARGB8888, DISPLAY, XRGB8888, client, install, with},
+	fake_tests::{ARGB8888, XRGB8888, with},
 	presenter::{Presented, Presenter},
+	presenter_tests::presenter_on,
 };
 use crate::render::translucency::{mark, premultiplied};
 
@@ -11,13 +12,7 @@ const SIZE: [u32; 2] = [4, 3];
 
 /// A presenter on a fresh compositor offering `formats`.
 fn presenter(formats: &[u32]) -> Presenter {
-	install();
-	let surface = with(|wayland| {
-		wayland.formats = formats.to_vec();
-		wayland.surface(6)
-	});
-	// SAFETY: the fake's display and surface live as long as the thread.
-	unsafe { Presenter::new(client(), DISPLAY, surface, SIZE) }.expect("a presenter")
+	presenter_on(6, |wayland| wayland.formats = formats.to_vec())
 }
 
 /// A frame of opaque and translucent pixels told apart by their colors.

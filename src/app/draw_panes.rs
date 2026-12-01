@@ -51,11 +51,8 @@ impl App {
 				view.in_pane(frame, place.rect, pad, place.id == focused)
 			})
 			.collect();
-		let (border, bg, strength) = (
-			self.border,
-			self.window_background(),
-			self.wallpaper_strength,
-		);
+		let (border, strength) = (self.border, self.wallpaper_strength);
+		let bg = self.window_background();
 		let paper =
 			(self.wallpaper.as_mut()).map(|paper| paper.inside(size, border, bg, strength).clone());
 		let restore = |p: &mut _, rect| fill_inside(p, rect, border, (bg, paper.as_ref()));

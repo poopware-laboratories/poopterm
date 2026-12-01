@@ -386,3 +386,30 @@ fn a_translucent_background_color_is_filled_as_marked() {
 	assert!(colors.contains(&inside), "{colors:x?}");
 	assert!(colors.iter().all(|&color| color == inside || color == EDGE));
 }
+
+#[test]
+fn an_image_over_a_translucent_background_keeps_it_clear_where_the_image_is() {
+	// A kitty or Sixel image with clear, half and opaque pixels, placed in
+	// software over the background a translucent window drew.
+	let size = (3, 1);
+	let background = mark(INSIDE, 0x99);
+	let mut pixels = vec![background; 3];
+	let painter = &mut Painter::new(&mut pixels, size.0, size.1);
+	let image = Arc::new(Bitmap::new(
+		3,
+		1,
+		vec![0x00ff_0000, 0x80ff_0000, 0xffff_0000],
+	));
+	let placement = crate::graphics::Placement::natural(image, 0, 0);
+	let all = Rect {
+		x: 0,
+		y: 0,
+		width: 3,
+		height: 1,
+	};
+	crate::render::pen::Pen::placement(painter, all, &placement, (0, 0), (1, 1));
+	assert_eq!(pixels[0], background, "a clear pixel leaves it as it was");
+	// Half red over 60%: 0x80 + 0x99 × 0x7f / 0xff = 0xcc of alpha.
+	assert_eq!(crate::render::translucency::alpha_of(pixels[1]), 0xcc);
+	assert_eq!(pixels[2], 0xff_0000, "an opaque pixel is opaque");
+}
