@@ -77,6 +77,7 @@ opacity = 100           # macOS main window opacity, 60–100
 show_tabs = true
 vertical_tabs = false
 compact_tabs = false
+chrome_style = "flat"   # "flat" or "bevel": how tabs, bars and popovers are drawn
 show_new_tab_button = true
 show_settings_button = true
 show_bottom_bar = true
@@ -133,6 +134,17 @@ edges still resize it. On Linux and FreeBSD it overrides `decorations` and
 applies as soon as Settings saves it; on macOS the window is created without a
 frame, so the change takes effect at the next launch. Settings > Layout has a
 "Square window (no title bar)" switch for it, and unknown values keep the frame.
+
+`chrome_style` chooses how the window chrome is drawn. `flat` (the default)
+draws flat surfaces told apart by color. `bevel` lights the chrome from
+above: the tab header and status bar shade downward between a light top line
+and a dark edge toward the terminal, the active tab and the selected row of
+the command palette are a glossy face in the theme's accent with white text,
+hovered tabs and buttons rise and pressed ones sink, text fields are sunk into
+their popover, popovers cast a shadow, and Settings buttons are raised. Both
+work with every theme; text keeps the same contrast in either. Settings >
+Layout has a "Chrome style" Flat | Bevel control for it, which applies on
+Save, and unknown values keep the flat look.
 
 ### Theme names and custom colors
 
