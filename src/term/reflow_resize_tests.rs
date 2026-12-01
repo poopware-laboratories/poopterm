@@ -227,3 +227,42 @@ fn the_shell_keeps_its_pending_wrap_under_a_full_screen_program() {
 	feed(&mut t, "\x1b[?1049le");
 	assert_eq!(screen(&t)[..2], ["abcd", "e"]);
 }
+
+#[test]
+fn without_history_the_lines_pushed_off_are_counted_and_dropped() {
+	let mut t = terminal(10, 2);
+	t.scrollback_limit = 0;
+	feed(&mut t, "abcdefghij\r\n$ ");
+	t.resize(5, 2);
+	assert!(t.scrollback.is_empty());
+	assert_eq!(t.history_base, 1);
+	assert_eq!(screen(&t), ["fghij", "$"]);
+	assert_eq!((t.cx, t.cy), (2, 1));
+}
+
+#[test]
+fn marks_below_the_text_keep_their_distance() {
+	let mut t = terminal(10, 5);
+	feed(&mut t, "abcdefghij\r\n\x1b[3B\x1b]133;A\x07\x1b[2A");
+	let mark = t.shell.markers.back().unwrap().row;
+	assert_eq!(mark, t.history_base + 4);
+	// The cursor's row is the last one reflowed; the mark is two below it.
+	t.resize(5, 5);
+	assert_eq!(t.shell.markers.back().unwrap().row, t.history_base + 5);
+}
+
+#[test]
+fn images_move_down_with_the_rows_above_them() {
+	let mut t = terminal(10, 6);
+	(t.cell_width, t.cell_height) = (10, 6);
+	feed(&mut t, "abcdefghij\r\n\x1bP7;1q!20~\x1b\\\r\n");
+	assert_eq!(t.images[0].row, 1);
+	t.resize(5, 6);
+	assert_eq!(t.images[0].row, 2);
+	t.resize(10, 6);
+	assert_eq!(t.images[0].row, 1);
+	// The text, the image's row and two below it: a row too many for four.
+	t.resize(5, 4);
+	assert_eq!(t.images[0].row, 1);
+	assert_eq!(history(&t), ["abcde"]);
+}
