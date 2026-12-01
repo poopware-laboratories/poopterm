@@ -43,6 +43,8 @@ mod grid;
 #[cfg(test)]
 mod grid_extent_tests;
 #[cfg(test)]
+mod guarded_area_tests;
+#[cfg(test)]
 mod history_tests;
 mod images;
 pub(crate) mod iterm;
@@ -243,6 +245,7 @@ pub(crate) struct SavedCursor {
 	underline_color: Option<u32>,
 	origin: bool,
 	protected: bool,
+	iso_guard: bool,
 	wrap: bool,
 	charsets: [bool; 2],
 	active_charset: usize,
@@ -363,6 +366,9 @@ pub(crate) struct Term {
 	pub(crate) underline_color: Option<u32>,
 	/// DECSCA: characters printed now are protected from selective erase.
 	pub(crate) protected: bool,
+	/// SPA set the protection last, so ED, EL and ECH spare protected
+	/// characters too (ISO guarded areas); DECSCA turns it off.
+	pub(crate) iso_guard: bool,
 	/// `extra` id applied to printed cells: the active hyperlink and
 	/// underline color.
 	pub(crate) active_extra: u16,
@@ -432,6 +438,7 @@ impl Term {
 			underline_color: self.underline_color,
 			origin: self.origin_mode,
 			protected: self.protected,
+			iso_guard: self.iso_guard,
 			wrap: self.wrap_pending,
 			charsets: self.charsets,
 			active_charset: self.active_charset,
@@ -449,6 +456,7 @@ impl Term {
 			self.bold = saved.bold;
 			self.reverse = saved.reverse;
 			self.protected = saved.protected;
+			self.iso_guard = saved.iso_guard;
 			self.underline_color = saved.underline_color;
 			self.update_active_extra();
 			self.origin_mode = saved.origin;
@@ -582,6 +590,7 @@ impl Term {
 			active_hyperlink: 0,
 			underline_color: None,
 			protected: false,
+			iso_guard: false,
 			active_extra: extras::NONE,
 			extras: Arc::default(),
 			hyperlinks: vec![String::new()],

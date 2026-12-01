@@ -824,6 +824,8 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b[0m",
 		b"\x1b[1\"q",
 		b"\x1b[0\"q\x1b[?1K",
+		b"\x1bV",
+		b"\x1bW\x1b[1K\x1b[2X",
 		b"\x1b[2D",
 		b"\x1b[5G",
 		b"\x1b[K",
