@@ -139,6 +139,33 @@ fn trimming_an_oversized_cluster_cache_keeps_the_clusters_still_drawn() {
 }
 
 #[test]
+fn clusters_no_font_joins_are_remembered_across_trims_too() {
+	// A miss is cached as `None`, so the ligature search is not run again
+	// for an unjoined sequence the screen keeps showing.
+	let unjoined: &[char] = &['❤', '\u{200d}', '1'];
+	let mut fonts = FontSet::new(bundled(), vec![emoji_font()]);
+	fonts.cluster(unjoined, 16.0);
+	// Other unjoined sequences, cheap to look up, fill the cache past budget.
+	for ch in ('\u{4e00}'..).take(super::super::MAX_CACHED_GLYPHS) {
+		fonts.cluster(&['❤', '\u{200d}', ch], 16.0);
+	}
+	assert!(fonts.clusters.len() > super::super::MAX_CACHED_GLYPHS);
+	fonts.trim();
+	assert!(fonts.cluster(unjoined, 16.0).is_none());
+	fonts.trim();
+	assert_eq!(
+		fonts.clusters.len(),
+		1,
+		"the unjoined one was drawn, so it stays"
+	);
+	assert!(
+		fonts
+			.clusters
+			.promote(&[16f32.to_bits(), '❤'.into(), 0x200d, '1'.into()][..])
+	);
+}
+
+#[test]
 fn the_primary_font_joins_when_no_fallback_does() {
 	let mut fonts = FontSet::new(emoji_font(), vec![bundled()]);
 	assert_eq!(fonts.cluster(KEYCAP, 16.0).and_then(middle), Some(GREEN));

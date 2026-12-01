@@ -2,7 +2,7 @@
 use std::cell::Cell;
 
 use super::{
-	super::{FontSet, tests::bundled},
+	super::{FontSet, MAX_CACHED_GLYPHS, tests::bundled},
 	Generations,
 };
 
@@ -188,4 +188,107 @@ fn over_budget_frame_throughput() {
 			start.elapsed()
 		);
 	}
+}
+
+/// The cache's rule written as plainly as possible, to test against: each
+/// key remembers the trim count when it was last used, and a trim over
+/// budget forgets every key not used since the trim before.
+struct Model {
+	budget: usize,
+	trims: u32,
+	used: std::collections::HashMap<u32, u32>,
+}
+
+impl Model {
+	/// Whether `key` was missing, as `make` would have run.
+	fn fetch(&mut self, key: u32) -> bool {
+		self.used.insert(key, self.trims).is_none()
+	}
+
+	fn trim(&mut self) {
+		if self.used.len() > self.budget {
+			let trims = self.trims;
+			self.used.retain(|_, &mut used| used == trims);
+			self.trims += 1;
+		}
+	}
+}
+
+#[test]
+fn the_cache_agrees_with_a_plain_model_of_its_rule() {
+	for (budget, keys, per_frame) in [(4, 8, 3), (16, 40, 12), (16, 24, 30), (1, 5, 2)] {
+		let mut cache = Generations::new(budget);
+		let mut model = Model {
+			budget,
+			trims: 0,
+			used: Default::default(),
+		};
+		let mut seed = 0x2545_f491_u32;
+		for frame in 0..400 {
+			for _ in 0..per_frame {
+				// xorshift: a fixed, varied sequence of keys.
+				seed ^= seed << 13;
+				seed ^= seed >> 17;
+				seed ^= seed << 5;
+				let key = seed % keys;
+				let (value, made) = fetch(&mut cache, key);
+				assert_eq!(value, key * 10);
+				assert_eq!(
+					made,
+					model.fetch(key),
+					"budget {budget}, frame {frame}, key {key}"
+				);
+			}
+			assert_eq!(
+				cache.len(),
+				model.used.len(),
+				"budget {budget}, frame {frame}"
+			);
+			cache.trim();
+			model.trim();
+			assert_eq!(
+				cache.len(),
+				model.used.len(),
+				"budget {budget}, after {frame}"
+			);
+		}
+	}
+}
+
+#[test]
+fn a_glyph_kept_across_trims_is_the_one_rasterized_fresh() {
+	let mut fonts = FontSet::new(bundled(), Vec::new());
+	fonts.glyph('a', 10.0);
+	for ch in (0x100..0x100 + MAX_CACHED_GLYPHS as u32).filter_map(char::from_u32) {
+		fonts.glyph(ch, 10.0);
+	}
+	fonts.trim();
+	let (metrics, coverage) = bundled().rasterize('a', 10.0);
+	let kept = fonts.glyph('a', 10.0);
+	assert_eq!(kept.coverage, coverage);
+	assert_eq!(kept.metrics.advance_width, metrics.advance_width);
+	assert_eq!(
+		(kept.metrics.width, kept.metrics.height),
+		(metrics.width, metrics.height)
+	);
+	assert!(kept.color.is_none());
+}
+
+#[test]
+fn each_presentation_of_a_character_is_kept_on_its_own() {
+	use super::super::Presentation;
+	let mut fonts = FontSet::new(bundled(), Vec::new());
+	for ch in (0x100..0x101 + MAX_CACHED_GLYPHS as u32).filter_map(char::from_u32) {
+		fonts.glyph(ch, 10.0);
+	}
+	fonts.trim();
+	// The next frame draws ☃ as text only; its default form was not drawn.
+	fonts.glyph('☃', 10.0);
+	fonts.presented('☃', 10.0, Presentation::Text);
+	let drawn = fonts.cached();
+	fonts.trim();
+	assert_eq!(fonts.cached(), 2, "of {drawn}, only the two drawn stay");
+	fonts.trim();
+	fonts.presented('☃', 10.0, Presentation::Text);
+	assert_eq!(fonts.cached(), 2, "a hit, not a third entry");
 }
