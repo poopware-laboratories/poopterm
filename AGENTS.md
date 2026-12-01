@@ -255,7 +255,9 @@ a week, or at once for a security fix.
   codename per release (26.10.0 is "Giga Fly"). Put the codename in
   `[package.metadata.poopterm] codename` in `Cargo.toml` and in the
   changelog heading (`## 26.10.0 "Giga Fly" — date`); CI uses it in the
-  release title. Patch releases keep their release's codename.
+  release title. Patch releases keep their release's codename. To choose
+  the next month's codename instead of a random one, set
+  `next-codename` beside `codename`; that release uses it and removes it.
 - **Releases are weekly.** Every Monday at 06:00 UTC CI checks `main`'s
   head and, if it is fully green and anything besides release bookkeeping
   changed since the last tag, releases it. A push to `main` releases on its
