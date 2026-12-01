@@ -273,9 +273,11 @@ a week, or at once for a security fix.
   checked revision: one push per release, so merges cannot race it. If `main`
   moved, the run skips; the newer commit's push catches up once eight days
   have passed, or run the workflow by hand. Then it builds
-  the Debian and RPM packages from the tag, attaches them to a draft release and only
-  then publishes it, so releases can be immutable; a rerun resumes without
-  pushing again. The changelog entry is built from
+  the Debian and RPM packages from the tag and attaches them to a draft
+  release; the `release-ios` job builds the unsigned IPA from the same tag
+  on macOS (`scripts/release-ios.sh`), attaches it and only then publishes
+  the release, so releases can be immutable; a rerun resumes without
+  pushing or uploading again. The changelog entry is built from
   the Conventional Commits since the last tag (`feat` → Added, `fix` → Fixed,
   `perf` → Performance, breaking changes first, then `fix(security)` under
   Security, the rest under Maintenance),
