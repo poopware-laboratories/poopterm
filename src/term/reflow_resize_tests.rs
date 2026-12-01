@@ -266,3 +266,15 @@ fn images_move_down_with_the_rows_above_them() {
 	assert_eq!(t.images[0].row, 1);
 	assert_eq!(history(&t), ["abcde"]);
 }
+
+#[test]
+fn a_mark_on_the_first_row_survives_widening() {
+	// Fewer rows after the reflow than before: the fallback for rows past
+	// the text must not be computed for rows that have a place.
+	let mut t = terminal(4, 4);
+	feed(&mut t, "\x1b]133;A\x07abcdefgh\r\nij");
+	assert_eq!(t.shell.markers.back().unwrap().row, t.history_base);
+	t.resize(8, 4);
+	assert_eq!(screen(&t)[..2], ["abcdefgh", "ij"]);
+	assert_eq!(t.shell.markers.back().unwrap().row, t.history_base);
+}

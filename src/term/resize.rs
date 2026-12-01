@@ -132,7 +132,7 @@ impl Term {
 					+ starts
 						.get(old)
 						.copied()
-						.unwrap_or(ends + old - starts.len())
+						.unwrap_or_else(|| ends + old - starts.len())
 			}
 			None => row,
 		});
