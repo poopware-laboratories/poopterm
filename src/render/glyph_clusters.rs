@@ -41,7 +41,7 @@ impl FontSet {
 		key.clear();
 		key.push(px.to_bits());
 		key.extend(chars.iter().map(|&ch| u32::from(ch)));
-		if !self.clusters.contains_key(&key[..]) {
+		if !self.clusters.promote(&key[..]) {
 			let glyph = self.ligature(chars).map(|(font, glyph)| {
 				let font = font.map_or(&self.primary, |index| &self.fallbacks[index]);
 				rasterize(font, glyph, px)

@@ -85,9 +85,15 @@ fn trimming_bounds_the_mono_cache_and_clearing_empties_it() {
 			fonts.mono_glyph(ch, 8.0 + size as f32);
 		}
 	}
-	assert!(fonts.mono_cached() > MAX_CACHED_GLYPHS);
+	let total = fonts.mono_cached();
+	assert!(total > MAX_CACHED_GLYPHS);
 	fonts.trim();
-	assert_eq!(fonts.mono_cached(), 0);
+	assert_eq!(fonts.mono_cached(), total, "kept for one frame");
+	fonts.mono_glyph('a', 12.0);
+	fonts.trim();
+	assert_eq!(fonts.mono_cached(), 1, "only what that frame drew stays");
+	fonts.trim();
+	assert_eq!(fonts.mono_cached(), 1, "and a small cache is kept");
 	fonts.mono_glyph('a', 12.0);
 	fonts.clear();
 	assert_eq!(fonts.mono_cached(), 0);

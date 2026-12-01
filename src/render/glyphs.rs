@@ -1,6 +1,8 @@
 //! Font fallback resolution and the rasterized-glyph cache.
 use std::collections::hash_map::Entry;
 
+use cache::Generations;
+
 use crate::fonts::{
 	Font, Metrics,
 	fallback::{SystemFallback, has},
@@ -12,6 +14,8 @@ use super::{
 	window_icons::{self, WindowIcon},
 };
 
+#[path = "glyph_cache.rs"]
+mod cache;
 #[path = "glyph_clusters.rs"]
 pub(crate) mod clusters;
 #[path = "glyphs_mono.rs"]
@@ -21,7 +25,7 @@ mod mono;
 mod mono_tests;
 pub(crate) use clusters::{Shape, joins};
 
-/// Upper bound on cached rasterizations before the cache is reset.
+/// Cached rasterizations past which those not drawn since the last trim go.
 const MAX_CACHED_GLYPHS: usize = 4096;
 
 /// A rasterized glyph: placement metrics plus an 8-bit coverage bitmap, or
@@ -68,10 +72,10 @@ pub(crate) struct FontSet {
 	configured: usize,
 	/// Installed fonts, searched when no font above has a character.
 	system: Option<SystemFallback>,
-	cache: FxHashMap<(char, u32, Presentation), Glyph>,
+	cache: Generations<(char, u32, Presentation), Glyph>,
 	/// Clusters joined into one glyph, keyed by the pixel size's bits and
 	/// the characters; `None` for those no font joins.
-	clusters: FxHashMap<Box<[u32]>, Option<Glyph>>,
+	clusters: Generations<Box<[u32]>, Option<Glyph>>,
 	cluster_key: Vec<u32>,
 	/// Box drawing and other glyphs drawn in code, for cells of `drawn_cell`.
 	drawn: FxHashMap<char, boxdraw::Drawn>,
@@ -80,7 +84,7 @@ pub(crate) struct FontSet {
 	icons: FxHashMap<(WindowIcon, usize), Glyph>,
 	/// The face for monospace UI text, and what it rasterized.
 	mono: Option<Font>,
-	mono_cache: FxHashMap<(char, u32), Glyph>,
+	mono_cache: Generations<(char, u32), Glyph>,
 }
 
 impl FontSet {
@@ -90,14 +94,14 @@ impl FontSet {
 			configured: fallbacks.len(),
 			fallbacks,
 			system: None,
-			cache: FxHashMap::default(),
-			clusters: FxHashMap::default(),
+			cache: Generations::new(MAX_CACHED_GLYPHS),
+			clusters: Generations::new(MAX_CACHED_GLYPHS),
 			cluster_key: Vec::new(),
 			drawn: FxHashMap::default(),
 			drawn_cell: (0, 0),
 			icons: FxHashMap::default(),
 			mono: None,
-			mono_cache: FxHashMap::default(),
+			mono_cache: Generations::new(MAX_CACHED_GLYPHS),
 		}
 	}
 
@@ -155,9 +159,9 @@ impl FontSet {
 	/// when some font has one; otherwise as [`Self::glyph`] finds it.
 	#[inline]
 	pub(crate) fn presented(&mut self, ch: char, px: f32, presentation: Presentation) -> &Glyph {
-		match self.cache.entry((ch, px.to_bits(), presentation)) {
-			Entry::Occupied(entry) => entry.into_mut(),
-			Entry::Vacant(entry) => {
+		self
+			.cache
+			.get_or_insert_with((ch, px.to_bits(), presentation), || {
 				let emoji = match presentation {
 					Presentation::Default => emoji_presentation(ch),
 					Presentation::Emoji => true,
@@ -187,13 +191,12 @@ impl FontSet {
 					None => font.rasterize(ch, px),
 				};
 				let color = color.map(|(_, pixels)| pixels);
-				entry.insert(Glyph {
+				Glyph {
 					metrics,
 					coverage,
 					color,
-				})
-			}
-		}
+				}
+			})
 	}
 
 	/// Returns `ch` drawn in code to fill a `cell` exactly (box drawing,
@@ -223,17 +226,12 @@ impl FontSet {
 		self.icons.entry((icon, scale)).or_insert_with(rasterize)
 	}
 
-	/// Bounds memory use; call once per frame, before drawing.
+	/// Bounds memory use, keeping what the last frame drew; call once per
+	/// frame, before drawing.
 	pub(crate) fn trim(&mut self) {
-		if self.cache.len() > MAX_CACHED_GLYPHS {
-			self.cache.clear();
-		}
-		if self.clusters.len() > MAX_CACHED_GLYPHS {
-			self.clusters.clear();
-		}
-		if self.mono_cache.len() > MAX_CACHED_GLYPHS {
-			self.mono_cache.clear();
-		}
+		self.cache.trim();
+		self.clusters.trim();
+		self.mono_cache.trim();
 	}
 
 	/// Drops every rasterization, e.g. after the font size changes.
@@ -312,12 +310,37 @@ mod tests {
 	}
 
 	#[test]
-	fn trim_resets_an_oversized_cache() {
+	fn trim_keeps_the_glyphs_a_frame_draws_and_drops_the_rest() {
+		// #376: a screen of more distinct glyphs than the budget used to be
+		// rasterized again on every frame.
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		let chars = || (0..=MAX_CACHED_GLYPHS as u32).filter_map(char::from_u32);
+		for ch in chars() {
+			fonts.glyph(ch, 10.0);
+		}
+		let total = fonts.cached();
+		assert!(total > MAX_CACHED_GLYPHS);
+		fonts.trim();
+		// The next frame draws only the first hundred characters.
+		for ch in chars().take(100) {
+			fonts.glyph(ch, 10.0);
+		}
+		assert_eq!(fonts.cached(), total, "every one was a hit");
+		fonts.trim();
+		assert_eq!(fonts.cached(), 100, "the ones not drawn went");
+		fonts.trim();
+		assert_eq!(fonts.cached(), 100, "a cache within budget is kept");
+	}
+
+	#[test]
+	fn clearing_after_trim_drops_both_generations() {
 		let mut fonts = FontSet::new(bundled(), Vec::new());
 		for ch in (0..=MAX_CACHED_GLYPHS as u32).filter_map(char::from_u32) {
 			fonts.glyph(ch, 10.0);
 		}
 		fonts.trim();
+		fonts.glyph('a', 10.0);
+		fonts.clear();
 		assert_eq!(fonts.cached(), 0);
 	}
 
