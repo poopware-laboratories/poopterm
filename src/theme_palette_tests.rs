@@ -541,3 +541,44 @@ fn variants_of_one_theme_share_one_credit() {
 		}
 	}
 }
+
+#[test]
+fn every_third_party_theme_has_its_license_notice() {
+	let notices = include_str!("../THIRD_PARTY_NOTICES");
+	for kind in built_in() {
+		let credit = kind.credit();
+		if credit.license == "AGPL-3.0-or-later" {
+			continue;
+		}
+		// Credits that name a project's site, and the repository whose
+		// colors and license the notice carries.
+		let repository = match credit.source {
+			"nordtheme.com" => "github.com/nordtheme/nord",
+			"rosepinetheme.com" => "github.com/rose-pine/rose-pine-palette",
+			"catppuccin.com" => "github.com/catppuccin/palette",
+			"draculatheme.com" => "github.com/dracula/spec",
+			"github.com/chriskempson/base16" => "github.com/if-not-nil/bark",
+			source => source,
+		};
+		let url = format!("https://{repository}");
+		assert!(
+			notices.contains(&url),
+			"{}: no notice for {url}",
+			kind.name()
+		);
+	}
+}
+
+#[test]
+fn the_dracula_and_gruvbox_notices_name_their_copyright_holders() {
+	let notices = include_str!("../THIRD_PARTY_NOTICES");
+	for (heading, copyright) in [
+		("Dracula color palette", "Copyright (c) 2020 Dracula Theme"),
+		("Gruvbox color palette", "Copyright (c) Pavel Pertsev"),
+	] {
+		let section = notices.split_once(heading).expect(heading).1;
+		let holder = section.find(copyright).expect(copyright);
+		let terms = section.find("Permission is hereby granted").expect(heading);
+		assert!(holder < terms, "{heading}");
+	}
+}
