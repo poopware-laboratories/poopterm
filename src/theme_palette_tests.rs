@@ -220,7 +220,7 @@ fn new_theme_names_and_aliases_parse_and_round_trip() {
 		assert_eq!(ThemeKind::parse(name), Some(kind), "{name}");
 		assert_eq!(ThemeKind::parse(kind.name()), Some(kind));
 	}
-	for name in ["solarized", "gruvbox-medium", "dracula-dark"] {
+	for name in ["monokai", "gruvbox-medium", "dracula-dark"] {
 		assert_eq!(ThemeKind::parse(name), None, "{name}");
 	}
 }
@@ -241,13 +241,13 @@ fn old_config_theme_names_still_parse() {
 }
 
 #[test]
-fn the_cycle_reaches_the_new_themes_between_amoled_and_poop() {
+fn the_cycle_reaches_dracula_and_gruvbox_after_amoled() {
 	assert_eq!(ThemeKind::AmoledBlack.next(), ThemeKind::Dracula);
 	assert_eq!(ThemeKind::Dracula.next(), ThemeKind::Alucard);
 	assert_eq!(ThemeKind::Alucard.next(), ThemeKind::GruvboxDark);
 	assert_eq!(ThemeKind::GruvboxDark.next(), ThemeKind::GruvboxLight);
-	assert_eq!(ThemeKind::GruvboxLight.next(), ThemeKind::Poop);
-	assert_eq!(built_in().len(), 17);
+	assert_eq!(ThemeKind::GruvboxLight.next(), ThemeKind::TokyoNight);
+	assert_eq!(built_in().len(), 34);
 }
 
 #[test]
@@ -371,7 +371,13 @@ fn exactly_the_themes_with_a_published_terminal_table_carry_brights() {
 	];
 	for kind in built_in().into_iter().chain([ThemeKind::Custom]) {
 		let has = Theme::from_kind(kind).bright.is_some();
-		assert_eq!(has, published.contains(&kind), "{}", kind.name());
+		let community = crate::theme_community::named(kind.name()).is_some();
+		assert_eq!(
+			has,
+			community || published.contains(&kind),
+			"{}",
+			kind.name()
+		);
 	}
 }
 
@@ -408,6 +414,12 @@ fn the_light_themes_are_exactly_the_ones_with_a_light_background() {
 			ThemeKind::CatppuccinLatte,
 			ThemeKind::Alucard,
 			ThemeKind::GruvboxLight,
+			ThemeKind::TokyoNightLight,
+			ThemeKind::SolarizedLight,
+			ThemeKind::OneHalfLight,
+			ThemeKind::KanagawaLotus,
+			ThemeKind::AyuLight,
+			ThemeKind::LightOwl,
 		]
 	);
 }

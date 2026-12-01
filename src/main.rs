@@ -102,6 +102,9 @@ mod term;
 mod terminfo;
 mod terminfo_caps;
 mod theme;
+mod theme_community;
+#[cfg(test)]
+mod theme_community_tests;
 mod theme_credits;
 mod theme_follow;
 #[cfg(test)]
@@ -109,6 +112,8 @@ mod theme_follow_tests;
 mod theme_more;
 #[cfg(test)]
 mod theme_palette_tests;
+#[cfg(test)]
+mod theme_upstream_tests;
 mod ui;
 mod vt;
 mod wallpaper;

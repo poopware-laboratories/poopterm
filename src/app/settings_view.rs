@@ -71,7 +71,7 @@ pub(super) const MIN_SIZE: (usize, usize) = (680, MIN_HEIGHT);
 pub(super) const ROW_HEIGHT: usize = 40;
 
 /// Themes in the order the Settings picker cycles through them.
-pub(super) const THEMES: [ThemeKind; 18] = [
+pub(super) const THEMES: [ThemeKind; 35] = [
 	ThemeKind::MacOsDark,
 	ThemeKind::MacOsLight,
 	ThemeKind::Nord,
@@ -88,6 +88,23 @@ pub(super) const THEMES: [ThemeKind; 18] = [
 	ThemeKind::Alucard,
 	ThemeKind::GruvboxDark,
 	ThemeKind::GruvboxLight,
+	ThemeKind::TokyoNight,
+	ThemeKind::TokyoNightStorm,
+	ThemeKind::TokyoNightLight,
+	ThemeKind::SolarizedDark,
+	ThemeKind::SolarizedLight,
+	ThemeKind::OneDark,
+	ThemeKind::OneHalfLight,
+	ThemeKind::KanagawaWave,
+	ThemeKind::KanagawaDragon,
+	ThemeKind::KanagawaLotus,
+	ThemeKind::EverforestDark,
+	ThemeKind::AyuDark,
+	ThemeKind::AyuMirage,
+	ThemeKind::AyuLight,
+	ThemeKind::Sonokai,
+	ThemeKind::NightOwl,
+	ThemeKind::LightOwl,
 	ThemeKind::Poop,
 	ThemeKind::Custom,
 ];
@@ -116,7 +133,10 @@ fn theme_label(kind: ThemeKind) -> String {
 		ThemeKind::GruvboxDark => "Gruvbox Dark".to_owned(),
 		ThemeKind::GruvboxLight => "Gruvbox Light".to_owned(),
 		ThemeKind::Custom => "Custom".to_owned(),
-		_ => kind.name().replace("catppuccin-", "Catppuccin "),
+		_ => crate::theme_community::entry(kind).map_or_else(
+			|| kind.name().replace("catppuccin-", "Catppuccin "),
+			|entry| entry.label.to_owned(),
+		),
 	}
 }
 
@@ -553,7 +573,10 @@ mod tests {
 			assert_eq!(theme_label(kind), label);
 		}
 		assert_eq!(step_theme(ThemeKind::AmoledBlack, 1), ThemeKind::Dracula);
-		assert_eq!(step_theme(ThemeKind::GruvboxLight, 1), ThemeKind::Poop);
+		assert_eq!(
+			step_theme(ThemeKind::GruvboxDark, 1),
+			ThemeKind::GruvboxLight
+		);
 		assert_eq!(step_theme(ThemeKind::Dracula, -1), ThemeKind::AmoledBlack);
 	}
 
@@ -576,7 +599,6 @@ mod tests {
 
 	#[test]
 	fn theme_picker_includes_nord_and_every_rose_pine_variant() {
-		assert_eq!(THEMES.len(), 18);
 		assert_eq!(THEMES[2], ThemeKind::Nord);
 		assert_eq!(THEMES[3], ThemeKind::RosePine);
 		assert_eq!(THEMES[4], ThemeKind::RosePineMoon);
@@ -617,6 +639,23 @@ mod tests {
 			step_theme(ThemeKind::RosePineDawn, 1),
 			ThemeKind::CatppuccinLatte
 		);
+	}
+
+	#[test]
+	fn the_picker_steps_through_the_community_themes_in_cycle_order() {
+		assert_eq!(THEMES.len(), 35);
+		let first = ThemeKind::TokyoNight;
+		assert_eq!(step_theme(ThemeKind::GruvboxLight, 1), first);
+		assert_eq!(step_theme(first, -1), ThemeKind::GruvboxLight);
+		assert_eq!(step_theme(ThemeKind::LightOwl, 1), ThemeKind::Poop);
+		let mut kind = first;
+		for entry in &crate::theme_community::COMMUNITY {
+			assert_eq!(kind, entry.kind);
+			assert_eq!(theme_label(kind), entry.label);
+			assert_eq!(step_theme(step_theme(kind, 1), -1), kind);
+			kind = step_theme(kind, 1);
+		}
+		assert_eq!(kind, ThemeKind::Poop);
 	}
 
 	#[test]

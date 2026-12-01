@@ -73,6 +73,23 @@ pub(crate) enum ThemeKind {
 	Alucard,
 	GruvboxDark,
 	GruvboxLight,
+	TokyoNight,
+	TokyoNightStorm,
+	TokyoNightLight,
+	SolarizedDark,
+	SolarizedLight,
+	OneDark,
+	OneHalfLight,
+	KanagawaWave,
+	KanagawaDragon,
+	KanagawaLotus,
+	EverforestDark,
+	AyuDark,
+	AyuMirage,
+	AyuLight,
+	Sonokai,
+	NightOwl,
+	LightOwl,
 	Custom,
 }
 
@@ -97,7 +114,7 @@ impl ThemeKind {
 			"gruvbox" | "gruvbox-dark" => Some(Self::GruvboxDark),
 			"gruvbox-light" => Some(Self::GruvboxLight),
 			"custom" => Some(Self::Custom),
-			_ => None,
+			other => crate::theme_community::named(other).map(|entry| entry.kind),
 		}
 	}
 	pub(crate) fn name(self) -> &'static str {
@@ -120,6 +137,7 @@ impl ThemeKind {
 			Self::GruvboxDark => "gruvbox-dark",
 			Self::GruvboxLight => "gruvbox-light",
 			Self::Custom => "custom",
+			community => crate::theme_community::entry(community).map_or("poop", |entry| entry.name),
 		}
 	}
 	pub(crate) fn next(self) -> Self {
@@ -139,9 +157,10 @@ impl ThemeKind {
 			Self::Dracula => Self::Alucard,
 			Self::Alucard => Self::GruvboxDark,
 			Self::GruvboxDark => Self::GruvboxLight,
-			Self::GruvboxLight => Self::Poop,
+			Self::GruvboxLight => Self::TokyoNight,
 			Self::Poop => Self::MacOsDark,
 			Self::Custom => Self::MacOsDark,
+			community => crate::theme_community::after(community),
 		}
 	}
 }
@@ -297,6 +316,7 @@ impl Theme {
 				theme.kind = ThemeKind::Custom;
 				theme
 			}
+			community => crate::theme_community::theme(community),
 		}
 	}
 
@@ -440,6 +460,23 @@ mod tests {
 			ThemeKind::Alucard,
 			ThemeKind::GruvboxDark,
 			ThemeKind::GruvboxLight,
+			ThemeKind::TokyoNight,
+			ThemeKind::TokyoNightStorm,
+			ThemeKind::TokyoNightLight,
+			ThemeKind::SolarizedDark,
+			ThemeKind::SolarizedLight,
+			ThemeKind::OneDark,
+			ThemeKind::OneHalfLight,
+			ThemeKind::KanagawaWave,
+			ThemeKind::KanagawaDragon,
+			ThemeKind::KanagawaLotus,
+			ThemeKind::EverforestDark,
+			ThemeKind::AyuDark,
+			ThemeKind::AyuMirage,
+			ThemeKind::AyuLight,
+			ThemeKind::Sonokai,
+			ThemeKind::NightOwl,
+			ThemeKind::LightOwl,
 			ThemeKind::Poop,
 		];
 
@@ -563,6 +600,23 @@ mod tests {
 			ThemeKind::Alucard,
 			ThemeKind::GruvboxDark,
 			ThemeKind::GruvboxLight,
+			ThemeKind::TokyoNight,
+			ThemeKind::TokyoNightStorm,
+			ThemeKind::TokyoNightLight,
+			ThemeKind::SolarizedDark,
+			ThemeKind::SolarizedLight,
+			ThemeKind::OneDark,
+			ThemeKind::OneHalfLight,
+			ThemeKind::KanagawaWave,
+			ThemeKind::KanagawaDragon,
+			ThemeKind::KanagawaLotus,
+			ThemeKind::EverforestDark,
+			ThemeKind::AyuDark,
+			ThemeKind::AyuMirage,
+			ThemeKind::AyuLight,
+			ThemeKind::Sonokai,
+			ThemeKind::NightOwl,
+			ThemeKind::LightOwl,
 			ThemeKind::Poop,
 		];
 		for (index, theme) in themes.iter().enumerate() {
@@ -678,12 +732,18 @@ mod tests {
 		);
 	}
 
-	const LIGHT: [ThemeKind; 5] = [
+	const LIGHT: [ThemeKind; 11] = [
 		ThemeKind::MacOsLight,
 		ThemeKind::RosePineDawn,
 		ThemeKind::CatppuccinLatte,
 		ThemeKind::Alucard,
 		ThemeKind::GruvboxLight,
+		ThemeKind::TokyoNightLight,
+		ThemeKind::SolarizedLight,
+		ThemeKind::OneHalfLight,
+		ThemeKind::KanagawaLotus,
+		ThemeKind::AyuLight,
+		ThemeKind::LightOwl,
 	];
 	const XTERM_BRIGHT: [u32; 8] = [
 		0x808080, 0xFF5555, 0x55FF55, 0xFFFF55, 0x5555FF, 0xFF55FF, 0x55FFFF, 0xFFFFFF,
