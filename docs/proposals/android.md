@@ -45,9 +45,12 @@ package manager worth sharing.
 | `src/app` | winit's Android backend (`android-activity`, `NativeActivity`). A small amount of JNI for what winit lacks: showing the soft keyboard, the clipboard, notifications, insets. |
 
 A new `cfg` alias, `mobile = any(target_os = "ios", target_os = "android")`,
-set in `build.rs`, replaces the iOS-only gates that are about phone UI
-(key bar, tap to close a sheet, insets). The gates that are about iOS
-itself (no processes, `UIKit`, StikDebug) stay `target_os = "ios"`.
+set in `build.rs`, covers what only phone systems have (insets reported by
+the system). The phone UI itself (key bar, tap to close a sheet, the
+on-screen keyboard on a tap) is already decided at run time by
+`ui::touch_ui`, for mobile Linux; Android only sets its `phone_os` from
+`cfg!(mobile)` instead of `cfg!(target_os = "ios")`. The gates that are about
+iOS itself (no processes, `UIKit`, StikDebug) stay `target_os = "ios"`.
 
 ### Rust targets and architectures
 

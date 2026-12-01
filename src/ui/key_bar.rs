@@ -1,7 +1,7 @@
-//! The key bar above a phone's on-screen keyboard (iOS, mobile Linux), for the keys it
-//! lacks: Esc, Tab, the arrows, a Ctrl that holds for the next key typed,
-//! and the command palette, plus a key to hide it. Where the keys sit, which
-//! one a tap is on, and what Ctrl does to the key after it.
+//! The key bar above a phone's on-screen keyboard (iOS, mobile Linux), for
+//! the keys it lacks: Esc, Tab, the arrows, a Ctrl that holds for the next
+//! key typed, and the command palette, plus a key to hide it. Where the keys
+//! sit, which one a tap is on, and what Ctrl does to the key after it.
 use crate::{input::keys::Modifiers, render::scene::Rect};
 use winit::keyboard::{Key, NamedKey};
 

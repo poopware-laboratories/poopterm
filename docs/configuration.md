@@ -84,6 +84,7 @@ show_settings_button = true
 show_bottom_bar = true
 padding = 0             # Space around the grid in logical pixels, 0–32
 reduce_motion = false   # Hold kitty graphics animations on their current frame
+touch_ui = "auto"       # "auto", "on" or "off": the key bar and on-screen keyboard
 wallpaper = "/Users/you/Pictures/terminal.webp" # optional PNG, JPEG, or WebP
 wallpaper_strength = 35 # 0–100; 0 hides the image, 100 shows it at full strength
 shortcut_new_tab = "super+t"
@@ -146,6 +147,22 @@ their popover, popovers cast a shadow, and Settings buttons are raised. Both
 work with every theme; text keeps the same contrast in either. Settings >
 Layout has a "Chrome style" Flat | Bevel control for it, which applies on
 Save, and unknown values keep the flat look.
+
+`touch_ui` turns on the phone UI: tapping the terminal raises the on-screen
+keyboard, and a key bar above it adds Esc, Ctrl (held for the next key), Tab,
+the arrows, the command palette and a key that hides the keyboard. With
+`auto` (the default) it is on when every output is phone-sized (under 600
+logical pixels on its short side, in either orientation), or once a finger
+touches the window while no mouse or touchpad has moved in it, so a tablet
+gets it at the first touch and a laptop's touch screen keeps the desktop UI.
+`on` and `off` force it either way. In the phone UI the window has no
+minimum size and does not ask for one at launch, so the compositor's size
+(Phosh, Plasma Mobile, Sxmo) holds, and the keyboard comes up at launch. On
+Linux and FreeBSD the keyboard is raised through the input method (Wayland's
+`text-input-v3`), which squeekboard and Maliit answer; the window allows it
+only in the phone UI, and not while Settings is open. iOS always has the
+phone UI and ignores the key. The settings window does not change it; edit
+the file.
 
 ### Theme names and custom colors
 

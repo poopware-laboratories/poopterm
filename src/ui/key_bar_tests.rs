@@ -245,3 +245,83 @@ fn a_strip_in_a_window_too_small_stays_inside_it() {
 	assert_eq!((x, y, w), (80, 0, 0));
 	assert!(h <= 50);
 }
+
+#[test]
+fn on_a_wayland_phone_the_bar_sits_on_the_window_bottom_above_the_keyboard() {
+	// The compositor fits a PinePhone's window above squeekboard: 720
+	// wide at 2, no inset of its own.
+	let (width, height) = (720, 820);
+	let bottom = bottom_with_bar(shown(true, Keyboard::Asked(true)), 0, 2);
+	assert_eq!(bottom, 88, "the grid stops above the bar");
+	let (x, y, w, h) = strip((width, height), 0, (0, 0), 2);
+	assert_eq!((x, y, w, h), (0, height - 88, width, 88));
+	let rects = key_rects((x, y), w, 2);
+	for ((kx, ky, kw, kh), key) in &rects {
+		assert!(*kx >= x && kx + kw <= x + w, "{key:?} inside the bar");
+		assert!(*ky >= y && ky + kh <= y + h, "{key:?} inside the bar");
+		assert!(*kw >= 60, "{key:?} is {kw} pixels: a finger's width at 2");
+	}
+}
+
+#[test]
+fn every_point_of_every_key_is_that_keys_and_the_gaps_are_nobodys() {
+	let rects = key_rects((0, 1000), 720, 2);
+	for &((x, y, w, h), key) in &rects {
+		for point in [(x, y), (x + w - 1, y + h - 1), (x + w / 2, y + h / 2)] {
+			assert_eq!(key_at(point, &rects), Some(key), "{point:?}");
+		}
+		assert_eq!(
+			key_at((x + w, y + h / 2), &rects),
+			None,
+			"the gap after {key:?}"
+		);
+		assert_eq!(key_at((x, y + h), &rects), None, "below {key:?}");
+	}
+	assert_eq!(key_at((0, 1000), &rects), None, "the bar's own margin");
+}
+
+#[test]
+fn a_bar_for_a_phone_on_its_side_keeps_its_height_and_widens_its_keys() {
+	let portrait = key_rects((0, 0), 720, 2);
+	let landscape = key_rects((0, 0), 1440, 2);
+	for (((_, _, narrow, tall), a), ((_, _, wide, tall2), b)) in portrait.iter().zip(&landscape) {
+		assert_eq!(a, b);
+		assert_eq!(tall, tall2);
+		assert!(wide > narrow);
+	}
+}
+
+#[test]
+fn the_keyboard_comes_from_its_inset_whatever_the_terminal_asked_on_a_phone_system() {
+	for asked in [false, true] {
+		for (bottom, home) in [(0, 0), (102, 102), (1000, 102), (50, 102)] {
+			let keyboard = Keyboard::of(true, (bottom, home), asked);
+			assert_eq!(
+				keyboard.up(),
+				bottom > home,
+				"{bottom} over {home}, asked {asked}"
+			);
+		}
+	}
+}
+
+#[test]
+fn elsewhere_the_keyboard_is_up_exactly_while_asked_whatever_the_insets() {
+	for asked in [false, true] {
+		for insets in [(0, 0), (102, 102), (1000, 102)] {
+			let keyboard = Keyboard::of(false, insets, asked);
+			assert_eq!(keyboard, Keyboard::Asked(asked));
+			assert_eq!(keyboard.up(), asked);
+		}
+	}
+}
+
+#[test]
+fn the_bar_height_grows_with_the_scale_and_adds_to_any_inset() {
+	for scale in 1..=4 {
+		for bottom in [0, 34 * scale, 1000] {
+			assert_eq!(bottom_with_bar(true, bottom, scale), bottom + 44 * scale);
+			assert_eq!(bottom_with_bar(false, bottom, scale), bottom);
+		}
+	}
+}

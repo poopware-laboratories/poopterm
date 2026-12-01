@@ -67,7 +67,7 @@ impl App {
 
 	/// Types `typed` with the modifiers held, and the key bar's Ctrl.
 	fn type_with_bar(&mut self, event_loop: &ActiveEventLoop, typed: &Typed) {
-		// The key bar's Ctrl, held for this key (iOS); iOS reports no
+		// The key bar's Ctrl, held for this key; iOS reports no
 		// modifiers of its own, so they go back to none after it.
 		let held = self.mods;
 		self.mods = self.key_bar.take(&typed.key, held);

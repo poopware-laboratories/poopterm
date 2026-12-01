@@ -301,3 +301,262 @@ fn a_desktop_window_keeps_its_minimum_size_and_a_phone_has_none() {
 		"a phone is 360 wide; Phosh would scale a larger minimum down"
 	);
 }
+
+/// Every state the touch UI can be in.
+fn every_phone() -> Vec<Phone> {
+	let mut all = Vec::new();
+	for setting in [TouchUi::Auto, TouchUi::On, TouchUi::Off] {
+		for phone_os in [false, true] {
+			for narrow in [false, true] {
+				for (touch, pointer) in [(false, false), (true, false), (false, true), (true, true)] {
+					for asked in [false, true] {
+						let seen = Seen { touch, pointer };
+						let device = Device {
+							phone_os,
+							narrow,
+							seen,
+						};
+						all.push(Phone {
+							setting,
+							device,
+							asked,
+						});
+					}
+				}
+			}
+		}
+	}
+	all
+}
+
+const INSETS: [(usize, usize); 4] = [(0, 0), AWAY, UP, (40, 0)];
+
+#[test]
+fn the_input_method_is_never_allowed_outside_the_touch_ui() {
+	for phone in every_phone() {
+		if phone.ime() {
+			assert!(phone.active(), "{phone:?}");
+			assert!(phone.asked, "{phone:?}");
+		}
+	}
+}
+
+#[test]
+fn on_a_desktop_system_the_bar_shows_exactly_while_the_input_method_is_allowed() {
+	for phone in every_phone().into_iter().filter(|p| !p.device.phone_os) {
+		for insets in INSETS {
+			assert_eq!(
+				phone.bar_shown(insets),
+				phone.ime(),
+				"{phone:?} at {insets:?}: Wayland reports no keyboard inset"
+			);
+		}
+	}
+}
+
+#[test]
+fn on_a_phone_system_the_bar_follows_the_keyboards_inset_alone() {
+	for phone in every_phone().into_iter().filter(|p| p.device.phone_os) {
+		for (bottom, home) in INSETS {
+			assert_eq!(phone.bar_shown((bottom, home)), bottom > home, "{phone:?}");
+		}
+	}
+}
+
+#[test]
+fn effects_set_the_input_method_exactly_when_it_changes() {
+	let all = every_phone();
+	for &before in &all {
+		for &after in &all {
+			let change = effects(before, after, (0, 0));
+			match change.ime {
+				Some(allowed) => {
+					assert_ne!(before.ime(), after.ime(), "{before:?} → {after:?}");
+					assert_eq!(allowed, after.ime());
+				}
+				None => assert_eq!(before.ime(), after.ime(), "{before:?} → {after:?}"),
+			}
+		}
+	}
+}
+
+#[test]
+fn the_window_is_freed_only_as_the_touch_ui_comes_on_and_then_relaid_out() {
+	let all = every_phone();
+	for &before in &all {
+		for &after in &all {
+			let change = effects(before, after, AWAY);
+			assert_eq!(
+				change.free_size,
+				!before.active() && after.active(),
+				"{before:?} → {after:?}"
+			);
+			if change.free_size {
+				assert!(change.relayout, "the new size needs a new layout");
+			}
+		}
+	}
+}
+
+#[test]
+fn a_change_relays_out_both_ways_or_neither() {
+	let all = every_phone();
+	for &before in &all {
+		for &after in &all {
+			for insets in INSETS {
+				assert_eq!(
+					effects(before, after, insets).relayout,
+					effects(after, before, insets).relayout,
+					"{before:?} ⇄ {after:?} at {insets:?}"
+				);
+			}
+		}
+	}
+}
+
+#[test]
+fn no_change_has_no_effect_in_any_state() {
+	for phone in every_phone() {
+		for insets in INSETS {
+			assert_eq!(
+				effects(phone, phone, insets),
+				Effects::default(),
+				"{phone:?}"
+			);
+		}
+	}
+}
+
+/// Applies `change` to `phone` and returns the effects.
+fn step(phone: &mut Phone, change: impl FnOnce(&mut Phone)) -> Effects {
+	let before = *phone;
+	change(phone);
+	effects(before, *phone, (0, 0))
+}
+
+#[test]
+fn a_pinephone_session_from_launch_to_settings_and_back() {
+	let mut phone = Phone {
+		setting: TouchUi::Auto,
+		device: LINUX_PHONE,
+		asked: false,
+	};
+	// Launch: the keyboard comes up, ready to type.
+	let launch = step(&mut phone, |p| p.asked = p.active());
+	assert_eq!(launch.ime, Some(true));
+	assert!(launch.relayout, "room for the bar");
+	assert!(!launch.free_size, "it never had a minimum size");
+	// The user hides it with the bar's key.
+	let hide = step(&mut phone, |p| p.asked = false);
+	assert_eq!((hide.ime, hide.relayout), (Some(false), true));
+	// A tap on the terminal brings it back, not "again".
+	let mut again = true;
+	let tap = step(&mut phone, |p| again = p.tapped_grid());
+	assert!(!again);
+	assert_eq!(tap.ime, Some(true));
+	// Settings take it, and closing them gives it back.
+	let open = step(&mut phone, |p| p.asked = false);
+	assert_eq!(open.ime, Some(false));
+	let close = step(&mut phone, |p| p.asked = p.active());
+	assert_eq!(close.ime, Some(true));
+	// Touching and tapping again change nothing but raising it again.
+	assert_eq!(
+		step(&mut phone, |p| p.device.seen.touch = true),
+		Effects::default()
+	);
+	let tap = step(&mut phone, |p| again = p.tapped_grid());
+	assert!(again, "swiped away by the compositor, raised again");
+	assert_eq!(tap, Effects::default());
+}
+
+#[test]
+fn a_laptop_with_a_touch_screen_keeps_its_desktop_ui_once_the_mouse_moved() {
+	let mut phone = Phone {
+		setting: TouchUi::Auto,
+		device: DESKTOP,
+		asked: false,
+	};
+	// Launch on a desktop: nothing to ask for.
+	assert_eq!(
+		step(&mut phone, |p| p.asked = p.active()),
+		Effects::default()
+	);
+	assert!(!phone.asked);
+	// The mouse moves first, then a finger touches: still the desktop.
+	assert_eq!(
+		step(&mut phone, |p| p.device.seen.pointer = true),
+		Effects::default()
+	);
+	assert_eq!(
+		step(&mut phone, |p| p.device.seen.touch = true),
+		Effects::default()
+	);
+	assert!(!phone.tapped_grid());
+	assert!(!phone.active() && !phone.asked);
+}
+
+#[test]
+fn the_setting_changed_in_the_config_applies_at_once() {
+	let mut phone = Phone {
+		setting: TouchUi::Auto,
+		device: DESKTOP,
+		asked: false,
+	};
+	let on = step(&mut phone, |p| p.setting = TouchUi::On);
+	assert!(on.relayout && on.free_size);
+	assert_eq!(on.ime, None, "the keyboard waits for a tap");
+	phone.tapped_grid();
+	let off = step(&mut phone, |p| p.setting = TouchUi::Off);
+	assert_eq!(off.ime, Some(false), "turning it off lets the keyboard go");
+	assert!(off.relayout && !off.free_size);
+}
+
+#[test]
+fn ios_keeps_its_keyboard_whatever_the_config_says() {
+	let mut phone = Phone {
+		setting: TouchUi::Auto,
+		device: IOS,
+		asked: true,
+	};
+	for setting in [TouchUi::Off, TouchUi::On, TouchUi::Auto] {
+		assert_eq!(
+			step(&mut phone, |p| p.setting = setting),
+			Effects::default()
+		);
+		assert!(phone.ime(), "{setting:?}");
+	}
+}
+
+#[test]
+fn real_phones_and_tablets_are_told_apart_at_their_usual_scales() {
+	// (name, mode, scale, narrow)
+	let devices = [
+		("PinePhone", (720, 1440), 2.0, true),
+		("PinePhone Pro", (720, 1440), 2.0, true),
+		("Librem 5", (720, 1440), 2.0, true),
+		("Librem 5 at 1.75", (720, 1440), 1.75, true),
+		("OnePlus 6", (1080, 2280), 2.5, true),
+		("Pixel 3a", (1080, 2220), 2.75, true),
+		("Fairphone 5", (1224, 2700), 3.0, true),
+		("PineTab2", (800, 1280), 1.0, false),
+		("PineTab2 at 1.5", (800, 1280), 1.5, true),
+		("Motorola Xoom", (1280, 800), 1.0, false),
+		("Lenovo Tab M10", (1200, 1920), 1.5, false),
+		("Pinebook Pro", (1920, 1080), 1.0, false),
+		("A 4K monitor at 2", (3840, 2160), 2.0, false),
+	];
+	for (name, mode, scale, expected) in devices {
+		assert_eq!(narrow(mode, scale), expected, "{name}");
+	}
+}
+
+#[test]
+fn a_huge_scale_makes_any_output_narrow_and_a_tiny_one_none() {
+	assert!(narrow((3840, 2160), 4.0), "540 logical pixels");
+	assert!(!narrow((720, 1440), 0.5), "1440 logical pixels");
+	assert!(
+		narrow((1, 1), 1.0),
+		"a 1-pixel output is narrow, not unknown"
+	);
+	assert!(!narrow((u32::MAX, u32::MAX), 1.0));
+}
