@@ -14,6 +14,7 @@ mod dispatch_tests;
 mod dsr;
 mod erase;
 mod esc;
+mod guarded_area;
 pub(crate) mod modes;
 mod narrow;
 mod osc;
