@@ -76,6 +76,7 @@ mod objc;
 mod parser;
 mod pkg;
 mod platform;
+mod png;
 #[cfg(not(target_vendor = "apple"))]
 mod portal;
 #[cfg(all(test, not(target_vendor = "apple")))]
