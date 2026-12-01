@@ -3,8 +3,10 @@
 //! damaged, must show without a protocol error. Skipped without
 //! `WAYLAND_DISPLAY`, unless `POOPTERM_REQUIRE_WAYLAND` is set, as in CI
 //! (headless weston).
+use super::blur::Blur;
 use super::client::{Argument, Client, LIBRARY, Proxy};
 use super::presenter::{Presented, Presenter};
+use super::protocols::Definition;
 use crate::sys::dl::Library;
 use std::{
 	ffi::{CStr, c_char, c_int, c_void},
@@ -154,5 +156,51 @@ fn frames_show_on_a_real_compositor_without_a_protocol_error() {
 		}
 		// At least as many as the presenter may make buffers for.
 		assert!(shown >= 3, "{shown} frames shown");
+	});
+}
+
+#[test]
+fn our_interface_tables_are_laid_out_as_libwaylands() {
+	let Ok(library) = Library::open(LIBRARY) else {
+		let required = std::env::var_os("POOPTERM_REQUIRE_WAYLAND").is_some();
+		assert!(!required, "no libwayland-client");
+		return;
+	};
+	// Read libwayland's own `wl_shm_interface` as one of our tables.
+	let shm = library.symbol(c"wl_shm_interface").expect("exported");
+	// SAFETY: the symbol is a `struct wl_interface`, which `Definition`
+	// declares, and lives while the library is open.
+	let table = unsafe { shm.cast::<Definition>().as_ref() };
+	// SAFETY: the table's name and messages are C strings in the library.
+	let name = unsafe { CStr::from_ptr(table.name) };
+	assert_eq!(name, c"wl_shm");
+	assert!(table.version >= 1 && table.method_count >= 1);
+	assert_eq!(table.event_count, 1);
+	// SAFETY: it has at least one request and one event.
+	let (request, event) = unsafe { (&*table.methods, &*table.events) };
+	for (message, expected) in [
+		(request, [c"create_pool", c"nhi"]),
+		(event, [c"format", c"u"]),
+	] {
+		// SAFETY: as above.
+		let name = unsafe { CStr::from_ptr(message.name) };
+		// SAFETY: as above.
+		let signature = unsafe { CStr::from_ptr(message.signature) };
+		assert_eq!([name, signature], expected);
+	}
+}
+
+#[test]
+fn asking_a_real_compositor_for_blur_breaks_no_protocol_rule() {
+	// Whether it offers a blur protocol (headless weston does not) or not.
+	on_real_surface(|display, surface| {
+		let client = Client::load().expect("libwayland-client");
+		// SAFETY: the display and surface live until `f` returns, and the
+		// blur is dropped before.
+		if let Some(mut blur) = unsafe { Blur::new(client, display, surface) } {
+			blur.set(true);
+			blur.set(false);
+			blur.set(true);
+		}
 	});
 }

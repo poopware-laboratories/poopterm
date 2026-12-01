@@ -49,7 +49,7 @@ it wraps, so a call given the wrong kind of handle does not compile.
   opened at run time among them). Each has one
   `#[allow(unsafe_code)]` on its `mod` line.
 - **Files with operating-system or library calls:** `allocator`,
-  `app/gpu`, `app/wayland`, `cpu_baseline`, `objc`, `about_menu`,
+  `app/gpu`, `app/blur` (Linux and FreeBSD), `app/wayland`, `cpu_baseline`, `objc`, `about_menu`,
   `platform`, `ios_keyboard`, `ios_scene`, `ios_photos`, `ios_paths`,
   `ios_window`, `ios_jit` and `pkg/download`. Each starts with `#![allow(unsafe_code)]`
   and a comment.
@@ -205,7 +205,8 @@ differential tests feed random and malformed bytes against vte.
 | `platform.rs` | `msg_send![NSEvent, pressedMouseButtons]` (macOS) | A class method with no arguments that returns an `NSUInteger` bitmask of the buttons held now; it reads system state and changes nothing. Called on the main thread from the pointer-move handler, only while a selection drag is active. Tested through its pure use in `ui/drag_tests.rs`; the call itself is covered by running the app. |
 | `sys/user.rs` `account` (for `shell` and `login`) | `getpwuid_r`, `CStr::from_ptr` | `getpwuid_r` writes only into a `passwd`, a buffer and a pointer we own, with the buffer's length passed; its result and the returned pointer are checked before anything is read. `pw_shell` and `pw_name` are NUL-terminated strings inside that buffer, null is treated as none, and the one asked for is copied before the buffer drops. Never plain `getpwuid`, whose static buffer other threads share. Tested in `sys/user_tests.rs` against `/etc/passwd` and `id -un`, for unknown users and from many threads, and through `login_shell_tests.rs`. |
 | `sys/exits.rs` | `epoll_create1`, `epoll_ctl`, `epoll_wait`, `syscall(SYS_pidfd_open)` (Linux); `kqueue`, `kevent`, `fcntl(F_SETFD)`, `mem::zeroed` for `kevent` (macOS, FreeBSD); `OwnedFd::from_raw_fd` | Each new descriptor (the epoll set or kqueue, each pidfd) is checked and owned by an `OwnedFd` at once, and closes on exec (`EPOLL_CLOEXEC`, pidfds by default, `FD_CLOEXEC` on the kqueue). `epoll_ctl` and `kevent` read one event we own; the waits write at most `BATCH` events into an array we own and retry on `EINTR`. All zeroes is a valid `kevent` (no data, null `udata`), and the fields set after are plain numbers. The stop pipe is a `std::io::pipe`, written safely. Tested in `sys/exits_tests.rs`: batches, double adds, concurrent waiters, `EINTR`, descriptor flags. |
-| `platform.rs` (macOS) | Objective-C `window`, then `setAlphaValue:` | `view` is the live `NSView` winit gave for the window; `window` returns its `NSWindow` or nil, checked before use, and both selectors take and return the types written. |
+| `platform.rs` `set_window_opacity` (macOS) | Objective-C `window`; `setAlphaValue:` on the window; `layer` on its view and `setOpacity:` on that layer; `isOpaque`, `setOpaque:`, `windowBackgroundColor`, `clearColor`, `setBackgroundColor:`, `windowNumber` | `view` is the live `NSView` winit gave for the window; `window` returns its `NSWindow` and `layer` its `CALayer` or nil, each checked before use, and every selector takes and returns the types written. The opacity and blur chosen are `blur::mac_look`, tested on every platform; the calls are covered by running the app. |
+| `platform.rs` `set_background_blur` (macOS) | `transmute` of two `dlsym` results, `CGSMainConnectionID` and `CGSSetWindowBackgroundBlurRadius`, to function pointers | The window server's background blur has no public API. Both are looked up at run time, so a system without them leaves the window unblurred. They are called as `int (void)` and `CGError (int, uint32_t, int)`, plain integers each way, with this process's connection and the window's own number. |
 
 The size and range checks (`range()` in `media.rs`, the kitty size limits)
 are safe code and are unit-tested. The calls themselves are covered where
@@ -286,6 +287,10 @@ Core Graphics frameworks from the system.
 |-------|------|-----------------|
 | `client.rs` | `cast` of each `dlsym` result | Each name is a function wayland-client-core.h declares with the type of the field it goes to, or an exported `wl_interface`, only ever passed back by address; `cast` checks at compile time that the target is pointer-sized. Requests use `wl_proxy_marshal_array_flags` and events `wl_proxy_add_dispatcher`, so no variadic call crosses the boundary. |
 | `presenter.rs` | Requests, dispatching and destroying proxies | `Presenter::new` is an `unsafe fn`: its caller vouches that the `wl_display` and `wl_surface` outlive the presenter and are used from its thread. Every request passes a `wl_argument` array matching its signature in wayland.xml, and a new proxy's version as libwayland's own wrappers would. Our proxies live on our own queue, made through a display wrapper (destroyed right after the registry is made), so only `present` and `new` dispatch their events. The events go to a boxed `Events` whose address stays put; it is freed only in `Drop`, after every proxy on the queue is destroyed (buffers and pools with their destructor requests, `wl_shm` with `release` from version 2) and then the queue. A buffer destroyed while the compositor holds it is allowed by the protocol, which keeps what it shows. |
+| `registry.rs` | A display wrapper, the registry made through it, `bind`, and destroying the registry | `open`, `bind` and `close` are `unsafe fn`s: their callers vouch that the display and queue are live and that a bound global was offered with that interface and version. The wrapper goes as soon as it made the registry, and `bind` passes the four arguments of its signature. Used by the presenter and by blur. |
+| `blur.rs` | Requests, dispatching and destroying proxies for background blur | `Blur::new` has `Presenter::new`'s contract. Every request passes the arguments of its signature in wayland.xml, ext-background-effect-v1.xml or KDE's blur.xml, on a live proxy; new objects get their own interface. Our proxies are on our own queue, all destroyed before it (by their destructor requests where they have one), and the listener goes last. Tested against the fake compositor (`blur_tests.rs`), which also checks the interface tables against the protocols. |
+| `protocols.rs` | No `unsafe` blocks: builds the `wl_interface` tables libwayland reads for the blur protocols | `#[repr(C)]` as wayland-util.h declares `wl_message` and `wl_interface`, leaked so they outlive every proxy; every message has a `types` array as long as its longest signature. |
+| `app/blur.rs` | `Compositor::open` and `on`, making blur for a window's handles | `on` is an `unsafe fn` with `Blur::new`'s contract. `open` passes the winit window's own handles from the UI thread; the `App` holds the result in a field declared before the window, so it is dropped first. |
 | `app/wayland.rs` | `open_for` and `open`, making a presenter for a window's `wl_display` and `wl_surface` | `open` is an `unsafe fn` with `Presenter::new`'s contract. `open_for` passes the winit window's own handles, from the UI thread, which alone draws; the window's `Software` holds the presenter in its sink, declared before a clone of the window's `Arc`, so the presenter goes before the window and its connection. |
 
 The pool and the rows each frame copies are pure and unit-tested;
@@ -307,6 +312,13 @@ in `PutImage` requests.
 |-------|------|-----------------|
 | `client.rs` | `cast` of each `dlsym` result | Each name is a function xcb.h, xproto.h, shm.h or Xlib-xcb.h declares with the type of the field it goes to, or `xcb_shm_id`, only ever passed back by address; `cast` checks at compile time that the target is pointer-sized. Reply and cookie structures are `#[repr(C)]` as xproto.h and shm.h lay them out. |
 | `presenter.rs` | Requests, replies and the setup | `Presenter::new` is an `unsafe fn`: its caller vouches that the Xlib display and window outlive the presenter and are used from its thread. The setup is read only as long as its own length field says. Each request passes what its xproto.h declaration takes: a `PutImage` holds exactly its rows' pixels and fits the server's maximum request length (`put_rows`); a `ShmPutImage` names a segment the server attached, holding the whole frame. Replies and errors come from `malloc` and are freed once read. A buffer is written only once the round trip sent after its last put is answered, as the server has read it by then; the descriptor given to `AttachFd` is a duplicate, which libxcb closes. `Drop` detaches every segment, discarding unanswered round trips, and frees the GC. |
+
+`x11/blur.rs` asks for blur behind a window on the same connection.
+
+| Where | What | Why it is sound |
+|-------|------|-----------------|
+| `x11/blur.rs` `Client::find`, `cast` | `transmute_copy` of each `dlsym` result | Each name is a function xcb.h, xproto.h or Xlib-xcb.h declares with that type (the cookies are one `unsigned int`); `cast` checks at compile time that the target is pointer-sized. |
+| `x11/blur.rs` `Blur` | `XGetXCBConnection`, `xcb_intern_atom` and its reply, `free`, `xcb_change_property`, `xcb_delete_property`, `xcb_flush` | `Blur::new` is an `unsafe fn`: its caller vouches that the display and window outlive it and are used from its thread. The null connection and null reply are checked; the name has the length passed; the reply is `#[repr(C)]` as xproto.h lays it out, read once and freed; the property is set with no data. Tested against a fake libxcb (`x11/blur_tests.rs`). |
 
 ### Memory mappings and shared memory
 
@@ -355,7 +367,12 @@ objects. `mapped.rs` (fonts), `present/memory.rs` (window buffers) and
 - `present/wayland/real_tests.rs` (`on_real_surface`, which
   `app/wayland_tests.rs` uses through `outside_tests.rs`): connects to the
   compositor, binds `wl_compositor`, makes a surface for the presenter and
-  destroys it before disconnecting.
+  destroys it before disconnecting. It also reads libwayland's own
+  `wl_shm_interface` as one of our `wl_interface` tables.
+- `present/wayland/fake_blur_tests.rs`: reads the interface tables blur
+  built, within their counts, and the arguments of its requests.
+- `present/x11/blur_tests.rs`: the fake libxcb of blur reads the name it
+  is given within its length and returns a reply from `malloc`.
 - `present/memory_tests.rs`, `sys/mem_tests.rs`: `fcntl(F_GETFD)` on a
   descriptor the test owns, to check it closes on exec.
 - `mapped_tests.rs`: `sysconf(_SC_PAGESIZE)`, `mkfifo` on a C string

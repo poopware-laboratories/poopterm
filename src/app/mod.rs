@@ -1,5 +1,10 @@
 //! Application state and the winit event loop.
 mod actions;
+#[cfg_attr(
+	not(any(test, target_os = "linux", target_os = "freebsd")),
+	expect(dead_code, reason = "only Wayland and X11 windows are blurred here")
+)]
+mod blur;
 mod canvas;
 mod closing;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -10,6 +15,7 @@ mod draw_gpu;
 mod draw_panes;
 mod draw_tabs;
 mod draw_vertical_tabs;
+mod effects;
 mod frame_pacer;
 mod frame_stats;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
@@ -33,6 +39,8 @@ mod search;
 mod settings;
 #[cfg(test)]
 mod settings_about_tests;
+#[cfg(test)]
+mod settings_blur_tests;
 #[cfg(test)]
 mod settings_clipboard_tests;
 mod settings_diagnostics;
@@ -118,6 +126,9 @@ use crate::{
 pub(crate) use settings::SettingsEditor;
 
 pub(crate) struct App {
+	/// Blur behind the main window, once wanted; dropped before it.
+	#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+	blur: Option<blur::Compositor>,
 	theme: Theme,
 	preferences: Preferences,
 	/// The terminal font size in points: Settings' size, changed by zoom.
@@ -484,6 +495,8 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		.map(|s| panes::TabPanes::new(s.id))
 		.collect();
 	let mut app = App {
+		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+		blur: None,
 		theme,
 		font_points: preferences.font_size,
 		preferences,

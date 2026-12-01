@@ -96,6 +96,8 @@ pub(crate) struct Client {
 	pub shm: *const Interface,
 	pub shm_pool: *const Interface,
 	pub buffer: *const Interface,
+	pub compositor: *const Interface,
+	pub region: *const Interface,
 	/// Kept open while its functions are in use.
 	_library: Option<Library>,
 }
@@ -138,6 +140,8 @@ impl Client {
 				shm: interface(c"wl_shm_interface")?,
 				shm_pool: interface(c"wl_shm_pool_interface")?,
 				buffer: interface(c"wl_buffer_interface")?,
+				compositor: interface(c"wl_compositor_interface")?,
+				region: interface(c"wl_region_interface")?,
 				_library: None,
 			})
 		}

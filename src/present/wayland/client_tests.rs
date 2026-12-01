@@ -3,7 +3,7 @@
 use super::{client::Client, fake_tests::lookup};
 use std::ffi::CStr;
 
-const SYMBOLS: [&CStr; 16] = [
+const SYMBOLS: [&CStr; 18] = [
 	c"wl_display_create_queue",
 	c"wl_event_queue_destroy",
 	c"wl_proxy_create_wrapper",
@@ -20,6 +20,8 @@ const SYMBOLS: [&CStr; 16] = [
 	c"wl_shm_interface",
 	c"wl_shm_pool_interface",
 	c"wl_buffer_interface",
+	c"wl_compositor_interface",
+	c"wl_region_interface",
 ];
 
 #[test]

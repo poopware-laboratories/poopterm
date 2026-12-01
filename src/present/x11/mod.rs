@@ -4,6 +4,9 @@
 // libxcb calls still share blocks; our own X11 protocol code replaces them
 // and removes this.
 #![expect(clippy::multiple_unsafe_ops_per_block)]
+pub(crate) mod blur;
+#[cfg(test)]
+mod blur_tests;
 pub(crate) mod client;
 #[cfg(test)]
 mod client_tests;

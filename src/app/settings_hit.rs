@@ -1,7 +1,7 @@
 //! Hit-testing for the Settings window: which control a click lands on.
 use super::{
 	settings_diagnostics::diagnostics_target,
-	settings_pen::{segment_at, switch_hit},
+	settings_pen::{blur_switch_rect, hit_around, segment_at, switch_hit},
 	settings_view::*,
 };
 use crate::{
@@ -34,6 +34,8 @@ pub(super) enum SettingsTarget {
 	ChooseWallpaper,
 	ClearWallpaper,
 	ToggleRestore,
+	/// The blur switch beside the opacity stepper.
+	ToggleBlur,
 	ToggleTabs,
 	/// The Layout page's tab position: `true` for the side.
 	SetVerticalTabs(bool),
@@ -157,6 +159,11 @@ pub(super) fn settings_target(
 	let (rx, _, rw, _) = switch_hit(width, RESTORE_ROW, s);
 	if in_row(RESTORE_ROW) && (rx..rx + rw).contains(&x) {
 		return Some(SettingsTarget::ToggleRestore);
+	}
+	let blur = blur_switch_rect(width, OPACITY_ROW, s);
+	let (bx, _, bw, _) = hit_around(blur, OPACITY_ROW, s);
+	if crate::render::translucency::ADJUSTABLE && in_row(OPACITY_ROW) && (bx..bx + bw).contains(&x) {
+		return Some(SettingsTarget::ToggleBlur);
 	}
 	let step = if (right(start)..right(start - 48)).contains(&x) {
 		-1

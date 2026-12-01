@@ -16,6 +16,7 @@ mod about_menu;
 mod allocator;
 mod app;
 mod bench;
+mod blur;
 #[cfg(test)]
 mod busy_tests;
 #[cfg(target_os = "linux")]

@@ -43,15 +43,6 @@ impl ApplicationHandler<UserEvent> for App {
 				.create_window(attrs)
 				.expect("failed to create window"),
 		);
-		#[cfg(any(
-			target_os = "macos",
-			target_os = "linux",
-			target_os = "dragonfly",
-			target_os = "freebsd",
-			target_os = "netbsd",
-			target_os = "openbsd"
-		))]
-		crate::platform::set_window_opacity(&window, Preferences::load().opacity);
 
 		let (cols, rows) = {
 			let term = self.active_term();
@@ -60,6 +51,8 @@ impl ApplicationHandler<UserEvent> for App {
 		let (renderer, drawing) = renderer::Renderer::new(window.clone(), self.preferences.renderer)
 			.expect("failed to create renderer");
 		(self.renderer, self.drawing) = (Some(renderer), drawing);
+		// After the renderer, which may give the view a new layer.
+		self.apply_window_effects(&window, Preferences::load());
 		self.window = Some(window);
 		// pr-check: window glue: runs once the real window exists
 		self.apply_scale();
