@@ -152,19 +152,29 @@ redirects and `^C`. The same terminal draws them, with Metal.
 | **Files** | Home is the app's Documents folder, shown in the Files app |
 | **iPad** | Several windows, Stage Manager, and a hardware keyboard |
 
-There is no App Store build and no prebuilt IPA yet. To build one on a Mac
-with Xcode:
+There is no App Store build. Each [release](https://github.com/poopware-laboratories/poopterm/releases/latest) from 26.12.1 on
+carries an unsigned `Poopterm-<version>.ipa`: download it on the iPhone or
+iPad, or on a computer, and install it with
+[AltStore](https://altstore.io) or [SideStore](https://sidestore.io), which
+sign it with your own Apple ID (Sideloadly works too). With a free Apple ID
+the signature lasts seven days, and AltStore or SideStore refresh it. To
+check where a download came from:
+
+```sh
+gh attestation verify Poopterm-<version>.ipa --repo poopware-laboratories/poopterm
+```
+
+To build the IPA yourself on a Mac with Xcode:
 
 ```sh
 ios/bundle-ipa.sh        # target/ios/Poopterm.ipa
 ```
 
-Then sign and install it with a sideloading tool (AltStore, SideStore,
-Sideloadly) or Xcode. The ported programs' sources go in
-`target/ios-ports/` first, as [ios/packages/README.md](ios/packages/README.md)
-describes, along with how to port more. `ios/bundle-sim.sh` builds for the
-simulator. The design, and what iOS allows, is in
-[docs/proposals/ios.md](docs/proposals/ios.md).
+It downloads the ported programs' sources into `target/ios-ports/` first,
+from the pinned archives in `ios/ports/sources`, each checked by SHA-256;
+[ios/packages/README.md](ios/packages/README.md) describes how to port
+more. `ios/bundle-sim.sh` builds for the simulator. The design, and what
+iOS allows, is in [docs/proposals/ios.md](docs/proposals/ios.md).
 
 ## Build from source
 

@@ -1,7 +1,10 @@
 """Release versioning, codename retention, and coordinated file updates."""
 import datetime
 import importlib.util
+import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -177,6 +180,68 @@ class Due(unittest.TestCase):
     def test_an_unknown_event_never_releases(self):
         # A pull request's run must not publish whatever it built.
         self.assertFalse(self.due(['fix(security): x'], 'pull_request', last=None))
+
+
+class State(unittest.TestCase):
+    """What release.sh and release-ios.sh find on GitHub for a version."""
+    VERSION = '26.12.1'
+    DEB = 'poopterm_26.12.1-1_amd64.deb'
+    RPM = 'poopterm-26.12.1-1.x86_64.rpm'
+    IPA = 'Poopterm-26.12.1.ipa'
+
+    def releases(self, *assets, draft=True, tag='v26.12.1'):
+        return [{'tag_name': 'v26.12.0', 'draft': False,
+                 'assets': [{'name': 'poopterm_26.12.0-1_amd64.deb'}, {'name': 'Poopterm-26.12.0.ipa'}]},
+                {'tag_name': tag, 'draft': draft, 'assets': [{'name': name} for name in assets]}]
+
+    def state(self, releases):
+        return release.release_state(releases, self.VERSION)
+
+    def test_no_release_has_no_assets(self):
+        self.assertEqual(self.state([]), ('none', False, False, False))
+
+    def test_another_versions_release_does_not_count(self):
+        self.assertEqual(self.state(self.releases(self.DEB, tag='v26.12.2')), ('none', False, False, False))
+
+    def test_a_draft_reports_each_asset_it_holds(self):
+        self.assertEqual(self.state(self.releases(self.DEB)), ('draft', True, False, False))
+        self.assertEqual(self.state(self.releases(self.RPM)), ('draft', False, True, False))
+        self.assertEqual(self.state(self.releases(self.IPA)), ('draft', False, False, True))
+        self.assertEqual(self.state(self.releases(self.DEB, self.RPM, self.IPA)), ('draft', True, True, True))
+
+    def test_a_published_release_is_told_apart_from_a_draft(self):
+        self.assertEqual(self.state(self.releases(self.DEB, self.RPM, draft=False)),
+                         ('published', True, True, False))
+
+    def test_packages_match_any_architecture(self):
+        assets = ['poopterm_26.12.1-1_arm64.deb', 'poopterm-26.12.1-1.aarch64.rpm']
+        self.assertEqual(self.state(self.releases(*assets)), ('draft', True, True, False))
+
+    def test_another_versions_packages_in_the_release_do_not_count(self):
+        # 26.12.10 starts with 26.12.1: the separator after the version matters.
+        assets = ['poopterm_26.12.10-1_amd64.deb', 'poopterm-26.12.10-1.x86_64.rpm', 'Poopterm-26.12.10.ipa']
+        self.assertEqual(self.state(self.releases(*assets)), ('draft', False, False, False))
+
+    def test_the_app_needs_its_exact_name(self):
+        for name in ['poopterm-26.12.1.ipa', 'Poopterm-26.12.1.ipa.zip', 'Poopterm.ipa']:
+            with self.subTest(name=name):
+                self.assertFalse(self.state(self.releases(name))[3])
+
+    def test_the_command_line_prints_the_state_as_words(self):
+        with tempfile.TemporaryDirectory() as directory:
+            listing = Path(directory) / 'releases.json'
+            listing.write_text(json.dumps(self.releases(self.DEB, self.IPA)))
+            script = Path(__file__).parents[1] / 'scripts/release.py'
+            with listing.open() as stdin:
+                printed = subprocess.run([sys.executable, script, '--state', self.VERSION], stdin=stdin,
+                                         capture_output=True, text=True, check=True).stdout
+        self.assertEqual(printed, 'draft yes no yes\n')
+
+    def test_the_command_line_fails_on_a_listing_that_is_not_json(self):
+        result = subprocess.run([sys.executable, Path(__file__).parents[1] / 'scripts/release.py', '--state',
+                                 self.VERSION], input='HTTP 503', capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, '')
 
 
 if __name__ == '__main__':
