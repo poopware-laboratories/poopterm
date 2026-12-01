@@ -105,7 +105,7 @@ sudo dnf install ./poopterm-26.11.0-1.x86_64.rpm
 <summary><b>Arch Linux</b> (PKGBUILD)</summary>
 
 The PKGBUILD builds the latest release from source with the nightly
-toolchain, which it installs inside the build directory:
+toolchain the release pins, which it installs inside the build directory:
 
 ```sh
 curl -LO https://raw.githubusercontent.com/poopware-laboratories/poopterm/main/packaging/arch/PKGBUILD
@@ -191,7 +191,8 @@ iOS allows, is in [docs/proposals/ios.md](docs/proposals/ios.md).
 ## Build from source
 
 Poopterm needs **nightly Rust** for `portable_simd`; the included
-`rust-toolchain.toml` selects it when Rust comes from rustup.
+`rust-toolchain.toml` pins a dated nightly, which rustup selects (and
+`rustup toolchain install` installs) in the checkout.
 
 ```sh
 make run                    # build for this host and launch

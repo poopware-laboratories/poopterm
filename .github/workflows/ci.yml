@@ -15,6 +15,20 @@ on:
 permissions:
   contents: read
 
+env:
+  # Every CI build starts cold: incremental data only costs time and cache space.
+  CARGO_INCREMENTAL: 0
+  # The Rust build caches (see the restore and save steps): dependencies,
+  # without Poopterm's own builds, which every run redoes, or the iOS
+  # ports, which have caches of their own.
+  RUST_CACHE_PATHS: |
+    ~/.cargo/registry/index
+    ~/.cargo/registry/cache
+    target
+    !target/**/incremental
+    !target/**/*poopterm*
+    !target/ios*
+
 # A new push to a pull request cancels its older run. Each push to main gets
 # its own group, so main's runs neither queue nor get cancelled; the event
 # keeps the weekly run apart from its commit's push run.
@@ -23,12 +37,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Formatting, the shaders, the tests with real display servers and Vulkan,
+  # and the lints of the Linux and FreeBSD code. macOS has a job of its own.
   check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -37,7 +49,6 @@ jobs:
           persist-credentials: false
 
       - name: Install Linux libraries
-        if: runner.os == 'Linux'
         # zsh and fish run the shell hooks' tests, which skip missing shells;
         # Mesa's software Vulkan driver and the validation layer run the
         # Vulkan tests; weston, headless, the Wayland presenter's; Xvfb and
@@ -47,7 +58,6 @@ jobs:
       # The checked-in SPIR-V must be what the GLSL compiles to with the
       # pinned glslc; scripts/shaders.sh names the SDK it comes from.
       - name: Cache the shader compiler
-        if: runner.os == 'Linux'
         id: shader-tools
         uses: actions/cache@v6
         with:
@@ -55,7 +65,7 @@ jobs:
           key: vulkan-sdk-1.4.363.0-glslc-spirv-val
 
       - name: Install the shader compiler
-        if: runner.os == 'Linux' && steps.shader-tools.outputs.cache-hit != 'true'
+        if: steps.shader-tools.outputs.cache-hit != 'true'
         run: |
           curl -fsSL -o /tmp/sdk.tar.xz https://sdk.lunarg.com/sdk/download/1.4.363.0/linux/vulkansdk-linux-x86_64-1.4.363.0.tar.xz
           echo "197962f5cbf80baf2775a03336a01cee7c8745686c65aaa70d3f751ade4d7e43  /tmp/sdk.tar.xz" | sha256sum -c
@@ -63,20 +73,32 @@ jobs:
           tar -xJf /tmp/sdk.tar.xz -C ~/vulkan-sdk --strip-components=3 1.4.363.0/x86_64/bin/glslc 1.4.363.0/x86_64/bin/spirv-val
 
       - name: Check the SPIR-V matches the shaders
-        if: runner.os == 'Linux'
         run: GLSLC=~/vulkan-sdk/glslc SPIRV_VAL=~/vulkan-sdk/spirv-val scripts/shaders.sh --check
 
+      # The dated nightly rust-toolchain.toml names, read from the checkout.
+      # rustup ignores --component and --target on an install without a
+      # toolchain name, so they are added to it afterwards.
       - name: Install nightly Rust
-        run: rustup toolchain install nightly --profile minimal --component rustfmt --component clippy
+        run: |
+          rustup toolchain install --profile minimal
+          rustup component add rustfmt clippy
+          rustup target add x86_64-unknown-freebsd
+
+      - name: Restore the Rust build
+        id: rust-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: linux-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Test release tools and PTY benchmark
         run: python3 -m unittest discover -s tests
 
       - name: Run fmt
-        run: cargo +nightly fmt --check
+        run: cargo fmt --check
 
       - name: Start a headless Wayland compositor
-        if: runner.os == 'Linux'
         run: |
           mkdir -m 700 "$RUNNER_TEMP/xdg"
           # The Wayland tests then fail, not skip, without it.
@@ -90,7 +112,6 @@ jobs:
           exit 1
 
       - name: Start a virtual X server
-        if: runner.os == 'Linux'
         run: |
           # The X11 tests then fail, not skip, without it. -noreset: by default
           # the server resets when its last client leaves, and a test that
@@ -105,28 +126,135 @@ jobs:
           exit 1
 
       - name: Run tests
-        run: cargo +nightly test --locked
+        run: cargo test --locked
         env:
           # Fail, not skip, the Vulkan tests if the driver is missing.
-          POOPTERM_REQUIRE_VULKAN: ${{ runner.os == 'Linux' && '1' || '' }}
+          POOPTERM_REQUIRE_VULKAN: 1
 
       - name: Run clippy
-        run: cargo +nightly clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Check BSD-specific code
-        if: runner.os == 'Linux'
+        run: cargo clippy --locked --target x86_64-unknown-freebsd --all-targets -- -D warnings
+
+      # Pull requests only restore: their caches cannot be shared, and would
+      # crowd main's out of the repository's 10 GB.
+      - name: Save the Rust build
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
+  # The one macOS job of a run. The free plan runs few macOS jobs at a time
+  # across the organization, so the macOS checks and the iPhone and iPad app
+  # share one runner instead of waiting for two.
+  macos:
+    runs-on: macos-latest
+    # The checks take about five minutes; the app's ports ten more when their
+    # cache misses.
+    timeout-minutes: 60
+    # A newer push to main replaces an older push's job here, waiting or
+    # running: that run's CI passed fails, and the newer run releases what it
+    # would have, since due() counts every commit since the last tag. Pull
+    # requests cancel whole runs (above); weekly and manual runs release, so
+    # each gets a group of its own.
+    concurrency:
+      group: ci-macos-${{ github.event_name == 'push' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Nothing here pushes: keep the token out of .git/config.
+          persist-credentials: false
+
+      # The dated nightly rust-toolchain.toml names, read from the checkout.
+      # rustup ignores --component and --target on an install without a
+      # toolchain name, so they are added to it afterwards.
+      - name: Install nightly Rust for macOS and iOS
         run: |
-          rustup +nightly target add x86_64-unknown-freebsd
-          cargo +nightly clippy --locked --target x86_64-unknown-freebsd --all-targets -- -D warnings
+          rustup toolchain install --profile minimal
+          rustup component add clippy
+          rustup target add aarch64-apple-ios
 
-      # On Linux the debian-package job builds and runs the release binary.
-      - name: Build release binary
-        if: runner.os == 'macOS'
-        run: cargo +nightly build --release --locked
+      # tomllib (3.11) for the release scripts, the tar data filter for the
+      # ports' sources.
+      - name: Install Python for the iOS scripts
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
 
-      - name: Verify binary execution
-        if: runner.os == 'macOS'
-        run: ./target/release/poopterm --version
+      - name: Restore the Rust build
+        id: rust-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-
+
+      # Some of them patch and build ports with Apple's tools.
+      - name: Test release tools and PTY benchmark
+        run: python3 -m unittest discover -s tests
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Run clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      # The IPA below links a fat LTO release build for an Apple target; this
+      # only checks the macOS binary starts.
+      - name: Build and run the binary
+        run: |
+          cargo build --locked
+          ./target/debug/poopterm --version
+
+      # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
+      # archive is downloaded once, then checked again when it is unpacked.
+      - name: Cache the iOS ports' sources
+        uses: actions/cache@v6
+        with:
+          path: target/ios-ports-cache
+          key: ios-ports-${{ hashFiles('ios/ports/sources') }}
+          restore-keys: ios-ports-
+
+      - name: Find the Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | tr -cs 'A-Za-z0-9.' '-')" >> "$GITHUB_OUTPUT"
+
+      # The ports' commands and packages took ten of the app's thirteen
+      # minutes. They are built only from ios/ and the pinned sources, with
+      # the runner's Xcode; releases always build their own.
+      - name: Cache the built iOS ports
+        id: built-ports
+        uses: actions/cache@v6
+        with:
+          path: |
+            target/ios-commands
+            target/ios-packages
+          key: ios-built-ports-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/bundle-ipa.sh', 'ios/commands/**', 'ios/packages/**', 'ios/ports/**') }}
+
+      - name: Build the IPA
+        env:
+          POOPTERM_REUSE_PORTS: ${{ steps.built-ports.outputs.cache-hit == 'true' && '1' || '' }}
+        run: ios/bundle-ipa.sh
+
+      # For trying out a pull request's app: sign it with AltStore, SideStore
+      # or Sideloadly. Uploaded as the .ipa itself, named after it.
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: target/ios/Poopterm.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Save the Rust build
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
   freebsd:
     runs-on: ubuntu-latest
@@ -142,6 +270,9 @@ jobs:
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           usesh: true
+          # Nothing after this step reads the VM's files; copying target/
+          # back took minutes.
+          copyback: false
           # Only what needs FreeBSD itself: the tests (PTYs, shells, paths)
           # and a binary that runs. Formatting and lints, BSD code included,
           # run on Linux; no FreeBSD release binary ships, so no slow LTO
@@ -149,9 +280,10 @@ jobs:
           prepare: |
             pkg install -y curl pkgconf libX11 libxkbcommon wayland bash zsh python311
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh
-            sh /tmp/rustup.sh -y --default-toolchain nightly --profile minimal
+            sh /tmp/rustup.sh -y --default-toolchain none --profile minimal
           run: |
             . "$HOME/.cargo/env"
+            rustup toolchain install --profile minimal
             cargo test --locked
             cargo build --locked
             ./target/debug/poopterm --version
@@ -172,7 +304,8 @@ jobs:
         run: |
           apk add --no-cache build-base pkgconf libx11-dev libxkbcommon-dev wayland-dev curl bash fish zsh python3 binutils
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh
-          sh /tmp/rustup.sh -y --default-toolchain nightly --profile minimal
+          sh /tmp/rustup.sh -y --default-toolchain none --profile minimal
+          . "$HOME/.cargo/env" && rustup toolchain install --profile minimal
       - name: Run tests
         run: . "$HOME/.cargo/env" && cargo test --locked
       - name: Build and check the binary is dynamically linked
@@ -206,10 +339,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev dpkg-dev ncurses-bin
 
       - name: Install nightly Rust
-        run: rustup toolchain install nightly --profile minimal
+        run: rustup toolchain install --profile minimal
 
       - name: Build release binary
-        run: cargo +nightly build --release --locked
+        run: cargo build --release --locked
 
       - name: Build Debian package
         run: bash scripts/package-deb.sh
@@ -240,7 +373,8 @@ jobs:
         run: |
           dnf install -y gcc pkgconf-pkg-config libX11-devel libxkbcommon-devel wayland-devel rpm-build ncurses cpio python3 curl
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh
-          sh /tmp/rustup.sh -y --default-toolchain nightly --profile minimal
+          sh /tmp/rustup.sh -y --default-toolchain none --profile minimal
+          . "$HOME/.cargo/env" && rustup toolchain install --profile minimal
 
       - name: Build release binary
         run: . "$HOME/.cargo/env" && cargo build --release --locked
@@ -301,61 +435,12 @@ jobs:
           poopterm --version
           infocmp xterm-poopterm >/dev/null
 
-  # The unsigned iPhone and iPad app (ios/bundle-ipa.sh), with every port
-  # built from its pinned sources; releases build their own from the tag.
-  ios:
-    runs-on: macos-latest
-    # About 140 command libraries and the ports, then Rust's release build.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # Nothing here pushes: keep the token out of .git/config.
-          persist-credentials: false
-      - name: Install nightly Rust for iOS
-        run: rustup toolchain install nightly --profile minimal --target aarch64-apple-ios
-      # tomllib (3.11) for the release scripts, the tar data filter for the
-      # ports' sources.
-      - name: Install Python for the iOS scripts
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
-      # archive is downloaded once, then checked again when it is unpacked.
-      - name: Cache the iOS ports' sources
-        uses: actions/cache@v6
-        with:
-          path: target/ios-ports-cache
-          key: ios-ports-${{ hashFiles('ios/ports/sources') }}
-          restore-keys: ios-ports-
-      - name: Cache the iOS Rust build
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target/aarch64-apple-ios
-          key: ios-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: ios-cargo-
-      - name: Build the IPA
-        run: ios/bundle-ipa.sh
-
-      # For trying out a pull request's app: sign it with AltStore, SideStore
-      # or Sideloadly. Uploaded as the .ipa itself, named after it.
-      - name: Upload the IPA
-        uses: actions/upload-artifact@v7
-        with:
-          archive: false
-          path: target/ios/Poopterm.ipa
-          if-no-files-found: error
-          retention-days: 7
-
   # The one check the ruleset needs from this workflow: it fails unless every
   # job above succeeded, so a new job is required as soon as it is listed
   # here, and a skipped or cancelled one cannot pass for green.
   ci-passed:
     name: CI passed
-    needs: [check, freebsd, alpine, debian-package, fedora-package, arch-package, ios]
+    needs: [check, macos, freebsd, alpine, debian-package, fedora-package, arch-package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -399,9 +484,11 @@ jobs:
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - name: Install Linux, Debian and RPM packaging libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev dpkg-dev ncurses-bin rpm
-      - name: Install nightly Rust
+      - name: Install nightly Rust and its LLVM tools
         # llvm-tools holds the llvm-profdata that matches rustc's LLVM.
-        run: rustup toolchain install nightly --profile minimal --component llvm-tools
+        run: |
+          rustup toolchain install --profile minimal
+          rustup component add llvm-tools
       # Ubuntu 22.04 ships Python 3.10; the release scripts need tomllib (3.11).
       - name: Install Python for the release scripts
         uses: actions/setup-python@v7
@@ -447,7 +534,9 @@ jobs:
           ref: v${{ needs.release.outputs.version }}
           persist-credentials: false
       - name: Install nightly Rust for iOS
-        run: rustup toolchain install nightly --profile minimal --target aarch64-apple-ios
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add aarch64-apple-ios
       # tomllib (3.11) for the release scripts, the tar data filter for the
       # ports' sources.
       - name: Install Python for the iOS scripts
@@ -462,15 +551,13 @@ jobs:
           path: target/ios-ports-cache
           key: ios-ports-${{ hashFiles('ios/ports/sources') }}
           restore-keys: ios-ports-
-      - name: Cache the iOS Rust build
-        uses: actions/cache@v6
+      # The macos job's dependencies; the ports are built from scratch.
+      - name: Restore the Rust build
+        uses: actions/cache/restore@v6
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target/aarch64-apple-ios
-          key: ios-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: ios-cargo-
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Attach the iOS app and publish the release
         env:
           GH_TOKEN: ${{ github.token }}

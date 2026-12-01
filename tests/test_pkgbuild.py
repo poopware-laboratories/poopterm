@@ -49,7 +49,8 @@ class Contents(unittest.TestCase):
         # makepkg.conf exports RUSTFLAGS, which replaces .cargo/config.toml;
         # scripts/build.sh adds the CPU level back, so cargo is not run bare.
         build = PKGBUILD.split('build() {', 1)[1].split('\n}', 1)[0]
-        self.assertIn('rustup run nightly sh scripts/build.sh', build)
+        self.assertIn('\tsh scripts/build.sh --release --frozen', build)
+        self.assertNotIn('rustup run', build)
         self.assertNotIn('cargo build', build)
 
     def test_makepkg_lto_is_off_so_mimalloc_links(self):

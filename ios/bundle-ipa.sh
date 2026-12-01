@@ -23,8 +23,14 @@ export IPHONEOS_DEPLOYMENT_TARGET=17.0
 # checked by SHA-256; folders of your own in target/ios-ports are kept.
 python3 -I "$here/ports/fetch.py"
 cargo build --release --target aarch64-apple-ios
-"$here/commands/build.sh" iphoneos
-"$here/packages/build.sh" iphoneos
+# CI restores the commands and packages from a cache keyed on everything they
+# are built from, and only then sets POOPTERM_REUSE_PORTS=1.
+if [ "${POOPTERM_REUSE_PORTS:-}" = 1 ] && [ -d target/ios-commands/iphoneos ] && [ -f target/ios-packages/iphoneos/base ]; then
+	echo "reusing the built commands and packages" >&2
+else
+	"$here/commands/build.sh" iphoneos
+	"$here/packages/build.sh" iphoneos
+fi
 
 rm -rf "$out/Payload" "$out/Poopterm.ipa" "$out/icon"
 mkdir -p "$app/Frameworks" "$app/licenses" "$out/icon"

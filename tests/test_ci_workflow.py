@@ -88,8 +88,7 @@ class Release(unittest.TestCase):
         # pgo.sh merges profiles with the toolchain's own llvm-profdata, and
         # builds three times: instrumented, then trained, then optimized.
         release = job('release')
-        self.assertIn('run: rustup toolchain install nightly --profile minimal --component llvm-tools\n',
-                      release)
+        self.assertIn('rustup component add llvm-tools\n', step('Install nightly Rust and its LLVM tools'))
         self.assertGreaterEqual(int(re.search(r'timeout-minutes: (\d+)', release)[1]), 60)
         self.assertIn('bash scripts/pgo.sh dist', (Path(__file__).parents[1] / 'scripts/release.sh').read_text())
 
@@ -191,7 +190,7 @@ class CiPassed(unittest.TestCase):
         # A new job left out here would not be required by the ruleset.
         jobs = set(re.findall(r'(?m)^  ([a-z-]+):$', WORKFLOW.split('\njobs:\n', 1)[1]))
         self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release', 'release-ios'})
-        self.assertIn('ios', self.needs('ci-passed'))
+        self.assertIn('macos', self.needs('ci-passed'))
 
     def test_it_is_the_name_the_ruleset_requires(self):
         self.assertRegex(job('ci-passed'), r'(?m)^    name: CI passed$')
@@ -212,11 +211,12 @@ class CiPassed(unittest.TestCase):
 class IosApp(unittest.TestCase):
     """The unsigned IPA: built for every pull request, and attached to releases."""
 
-    def test_pull_requests_build_the_ipa_on_macos(self):
-        ios = job('ios')
-        self.assertIn('runs-on: macos-latest', ios)
-        self.assertIn('run: ios/bundle-ipa.sh', ios)
-        self.assertIn('--target aarch64-apple-ios', step('Install nightly Rust for iOS'))
+    def test_pull_requests_build_the_ipa_in_the_macos_job(self):
+        macos = job('macos')
+        self.assertIn('runs-on: macos-latest', macos)
+        self.assertIn('run: ios/bundle-ipa.sh', step('Build the IPA'))
+        self.assertIn('- name: Build the IPA', macos)
+        self.assertIn('rustup target add aarch64-apple-ios', step('Install nightly Rust for macOS and iOS'))
 
     def test_the_ipa_uploads_as_itself_and_must_exist(self):
         upload = step('Upload the IPA')
@@ -226,16 +226,15 @@ class IosApp(unittest.TestCase):
         self.assertRegex(upload, r'if-no-files-found: error\n')
 
     def test_the_pull_request_build_cannot_write_or_sign(self):
-        ios = job('ios')
-        self.assertNotIn('permissions:', ios)
-        self.assertIn('persist-credentials: false', ios)
+        macos = job('macos')
+        self.assertNotIn('permissions:', macos)
+        self.assertIn('persist-credentials: false', macos)
 
     def test_both_builds_cache_the_ports_sources_by_their_pins(self):
-        for name in ['ios', 'release-ios']:
+        for name in ['macos', 'release-ios']:
             body = job(name)
             self.assertIn('path: target/ios-ports-cache', body, name)
             self.assertIn("key: ios-ports-${{ hashFiles('ios/ports/sources') }}", body, name)
-            self.assertIn('target/aarch64-apple-ios', body, name)
 
     def test_the_release_job_hands_its_version_to_the_ios_job(self):
         release = job('release')
@@ -268,6 +267,109 @@ class IosApp(unittest.TestCase):
                         body.index('- name: Attest the released app'))
 
 
+BUNDLE = (Path(__file__).parents[1] / 'ios/bundle-ipa.sh').read_text()
+
+
+class BuiltPorts(unittest.TestCase):
+    """The ports' commands and packages took ten of the IPA's thirteen
+    minutes; pull requests reuse them while nothing they are built from
+    changed."""
+
+    def cache(self):
+        return step('Cache the built iOS ports')
+
+    def test_the_cache_holds_what_the_port_builds_write(self):
+        self.assertRegex(self.cache(), r'path: \|\n +target/ios-commands\n +target/ios-packages\n')
+        self.assertIn('id: built-ports', self.cache())
+
+    def test_the_key_names_everything_the_ports_are_built_from(self):
+        # Their scripts and patches, the pinned sources, the deployment
+        # target in bundle-ipa.sh, and the runner's Xcode.
+        key = re.search(r'key: (.*)', self.cache())[1]
+        for source in ["'ios/bundle-ipa.sh'", "'ios/commands/**'", "'ios/packages/**'", "'ios/ports/**'"]:
+            self.assertIn(source, key)
+        self.assertIn('${{ steps.xcode.outputs.version }}', key)
+        self.assertIn('xcodebuild -version', step('Find the Xcode version'))
+
+    def test_the_port_builds_read_nothing_outside_the_key(self):
+        # If a port build starts reading the Rust sources, the key must say so.
+        root = Path(__file__).parents[1]
+        scripts = [root / 'ios/commands/build.sh', root / 'ios/packages/build.sh', root / 'ios/packages/cc.sh',
+                   *(root / 'ios/packages').glob('*/build.sh')]
+        for script in scripts:
+            for path in re.findall(r'\$root/([A-Za-z_.-]+)', script.read_text()):
+                self.assertIn(path, ['ios', 'target'], script)
+
+    def test_only_a_cache_hit_lets_the_bundle_reuse_them(self):
+        build = step('Build the IPA')
+        self.assertIn("POOPTERM_REUSE_PORTS: ${{ steps.built-ports.outputs.cache-hit == 'true' && '1' || '' }}", build)
+        macos = job('macos')
+        self.assertLess(macos.index('- name: Cache the built iOS ports'), macos.index('- name: Build the IPA'))
+
+    def test_the_bundle_rebuilds_unless_asked_and_the_builds_are_there(self):
+        reuse = BUNDLE.split('if [ "${POOPTERM_REUSE_PORTS:-}" = 1 ]', 1)
+        self.assertEqual(len(reuse), 2, 'bundle-ipa.sh never reuses built ports')
+        condition, rest = reuse[1].split('\nelse\n', 1)
+        self.assertIn('[ -d target/ios-commands/iphoneos ]', condition)
+        self.assertIn('[ -f target/ios-packages/iphoneos/base ]', condition)
+        rebuild = rest.split('\nfi\n', 1)[0]
+        self.assertIn('"$here/commands/build.sh" iphoneos', rebuild)
+        self.assertIn('"$here/packages/build.sh" iphoneos', rebuild)
+        self.assertEqual(BUNDLE.count('"$here/commands/build.sh" iphoneos'), 1)
+
+    def test_releases_always_build_their_ports_from_scratch(self):
+        release = job('release-ios')
+        self.assertNotIn('ios-built-ports', release)
+        self.assertNotIn('POOPTERM_REUSE_PORTS', release)
+        self.assertNotIn('POOPTERM_REUSE_PORTS', (Path(__file__).parents[1] / 'scripts/release-ios.sh').read_text())
+
+
+class Macos(unittest.TestCase):
+    """The free plan runs few macOS jobs at a time across the organization,
+    so every run asks for one macOS runner, not two, and spends little on it."""
+
+    def test_only_one_job_of_a_pull_request_runs_on_macos(self):
+        jobs = WORKFLOW.split('\njobs:\n', 1)[1]
+        names = re.findall(r'(?m)^  ([a-z-]+):$', jobs)
+        on_macos = [name for name in names if 'runs-on: macos' in job(name)]
+        self.assertEqual(on_macos, ['macos', 'release-ios'])
+
+    def test_it_checks_the_macos_code(self):
+        macos = job('macos')
+        for command in ['cargo test --locked', 'cargo clippy --locked --all-targets -- -D warnings',
+                        'python3 -m unittest discover -s tests']:
+            self.assertIn(command, macos)
+        self.assertIn('./target/debug/poopterm --version', step('Build and run the binary'))
+
+    def test_it_leaves_formatting_and_fat_lto_to_others(self):
+        # rustfmt gives the same answer on Linux; the IPA's release build
+        # already links with fat LTO for an Apple target.
+        macos = job('macos')
+        self.assertNotIn('cargo fmt', macos)
+        self.assertNotIn('--release', macos.replace('ios/bundle-ipa.sh', ''))
+        self.assertIn('cargo build --release --target aarch64-apple-ios', BUNDLE)
+
+    def test_it_runs_the_quick_checks_before_the_app(self):
+        macos = job('macos')
+        self.assertLess(macos.index('- name: Run clippy'), macos.index('- name: Build the IPA'))
+
+    def test_a_newer_push_to_main_replaces_an_older_ones_macos_job(self):
+        # due() releases every commit since the last tag, so the newer run
+        # releases whatever the replaced one would have.
+        macos = job('macos')
+        self.assertIn("group: ci-macos-${{ github.event_name == 'push' && github.ref || github.run_id }}", macos)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'push' }}", macos)
+        self.assertIn('since `last_release`', (Path(__file__).parents[1] / 'scripts/release.py').read_text())
+
+    def test_weekly_and_manual_runs_never_share_its_group(self):
+        # They release: github.run_id gives each its own group.
+        self.assertIn('|| github.run_id }}', job('macos'))
+
+    def test_the_lookup_of_macos_jobs_sees_the_linux_ones(self):
+        self.assertIn('runs-on: ubuntu-latest', job('check'))
+        self.assertNotIn('macos', job('check'))
+
+
 class FreeBSD(unittest.TestCase):
     """The FreeBSD VM is the slowest job; it runs only what needs FreeBSD."""
 
@@ -290,7 +392,8 @@ class FreeBSD(unittest.TestCase):
         self.assertNotIn('cargo clippy', vm)
         self.assertNotIn('--component clippy', vm)
         bsd = step('Check BSD-specific code')
-        self.assertIn('cargo +nightly clippy --locked --target x86_64-unknown-freebsd --all-targets -- -D warnings', bsd)
+        self.assertIn('cargo clippy --locked --target x86_64-unknown-freebsd --all-targets -- -D warnings', bsd)
+        self.assertIn('rustup target add x86_64-unknown-freebsd', step('Install nightly Rust'))
 
     def test_the_vm_installs_libraries_not_the_whole_x_server(self):
         prepare = self.vm().split('prepare:', 1)[1].split('run:', 1)[0]
@@ -302,12 +405,17 @@ class FreeBSD(unittest.TestCase):
 
 class Speed(unittest.TestCase):
     def test_the_linux_check_leaves_release_builds_to_the_package_job(self):
-        check = job('check')
-        build = step('Build release binary')
-        self.assertIn("if: runner.os == 'macOS'", build)
-        self.assertIn('cargo +nightly build --release --locked', job('debian-package'))
-        self.assertIn("if: runner.os == 'macOS'", step('Verify binary execution'))
-        self.assertIn('Build release binary', check)
+        self.assertNotIn('--release', job('check'))
+        self.assertIn('cargo build --release --locked', job('debian-package'))
+
+    def test_ci_builds_without_incremental_compilation(self):
+        # Every CI build starts cold: incremental data only costs time and cache space.
+        top = WORKFLOW.split('\njobs:', 1)[0]
+        self.assertRegex(top, r'\nenv:\n(  #.*\n)*  CARGO_INCREMENTAL: 0\n')
+
+    def test_the_freebsd_vm_does_not_copy_the_build_back(self):
+        # Nothing after the VM step reads it, and copying target/ back took minutes.
+        self.assertIn('copyback: false', step('Build and test on FreeBSD'))
 
     def test_a_new_push_to_a_pull_request_cancels_its_older_run(self):
         self.assertIn("concurrency:\n  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}\n", WORKFLOW)
@@ -326,6 +434,61 @@ class Speed(unittest.TestCase):
     def test_the_weekly_run_and_its_commits_push_run_do_not_share_a_group(self):
         # One pending run per group: a manual run would drop a pending weekly one.
         self.assertIn('group: ci-${{ github.event_name }}-', WORKFLOW)
+
+
+class RustCache(unittest.TestCase):
+    """Dependencies are built once per pinned toolchain and lockfile, on
+    main; every other run restores them and builds only Poopterm."""
+
+    def paths(self):
+        top = WORKFLOW.split('\njobs:', 1)[0]
+        block = re.search(r'(?m)^  RUST_CACHE_PATHS: \|\n((?:    .*\n)+)', top)
+        self.assertIsNotNone(block, 'no RUST_CACHE_PATHS')
+        return [line.strip() for line in block[1].splitlines()]
+
+    def test_it_keeps_dependencies_and_drops_poopterms_own_builds(self):
+        paths = self.paths()
+        for kept in ['~/.cargo/registry/index', '~/.cargo/registry/cache', 'target']:
+            self.assertIn(kept, paths)
+        # Poopterm is rebuilt every run anyway; the iOS ports have their own caches.
+        for dropped in ['!target/**/incremental', '!target/**/*poopterm*', '!target/ios*']:
+            self.assertIn(dropped, paths)
+        self.assertLess(paths.index('target'), paths.index('!target/**/*poopterm*'))
+
+    def test_each_job_restores_before_building_and_saves_last(self):
+        for name, prefix in [('check', 'linux'), ('macos', 'macos')]:
+            body = job(name)
+            restore = body.index('uses: actions/cache/restore@v6')
+            save = body.index('uses: actions/cache/save@v6')
+            self.assertLess(restore, body.index('cargo test --locked'), name)
+            self.assertGreater(save, body.rindex('cargo '), name)
+            self.assertEqual(body.count('path: ${{ env.RUST_CACHE_PATHS }}'), 2, name)
+            self.assertIn(f"key: {prefix}-cargo-${{{{ hashFiles('rust-toolchain.toml') }}}}-${{{{ hashFiles('Cargo.lock') }}}}",
+                          body, name)
+            self.assertIn(f"restore-keys: {prefix}-cargo-${{{{ hashFiles('rust-toolchain.toml') }}}}-", body, name)
+
+    def test_only_main_saves_and_only_after_a_miss(self):
+        # Pull requests cannot share their caches; theirs would only crowd
+        # main's out of the repository's 10 GB.
+        for name in ['check', 'macos']:
+            saves = [s for s in re.split(r'\n      - ', job(name)) if 'actions/cache/save@v6' in s]
+            self.assertEqual(len(saves), 1, name)
+            self.assertIn("if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'",
+                          saves[0], name)
+            self.assertIn('key: ${{ steps.rust-cache.outputs.cache-primary-key }}', saves[0], name)
+        self.assertIn('id: rust-cache', job('check'))
+
+    def test_a_new_toolchain_starts_a_new_cache(self):
+        # Artifacts of another rustc are rebuilt anyway: no fallback across pins.
+        for name in ['check', 'macos', 'release-ios']:
+            for line in re.findall(r'restore-keys: .*cargo.*', job(name)):
+                self.assertIn("hashFiles('rust-toolchain.toml')", line, name)
+
+    def test_the_ios_release_restores_but_never_saves(self):
+        release = job('release-ios')
+        self.assertIn('uses: actions/cache/restore@v6', release)
+        self.assertNotIn('actions/cache/save', release)
+        self.assertIn("key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}", release)
 
 
 def trigger(name):
@@ -371,7 +534,6 @@ class Shaders(unittest.TestCase):
         check = job('check')
         self.assertIn('- name: Check the SPIR-V matches the shaders', check)
         compare = step('Check the SPIR-V matches the shaders')
-        self.assertIn("if: runner.os == 'Linux'", compare)
         self.assertIn('scripts/shaders.sh --check', compare)
         self.assertIn('GLSLC=~/vulkan-sdk/glslc SPIRV_VAL=~/vulkan-sdk/spirv-val', compare)
         # The compiler is installed before it is used.
@@ -392,9 +554,9 @@ class Shaders(unittest.TestCase):
         checksum = re.search(r'echo "([0-9a-f]{64})  /tmp/sdk\.tar\.xz" \| sha256sum -c', install)
         self.assertIsNotNone(checksum, install)
         self.assertLess(install.index('sha256sum -c'), install.index('tar -xJf'))
-        # Only on Linux, where it runs, and when the cache missed.
-        self.assertIn("if: runner.os == 'Linux' && steps.shader-tools.outputs.cache-hit != 'true'", install)
-        self.assertIn("if: runner.os == 'Linux'", step('Cache the shader compiler'))
+        # Only when the cache missed.
+        self.assertIn("if: steps.shader-tools.outputs.cache-hit != 'true'", install)
+        self.assertIn('runs-on: ubuntu-latest', job('check'))
         self.assertIn('id: shader-tools', step('Cache the shader compiler'))
 
     def test_the_script_compiles_for_vulkan_1_3_with_warnings_as_errors_and_validates(self):
