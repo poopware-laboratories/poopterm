@@ -25,6 +25,17 @@ impl Term {
 		self.print_styled(c, width, template);
 	}
 
+	/// Auto-wrap: marks the cursor's row as continuing on the next, unless
+	/// left and right margins cut it short, and moves down a line. Kept out
+	/// of line: it runs once a row, the printing around it once a character.
+	#[inline(never)]
+	fn wrap_to_next_row(&mut self) {
+		if !self.has_lr_margins() {
+			self.grid.set_wrapped(self.cy, true);
+		}
+		self.linefeed();
+	}
+
 	#[inline(always)]
 	fn print_styled(&mut self, c: char, width: usize, template: Cell) {
 		if self.attach_to_previous(c, width) || width == 0 {
@@ -34,11 +45,7 @@ impl Term {
 		let mut end = self.line_end() + 1;
 		if self.wrap_pending || self.cx + width > end {
 			if self.auto_wrap {
-				// Only a full-width row carries a line on to the next.
-				if !self.has_lr_margins() {
-					self.grid.set_wrapped(self.cy, true);
-				}
-				self.linefeed();
+				self.wrap_to_next_row();
 				(self.cx, end) = (self.left_margin, self.right_margin + 1);
 			} else {
 				self.cx = end.saturating_sub(width);
@@ -222,9 +229,8 @@ impl Term {
 		while !bytes.is_empty() {
 			if self.wrap_pending {
 				if self.auto_wrap {
-					self.grid.set_wrapped(self.cy, true);
 					self.cx = 0;
-					self.linefeed();
+					self.wrap_to_next_row();
 				} else {
 					// Without wrap, each character overwrites the last column.
 					bytes = &bytes[bytes.len() - 1..];

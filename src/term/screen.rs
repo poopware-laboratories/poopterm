@@ -209,7 +209,10 @@ impl Term {
 				return row.len();
 			}
 			let (evicted, len) = scrollback.push(row, used, pad, *scrollback_limit);
-			scrollback.set_last_wrapped(wrapped);
+			// A pushed row ends its line; few rows wrap.
+			if wrapped {
+				scrollback.set_last_wrapped(true);
+			}
 			*history_base = history_base.saturating_add(evicted);
 			// Cells after the stored ones are padding, already blank when it is.
 			if pad == blank { len } else { row.len() }

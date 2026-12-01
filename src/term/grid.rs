@@ -13,16 +13,34 @@ use super::Cell;
 
 pub(crate) type Row = Vec<Cell>;
 
+/// What a row records about itself, kept beside the rows so scrolling
+/// moves it in one go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Extent {
+	/// Every cell at or after it equals the padding.
+	used: usize,
+	/// Auto-wrap carried the row's text on to the next row, so the two are
+	/// one logical line.
+	wrapped: bool,
+}
+
+impl Extent {
+	/// A row whose cells from `used` on are padding, ending its line.
+	fn new(used: usize) -> Self {
+		Self {
+			used,
+			wrapped: false,
+		}
+	}
+}
+
 #[derive(Clone)]
 pub(crate) struct Grid {
 	rows: Vec<Row>,
 	first: usize,
-	/// Per row: every cell at or after it equals `pad`.
-	used: Vec<usize>,
-	/// Per row: auto-wrap carried its text on to the next row, so the two
-	/// are one logical line.
-	wrapped: Vec<bool>,
-	/// The padding cell `used` is measured against.
+	/// Per row: how far it is used, and whether its line goes on.
+	extents: Vec<Extent>,
+	/// The padding cell used ends are measured against.
 	pad: Cell,
 	cols: usize,
 }
@@ -41,8 +59,7 @@ impl Grid {
 	fn normalize(&mut self) {
 		if self.first != 0 {
 			self.rows.rotate_left(self.first);
-			self.used.rotate_left(self.first);
-			self.wrapped.rotate_left(self.first);
+			self.extents.rotate_left(self.first);
 			self.first = 0;
 		}
 	}
@@ -53,8 +70,7 @@ impl Grid {
 		Self {
 			rows: (0..rows).map(|_| vec![blank; cols]).collect(),
 			first: 0,
-			used: vec![0; rows],
-			wrapped: vec![false; rows],
+			extents: vec![Extent::new(0); rows],
 			pad: blank,
 			cols,
 		}
@@ -68,7 +84,7 @@ impl Grid {
 	}
 
 	pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Row> {
-		self.used.fill(self.cols);
+		self.mark_all_used();
 		let (before, after) = self.rows.split_at_mut(self.first);
 		after.iter_mut().chain(before.iter_mut())
 	}
@@ -76,25 +92,34 @@ impl Grid {
 	/// How far row `y` is used: the cells after it are all padding.
 	#[inline]
 	pub(crate) fn used(&self, y: usize) -> usize {
-		self.used[self.physical(y)]
+		self.extents[self.physical(y)].used
+	}
+
+	/// Counts every row as used to its end, keeping where lines go on.
+	fn mark_all_used(&mut self) {
+		for extent in &mut self.extents {
+			extent.used = self.cols;
+		}
 	}
 
 	/// Whether row `y`'s text continues on the next row (auto-wrap).
 	#[inline]
 	pub(crate) fn wrapped(&self, y: usize) -> bool {
-		self.wrapped[self.physical(y)]
+		self.extents[self.physical(y)].wrapped
 	}
 
 	/// Marks whether row `y`'s text continues on the next row.
 	#[inline]
 	pub(crate) fn set_wrapped(&mut self, y: usize, wrapped: bool) {
 		let y = self.physical(y);
-		self.wrapped[y] = wrapped;
+		self.extents[y].wrapped = wrapped;
 	}
 
 	/// Ends every row's line at its own end, as after filling the screen.
 	pub(crate) fn clear_wrapped(&mut self) {
-		self.wrapped.fill(false);
+		for extent in &mut self.extents {
+			extent.wrapped = false;
+		}
 	}
 
 	/// Measures `used` against `pad` from now on. A different padding cell
@@ -103,7 +128,7 @@ impl Grid {
 	pub(crate) fn sync_pad(&mut self, pad: Cell) {
 		if pad != self.pad {
 			self.pad = pad;
-			self.used.fill(self.cols);
+			self.mark_all_used();
 		}
 	}
 
@@ -111,7 +136,7 @@ impl Grid {
 	#[inline(always)]
 	pub(crate) fn mark_used(&mut self, y: usize, end: usize) {
 		let y = self.physical(y);
-		let used = &mut self.used[y];
+		let used = &mut self.extents[y].used;
 		*used = (*used).max(end.min(self.cols));
 	}
 
@@ -133,14 +158,15 @@ impl Grid {
 
 	/// Sets cells `start..stop` of row `y` to `cell`. Padding written up to
 	/// the used end shortens the row instead of being written past it.
-	#[inline]
 	/// Filling through the last column ends the row's line there.
+	#[inline]
 	pub(crate) fn fill(&mut self, y: usize, start: usize, stop: usize, cell: Cell) {
 		let y = self.physical(y);
+		let extent = &mut self.extents[y];
 		if stop >= self.cols {
-			self.wrapped[y] = false;
+			extent.wrapped = false;
 		}
-		let used = &mut self.used[y];
+		let used = &mut extent.used;
 		if cell == self.pad && stop >= *used {
 			if start < *used {
 				Cell::fill(&mut self.rows[y][start..*used], cell);
@@ -170,10 +196,10 @@ impl Grid {
 			let emptied = if blank == self.pad { 0 } else { self.cols };
 			for logical in 0..count {
 				let y = self.physical(logical);
-				let dirty = evict(&self.rows[y], self.used[y], self.wrapped[y]);
+				let Extent { used, wrapped } = self.extents[y];
+				let dirty = evict(&self.rows[y], used, wrapped);
 				Cell::fill(&mut self.rows[y][..dirty], blank);
-				self.used[y] = emptied;
-				self.wrapped[y] = false;
+				self.extents[y] = Extent::new(emptied);
 			}
 			self.first += count;
 			if self.first >= self.rows.len() {
@@ -183,25 +209,17 @@ impl Grid {
 		}
 		self.normalize();
 		let region = &mut self.rows[top..=bottom];
-		let used = &mut self.used[top..=bottom];
+		let extents = &mut self.extents[top..=bottom];
 		let emptied = if blank == self.pad { 0 } else { self.cols };
-		let wrapped = &mut self.wrapped[top..=bottom];
-		for ((row, &used), &wrapped) in region[..count]
-			.iter_mut()
-			.zip(&used[..count])
-			.zip(&*wrapped)
-		{
-			let dirty = evict(row, used, wrapped);
+		for (row, extent) in region[..count].iter_mut().zip(&extents[..count]) {
+			let dirty = evict(row, extent.used, extent.wrapped);
 			Cell::fill(&mut row[..dirty], blank);
 		}
 		region.rotate_left(count);
-		wrapped.copy_within(count.., 0);
-		let kept = wrapped.len() - count;
-		wrapped[kept..].fill(false);
 		// The rows that wrapped around are all blank: one move, unlike a rotation.
-		let kept = used.len() - count;
-		used.copy_within(count.., 0);
-		used[kept..].fill(emptied);
+		let kept = extents.len() - count;
+		extents.copy_within(count.., 0);
+		extents[kept..].fill(Extent::new(emptied));
 	}
 
 	/// Scrolls rows `top..=bottom` down by `count`, blanking the rows at the top.
@@ -213,36 +231,37 @@ impl Grid {
 		for row in &mut region[..count] {
 			Cell::fill(row, blank);
 		}
-		let used = &mut self.used[top..=bottom];
-		used.rotate_right(count);
-		used[..count].fill(if blank == self.pad { 0 } else { self.cols });
-		let wrapped = &mut self.wrapped[top..=bottom];
-		wrapped.rotate_right(count);
-		wrapped[..count].fill(false);
+		let extents = &mut self.extents[top..=bottom];
+		extents.rotate_right(count);
+		extents[..count].fill(Extent::new(if blank == self.pad { 0 } else { self.cols }));
 	}
 
 	/// Resizes to `cols` × `rows`, keeping the top-left content.
 	pub(crate) fn resize(&mut self, cols: usize, rows: usize, blank: Cell) {
 		self.normalize();
 		// Cut rows no longer continue on the next.
-		if cols != self.cols {
-			self.wrapped.fill(false);
-		}
+		let keep = cols == self.cols;
 		self.rows.truncate(rows);
 		for row in &mut self.rows {
 			row.resize(cols, blank);
 		}
 		self.rows.resize_with(rows, || vec![blank; cols]);
 		self.cols = cols;
-		self.used = vec![cols; rows];
-		self.wrapped.truncate(rows);
-		self.wrapped.resize(rows, false);
+		self.extents.truncate(rows);
+		self.extents.resize(rows, Extent::new(cols));
+		for extent in &mut self.extents {
+			*extent = Extent {
+				used: cols,
+				wrapped: keep && extent.wrapped,
+			};
+		}
 	}
 
 	/// Checks that cells after each row's used end are padding.
 	#[cfg(test)]
 	pub(crate) fn assert_extents(&self) {
-		for (y, (row, &used)) in self.rows.iter().zip(&self.used).enumerate() {
+		for (y, (row, extent)) in self.rows.iter().zip(&self.extents).enumerate() {
+			let used = extent.used;
 			assert!(used <= self.cols, "row {y} used {used}");
 			let stray = row[used..].iter().position(|cell| *cell != self.pad);
 			assert_eq!(stray, None, "row {y} used {used}");
@@ -265,7 +284,7 @@ impl IndexMut<usize> for Grid {
 	#[inline(always)]
 	fn index_mut(&mut self, row: usize) -> &mut Row {
 		let row = self.physical(row);
-		self.used[row] = self.cols;
+		self.extents[row].used = self.cols;
 		&mut self.rows[row]
 	}
 }
