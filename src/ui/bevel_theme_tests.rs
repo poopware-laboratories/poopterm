@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Every built-in theme.
-fn themes() -> Vec<Theme> {
+pub(super) fn themes() -> Vec<Theme> {
 	let mut kinds = vec![ThemeKind::MacOsDark];
 	while kinds.last().unwrap().next() != ThemeKind::MacOsDark {
 		kinds.push(kinds.last().unwrap().next());
