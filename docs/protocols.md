@@ -111,6 +111,13 @@ with `font_path` or `POOPTERM_FONT`.
   ED, EL, ECH and DCH erase protected characters as well, and the cells
   they clear lose the protection. DECSC saves the protection, DECSTR and RIS
   clear it, and DECRQSS and DECCIR report it.
+- **ISO guarded areas:** SPA (`ESC V`) and EPA (`ESC W`) protect the
+  characters printed between them. While SPA's protection is the one in
+  force, ED, EL and ECH erase around protected characters, which keep
+  everything; the cells around them are cleared as these erases always do.
+  DECSCA switches back to DEC protection, which only DECSED and DECSEL
+  respect. As in xterm, DECSED and DECSEL also spare characters SPA
+  protected. DECSC saves which protection is in force; DECSTR and RIS end it.
 - **Queries:** DECRQSS (`DCS $ q`) reports SGR, margins, cursor style,
   conformance level and page size; XTGETTCAP (`DCS + q`) answers from
   poopterm's terminfo entry; XTWINOPS reports sizes in cells and pixels

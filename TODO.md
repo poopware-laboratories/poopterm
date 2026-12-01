@@ -374,8 +374,7 @@ gain), `image` (wallpapers and iTerm2 inline images need JPEG and WebP), and `rf
 
 ## Protocol gaps
 
-- **xterm.** Still missing, in the order planned: cursor blink ?12; ISO
-  guarded areas (SPA, EPA), which ED, EL and ECH respect; VT400 rectangle
+- **xterm.** Still missing, in the order planned: cursor blink ?12; VT400 rectangle
   operations, with DECSERA (DECRQCRA stays unanswered:
   its checksums leak the screen); G2/G3 charsets with single and locking
   shifts and national sets; double-size lines; S8C1T, VT52 mode, DECCOLM
