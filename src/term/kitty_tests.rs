@@ -479,3 +479,15 @@ fn basic_and_bright_colors_name_images_0_to_15() {
 	);
 	assert_eq!(placeholder_cells(&t)[0], (0, 0, 0, 0, 10));
 }
+
+#[test]
+fn clear_screen_removes_images_around_guarded_characters_too() {
+	let mut t = terminal(20, 10);
+	feed(&mut t, b"\x1bVk\x1bW");
+	send(&mut t, "a=T,i=1,q=2,C=1", 30, 40);
+	feed(&mut t, b"\x1b[K\x1b[1K");
+	assert_eq!(t.images.len(), 1);
+	feed(&mut t, b"\x1b[2J");
+	assert!(t.images.is_empty());
+	assert_eq!(t.grid[0][0].ch, 'k', "the guarded character stays");
+}
