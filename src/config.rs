@@ -75,6 +75,8 @@ pub struct Preferences {
 	pub(crate) window_frame: WindowFrame,
 	/// How the chrome is drawn: flat or bevelled.
 	pub(crate) chrome_style: crate::ui::bevel::Look,
+	/// Whether the phone UI shows: key bar, on-screen keyboard on a tap.
+	pub(crate) touch_ui: crate::ui::touch_ui::TouchUi,
 }
 
 impl Default for Preferences {
@@ -97,6 +99,7 @@ impl Default for Preferences {
 			decorations: DecorationPreference::Auto,
 			window_frame: WindowFrame::Normal,
 			chrome_style: crate::ui::bevel::Look::Flat,
+			touch_ui: crate::ui::touch_ui::TouchUi::Auto,
 		}
 	}
 }
@@ -154,6 +157,10 @@ impl Preferences {
 			chrome_style: value(text, "chrome_style")
 				.as_deref()
 				.and_then(crate::ui::bevel::Look::named)
+				.unwrap_or_default(),
+			touch_ui: value(text, "touch_ui")
+				.as_deref()
+				.and_then(crate::ui::touch_ui::TouchUi::named)
 				.unwrap_or_default(),
 		}
 	}
@@ -589,6 +596,35 @@ mod tests {
 		assert!(
 			!Preferences::parse("reduce_motion = yes").reduce_motion,
 			"not a bool"
+		);
+	}
+
+	#[test]
+	fn the_touch_ui_is_auto_unless_the_config_says_on_or_off() {
+		use crate::ui::touch_ui::TouchUi;
+		assert_eq!(Preferences::default().touch_ui, TouchUi::Auto);
+		assert_eq!(Preferences::parse("").touch_ui, TouchUi::Auto);
+		assert_eq!(
+			Preferences::parse("touch_ui = \"on\"").touch_ui,
+			TouchUi::On
+		);
+		assert_eq!(
+			Preferences::parse("touch_ui = \"OFF\"").touch_ui,
+			TouchUi::Off
+		);
+		assert_eq!(
+			Preferences::parse("touch_ui = off # no key bar").touch_ui,
+			TouchUi::Off
+		);
+		assert_eq!(
+			Preferences::parse("touch_ui = \"phone\"").touch_ui,
+			TouchUi::Auto,
+			"an unknown value falls back"
+		);
+		assert_eq!(
+			Preferences::parse("touch_ui = \"on\"\ntouch_ui = \"off\"").touch_ui,
+			TouchUi::Off,
+			"the last one wins, as for every key"
 		);
 	}
 

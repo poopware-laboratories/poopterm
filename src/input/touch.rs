@@ -1,4 +1,4 @@
-//! Touches as a phone uses them (iOS): a tap is a click where the finger
+//! Touches as a phone uses them: a tap is a click where the finger
 //! went down, a drag scrolls by the distance moved. Only the first finger
 //! counts; others touching meanwhile are ignored, and a cancelled touch
 //! (the system took it, for a gesture of its own) does nothing.

@@ -301,12 +301,61 @@ jobs:
           poopterm --version
           infocmp xterm-poopterm >/dev/null
 
+  # The unsigned iPhone and iPad app (ios/bundle-ipa.sh), with every port
+  # built from its pinned sources; releases build their own from the tag.
+  ios:
+    runs-on: macos-latest
+    # About 140 command libraries and the ports, then Rust's release build.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Nothing here pushes: keep the token out of .git/config.
+          persist-credentials: false
+      - name: Install nightly Rust for iOS
+        run: rustup toolchain install nightly --profile minimal --target aarch64-apple-ios
+      # tomllib (3.11) for the release scripts, the tar data filter for the
+      # ports' sources.
+      - name: Install Python for the iOS scripts
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
+      # archive is downloaded once, then checked again when it is unpacked.
+      - name: Cache the iOS ports' sources
+        uses: actions/cache@v6
+        with:
+          path: target/ios-ports-cache
+          key: ios-ports-${{ hashFiles('ios/ports/sources') }}
+          restore-keys: ios-ports-
+      - name: Cache the iOS Rust build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/aarch64-apple-ios
+          key: ios-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ios-cargo-
+      - name: Build the IPA
+        run: ios/bundle-ipa.sh
+
+      # For trying out a pull request's app: sign it with AltStore, SideStore
+      # or Sideloadly. Uploaded as the .ipa itself, named after it.
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: target/ios/Poopterm.ipa
+          if-no-files-found: error
+          retention-days: 7
+
   # The one check the ruleset needs from this workflow: it fails unless every
   # job above succeeded, so a new job is required as soon as it is listed
   # here, and a skipped or cancelled one cannot pass for green.
   ci-passed:
     name: CI passed
-    needs: [check, freebsd, alpine, debian-package, fedora-package, arch-package]
+    needs: [check, freebsd, alpine, debian-package, fedora-package, arch-package, ios]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -338,6 +387,9 @@ jobs:
     concurrency:
       group: poopterm-release
       cancel-in-progress: false
+    # Set when the release is a draft waiting for its iOS app (release-ios).
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -356,6 +408,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Publish the checked main revision
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -369,3 +422,65 @@ jobs:
           subject-path: |
             dist/poopterm_*.deb
             dist/poopterm-*.rpm
+
+  # Attaches the iOS app to the draft the release job left, then publishes
+  # it: the release stays a draft until the .deb, the .rpm and the .ipa are
+  # all attached, since immutable releases take no assets once published.
+  release-ios:
+    needs: [release]
+    if: needs.release.outputs.version != ''
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      # Sigstore signing of the app's build provenance.
+      id-token: write
+      attestations: write
+    # Its own group: in the release job's, a pending run would replace it.
+    concurrency:
+      group: poopterm-release-ios
+      cancel-in-progress: false
+    steps:
+      # The tagged release commit, so the app carries the release's version.
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.release.outputs.version }}
+          persist-credentials: false
+      - name: Install nightly Rust for iOS
+        run: rustup toolchain install nightly --profile minimal --target aarch64-apple-ios
+      # tomllib (3.11) for the release scripts, the tar data filter for the
+      # ports' sources.
+      - name: Install Python for the iOS scripts
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
+      # archive is downloaded once, then checked again when it is unpacked.
+      - name: Cache the iOS ports' sources
+        uses: actions/cache@v6
+        with:
+          path: target/ios-ports-cache
+          key: ios-ports-${{ hashFiles('ios/ports/sources') }}
+          restore-keys: ios-ports-
+      - name: Cache the iOS Rust build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/aarch64-apple-ios
+          key: ios-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ios-cargo-
+      - name: Attach the iOS app and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: bash scripts/release-ios.sh "$VERSION"
+      # Verify a download with
+      # `gh attestation verify <file> --repo poopware-laboratories/poopterm`.
+      - name: Attest the released app
+        if: hashFiles('dist/Poopterm-*.ipa') != ''
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/Poopterm-*.ipa

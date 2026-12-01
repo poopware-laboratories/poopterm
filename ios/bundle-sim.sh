@@ -9,6 +9,9 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 cd "$root"
+# The ported programs' sources (ios/ports/sources), downloaded once and
+# checked by SHA-256; folders of your own in target/ios-ports are kept.
+python3 -I "$here/ports/fetch.py"
 cargo build --target aarch64-apple-ios-sim
 "$here/commands/build.sh" iphonesimulator
 app=target/ios-sim/Poopterm.app
@@ -21,6 +24,8 @@ xcrun actool assets/icon.icon --compile "$app" --platform iphonesimulator \
 	--minimum-deployment-target 17.0 --app-icon icon --target-device iphone \
 	--target-device ipad --output-partial-info-plist target/ios-sim/icon/partial.plist >/dev/null
 python3 -I "$here/merge_plist.py" "$here/Info.plist" target/ios-sim/icon/partial.plist "$app/Info.plist"
+# The version the app shows is the one being built (Cargo.toml).
+plutil -replace CFBundleShortVersionString -string "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" "$app/Info.plist"
 # Built against the current SDK: the app adopts the scene lifecycle iOS 27
 # requires (src/ios_scene.rs), so it resizes as a modern app.
 cp target/aarch64-apple-ios-sim/debug/poopterm "$app/Poopterm"

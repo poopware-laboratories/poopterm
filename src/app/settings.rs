@@ -142,12 +142,8 @@ impl App {
 			window.focus_window();
 			return;
 		}
-		// pr-check: window glue: clears the terminal keyboard out of Settings
-		#[cfg(target_os = "ios")]
-		if let Some(window) = &self.window {
-			window.set_ime_allowed(false);
-		}
-		// pr-check: end window glue
+		// The terminal's keyboard is not Settings'.
+		self.with_phone(|phone| phone.asked = false);
 		self.settings_editor = SettingsEditor::load();
 		let attributes = crate::platform::identify(Window::default_attributes())
 			.with_title("Poopterm Settings")
@@ -198,12 +194,11 @@ impl App {
 		self.settings_window = None;
 		self.settings_surface = None;
 		// pr-check: window glue: the terminal takes the keyboard back on a phone
-		#[cfg(target_os = "ios")]
-		if let Some(window) = &self.window {
+		if let Some(window) = self.window.clone().filter(|_| self.touch_ui()) {
 			window.focus_window();
-			window.set_ime_allowed(true);
 		}
 		// pr-check: end window glue
+		self.with_phone(|phone| phone.asked = phone.active());
 	}
 
 	pub(super) fn redraw_settings(&self) {
@@ -271,6 +266,7 @@ impl App {
 			self.font_points = preferences.font_size;
 		}
 		self.preferences = preferences;
+		self.with_phone(|phone| phone.setting = preferences.touch_ui);
 		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 		self.apply_decorations();
 		self.theme = Theme::load();

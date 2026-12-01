@@ -19,6 +19,9 @@ app="$out/Payload/Poopterm.app"
 # The app's minimum iOS, for Rust and the C its crates compile (mimalloc's
 # optimised code needs what older targets lack).
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
+# The ported programs' sources (ios/ports/sources), downloaded once and
+# checked by SHA-256; folders of your own in target/ios-ports are kept.
+python3 -I "$here/ports/fetch.py"
 cargo build --release --target aarch64-apple-ios
 "$here/commands/build.sh" iphoneos
 "$here/packages/build.sh" iphoneos
@@ -85,6 +88,8 @@ xcrun actool assets/icon.icon --compile "$app" --platform iphoneos \
 	--minimum-deployment-target 17.0 --app-icon icon --target-device iphone \
 	--target-device ipad --output-partial-info-plist "$out/icon/partial.plist" >/dev/null
 python3 -I "$here/merge_plist.py" "$here/Info.plist" "$out/icon/partial.plist" "$app/Info.plist"
+# The version the app shows is the one being built (Cargo.toml).
+plutil -replace CFBundleShortVersionString -string "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" "$app/Info.plist"
 
 for framework in "$app"/Frameworks/*.framework; do
 	codesign --force --sign - "$framework" 2>/dev/null
