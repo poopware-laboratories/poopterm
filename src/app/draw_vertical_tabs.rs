@@ -60,13 +60,14 @@ impl App {
 	) {
 		let top = self.sidebar_top();
 		// pr-check: window glue: hands the window's sizes to the tested sidebar model
-		let sidebar = sidebar(&SidebarInput {
+		let mut sidebar = sidebar(&SidebarInput {
 			layout,
 			state,
 			bounds: (top, p.size().1.saturating_sub(top)),
 			px: ui.px * 0.82,
 			theme: &self.theme,
 		});
+		sidebar.style.colors.look = self.preferences.chrome_style;
 		paint(p, &mut self.ui_fonts, |s, f| draw_sidebar(s, f, &sidebar));
 		// pr-check: end window glue
 	}

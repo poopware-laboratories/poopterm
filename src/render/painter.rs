@@ -37,6 +37,8 @@ pub(crate) struct ButtonStyle {
 	pub background: u32,
 	pub border: u32,
 	pub accent: u32,
+	/// Flat, or raised and lit from above.
+	pub look: crate::ui::bevel::Look,
 }
 
 /// A borrowed frame buffer with drawing helpers. Coordinates are physical

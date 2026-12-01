@@ -26,6 +26,11 @@ pub(crate) struct ChromeColors {
 	pub surface: u32,
 	/// A popover's outline.
 	pub pop_line: u32,
+	/// What glossy faces are tinted with: the active tab, the open page and
+	/// selected rows.
+	pub accent: u32,
+	/// Flat, or lit from above.
+	pub look: crate::ui::bevel::Look,
 }
 
 /// `share` percent as a [`blend`] weight out of 255, rounded to the nearest.
@@ -67,5 +72,7 @@ pub(crate) fn chrome_colors(theme: &Theme) -> ChromeColors {
 		muted: readable(faded, fg, &backgrounds, TEXT),
 		surface,
 		pop_line: toward(surface, fg, if dark { 14 } else { 12 }),
+		accent: theme.palette[4],
+		look: crate::ui::bevel::Look::Flat,
 	}
 }

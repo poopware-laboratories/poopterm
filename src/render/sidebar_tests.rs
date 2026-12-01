@@ -25,6 +25,8 @@ const COLORS: HeaderColors = HeaderColors {
 	raised: 0x404040,
 	fg: 0xffffff,
 	dim: 0x808080,
+	accent: 0x3060ff,
+	look: crate::ui::bevel::Look::Flat,
 };
 
 fn style(scale: usize) -> Style {
@@ -53,6 +55,7 @@ fn row(number: usize, rect: Rect) -> SidebarRow<'static> {
 			panes: None,
 			progress: None,
 			close: None,
+			active: false,
 		},
 	}
 }

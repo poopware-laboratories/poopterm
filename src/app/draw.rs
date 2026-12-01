@@ -57,6 +57,7 @@ impl App {
 			background: self.theme.bg,
 			border: self.theme.border,
 			accent: self.theme.palette[4],
+			look: self.preferences.chrome_style,
 		}
 	}
 
@@ -310,6 +311,7 @@ impl App {
 		let query = (self.search_query.as_str(), found.0, found.1);
 		let mut popover = search_box(place, query, ui.px * 0.86, &self.theme);
 		popover.buttons = search_buttons(place, self.search_case_sensitive, self.search_hover);
+		popover.style.colors.look = self.preferences.chrome_style;
 		paint(p, &mut self.ui_fonts, |s, f| draw_popover(s, f, &popover));
 		// pr-check: end window glue
 	}
@@ -324,6 +326,7 @@ impl App {
 		};
 		popover.add_hints(shortcut_hints(&self.shortcuts, cfg!(target_os = "macos")));
 		popover.select(self.command_selected);
+		popover.style.colors.look = self.preferences.chrome_style;
 		paint(p, &mut self.ui_fonts, |s, f| draw_popover(s, f, &popover));
 		// pr-check: end window glue
 	}
@@ -359,9 +362,10 @@ impl App {
 			theme: self.theme.kind.name(),
 			broadcast: self.broadcast,
 		};
-		let bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
+		let mut bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
 		drop(term);
-		paint(p, &mut self.ui_fonts, |s, f| draw_status_bar(s, f, &bar));
 		// pr-check: end window glue
+		bar.style.colors.look = self.preferences.chrome_style;
+		paint(p, &mut self.ui_fonts, |s, f| draw_status_bar(s, f, &bar));
 	}
 }

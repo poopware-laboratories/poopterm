@@ -52,6 +52,7 @@ impl App {
 		};
 		let controls = self.window_controls();
 		add_window_buttons(&mut header, &controls, window, self.cursor_pos);
+		header.colors.look = self.preferences.chrome_style;
 		paint(p, &mut self.ui_fonts, |s, f| draw_header(s, f, &header));
 		// pr-check: end window glue
 	}

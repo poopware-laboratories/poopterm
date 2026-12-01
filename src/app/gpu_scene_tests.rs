@@ -22,6 +22,7 @@ fn page(size: (usize, usize), scale: usize) -> Scene {
 		background: 0x1e_1e2e,
 		border: 0x90_90a0,
 		accent: 0x30_60ff,
+		look: crate::ui::bevel::Look::Flat,
 	};
 	scene.fill(style.border);
 	let inside = (
