@@ -1,11 +1,14 @@
 //! Text and widgets shared by the Settings window's pages.
 use super::settings_view::ROW_HEIGHT;
 use crate::render::{
+	bevel_controls,
 	blend::blend,
 	painter::ButtonStyle,
 	scene::{Rect, Scene},
 };
 use crate::ui::{
+	bevel::Look,
+	bevel_controls::Palette,
 	metrics::Corner,
 	settings_layout::{FOOTER, controls},
 	ui_font::ellipsize_to_width,
@@ -15,6 +18,14 @@ use crate::ui::{
 /// 24 from the right edge, centered on the row's 40 pixels.
 pub(super) fn switch_rect(width: usize, row: usize, s: usize) -> Rect {
 	(width.saturating_sub(58 * s), (row + 10) * s, 34 * s, 20 * s)
+}
+
+/// The knob of a switch whose track is `track`: 16 across, two pixels in
+/// from the track's left end, or from its right end when `on`.
+pub(super) fn knob_rect((x, y, w, _): Rect, on: bool, s: usize) -> Rect {
+	let knob = 16 * s;
+	let left = if on { x + w - 2 * s - knob } else { x + 2 * s };
+	(left, y + 2 * s, knob, knob)
 }
 
 /// Where a click flips the switch of `row`: the switch with eight pixels
@@ -217,7 +228,8 @@ impl Pen<'_> {
 	}
 
 	/// A switch at the right of `row`: a pill track and a round knob that
-	/// sits at the track's right end when `on`.
+	/// sits at the track's right end when `on`. Bevelled, the track is a
+	/// well, glossy in the accent when on, and the knob is raised.
 	pub(super) fn switch(&mut self, p: &mut Scene, style: ButtonStyle, row: usize, on: bool) {
 		let rect = switch_rect(p.width, row, self.scale);
 		self.switch_at(p, style, (rect, row), on);
@@ -233,6 +245,12 @@ impl Pen<'_> {
 	) {
 		let s = self.scale;
 		let (x, y, w, h) = rect;
+		if style.look == Look::Bevel {
+			p.focusable(hit_around(rect, row, s));
+			let look = crate::ui::bevel_controls::switch(self.palette(style), on);
+			let knob = knob_rect((x, y, w, h), on, s);
+			return bevel_controls::switch(p, ((x, y, w, h), knob), &look, s);
+		}
 		let track = if on {
 			style.accent
 		} else {
@@ -240,13 +258,24 @@ impl Pen<'_> {
 		};
 		p.round_rect(x, y, w, h, h / 2, track);
 		p.focusable(hit_around(rect, row, s));
-		let knob = 16 * s;
-		let left = if on { x + w - 2 * s - knob } else { x + 2 * s };
-		p.round_rect(left, y + 2 * s, knob, knob, knob / 2, 0xffffff);
+		let (kx, ky, knob, _) = knob_rect((x, y, w, h), on, s);
+		p.round_rect(kx, ky, knob, knob, knob / 2, 0xffffff);
+	}
+
+	/// The colors the bevelled controls are drawn from: `style`'s and the
+	/// pen's text color.
+	fn palette(&self, style: ButtonStyle) -> Palette {
+		Palette {
+			background: style.background,
+			border: style.border,
+			accent: style.accent,
+			fg: self.color,
+		}
 	}
 
 	/// A segmented control at the right of `row`: a track of `labels`, the
 	/// `selected` one filled and in full strength, the others muted.
+	/// Bevelled, the track is a well and the selected segment glossy.
 	pub(super) fn segmented(
 		&mut self,
 		p: &mut Scene,
@@ -258,12 +287,22 @@ impl Pen<'_> {
 		let s = self.scale;
 		let track = blend(style.background, style.border, 70);
 		let (x, y, w, h) = segmented_rect(p.width, row, s);
-		p.round_rect(x, y, w, h, Corner::Control.radius(s), track);
-		let (fg, muted) = (self.color, blend(self.color, style.background, 70));
+		let (mut fg, mut muted) = (self.color, blend(self.color, style.background, 70));
+		let bevel = style.look == Look::Bevel;
+		if bevel {
+			let look = crate::ui::bevel_controls::segmented(self.palette(style));
+			let chosen = segment_rect(p.width, row, s, selected, labels.len());
+			bevel_controls::segmented(p, ((x, y, w, h), chosen), &look, s);
+			(fg, muted) = (look.chosen_ink, look.ink);
+		} else {
+			p.round_rect(x, y, w, h, Corner::Control.radius(s), track);
+		}
 		for (index, label) in labels.iter().enumerate() {
 			let rect = segment_rect(p.width, row, s, index, labels.len());
 			p.focusable(rect);
-			let color = if index == selected {
+			let color = if index == selected && bevel {
+				fg
+			} else if index == selected {
 				let lit = blend(track, fg, 40);
 				p.round_rect(rect.0, rect.1, rect.2, rect.3, Corner::Chip.radius(s), lit);
 				fg

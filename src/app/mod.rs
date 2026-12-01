@@ -70,6 +70,8 @@ mod settings_nav_tests;
 mod settings_panes_tests;
 mod settings_pen;
 #[cfg(test)]
+mod settings_pen_bevel_tests;
+#[cfg(test)]
 mod settings_pen_tests;
 #[cfg(test)]
 mod settings_phone_tests;

@@ -37,6 +37,46 @@ class Release(unittest.TestCase):
             self.assertEqual(result[0], '26.11.0')
             self.assertNotEqual(result[1], 'Giga Fly')
 
+    def write_package(self, root, version, metadata):
+        (root / 'Cargo.toml').write_text(
+            f'[package]\nname = "poopterm"\nversion = "{version}"\n'
+            f'[package.metadata.poopterm]\n{metadata}[dependencies]\n')
+        (root / 'Cargo.lock').write_text(f'[[package]]\nname = "poopterm"\nversion = "{version}"\n')
+        (root / 'CHANGELOG.md').write_text('# Changelog\n')
+
+    def test_new_month_takes_the_chosen_codename_once_and_drops_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_package(root, '26.11.87', 'codename = "Lunar Moth"\nnext-codename = "Frosty Firefly"\n')
+            self.assertEqual(release.prepare(root, datetime.date(2026, 12, 1), []), ('26.12.0', 'Frosty Firefly'))
+            manifest = (root / 'Cargo.toml').read_text()
+            self.assertIn('codename = "Frosty Firefly"\n', manifest)
+            self.assertNotIn('next-codename', manifest, 'used once, then gone')
+            self.assertIn('## 26.12.0 "Frosty Firefly" — 2026-12-01', (root / 'CHANGELOG.md').read_text())
+            # The next month is random again.
+            self.assertNotEqual(release.prepare(root, datetime.date(2027, 1, 4), [])[1], 'Frosty Firefly')
+
+    def test_patch_releases_keep_the_codename_and_the_chosen_one_for_later(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_package(root, '26.12.0', 'codename = "Frosty Firefly"\nnext-codename = "Velvet Yak"\n')
+            self.assertEqual(release.prepare(root, datetime.date(2026, 12, 8), []), ('26.12.1', 'Frosty Firefly'))
+            self.assertIn('next-codename = "Velvet Yak"', (root / 'Cargo.toml').read_text())
+
+    def test_a_chosen_codename_equal_to_the_current_one_is_picked_at_random_instead(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_package(root, '26.11.87', 'codename = "Lunar Moth"\nnext-codename = "Lunar Moth"\n')
+            self.assertNotEqual(release.prepare(root, datetime.date(2026, 12, 1), [])[1], 'Lunar Moth')
+            self.assertNotIn('next-codename', (root / 'Cargo.toml').read_text())
+
+    def test_a_blank_chosen_codename_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.write_package(root, '26.11.87', 'codename = "Lunar Moth"\nnext-codename = "  "\n')
+            with self.assertRaises(ValueError):
+                release.prepare(root, datetime.date(2026, 12, 1), [])
+
 
     def test_notes_group_conventional_commits_by_type(self):
         commits = [

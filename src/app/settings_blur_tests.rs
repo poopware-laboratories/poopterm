@@ -241,3 +241,30 @@ fn the_switch_fills_with_the_accent_only_when_blur_is_on() {
 	// The accent the pen's tests style with.
 	assert_eq!(on, 0x3060ff);
 }
+
+#[test]
+fn a_bevelled_blur_switch_is_drawn_and_focused_where_it_is_clicked() {
+	let editor = editor();
+	let mut focus = Vec::new();
+	let commands = record_in(MIN_SIZE, 1, |pen, p, style| {
+		let look = crate::ui::bevel::Look::Bevel;
+		let style = crate::render::painter::ButtonStyle { look, ..style };
+		compose_main_settings(&editor, style, p, pen);
+		focus = p.focus_rects();
+	});
+	if !ADJUSTABLE {
+		return;
+	}
+	let rect = blur_switch_rect(MIN_SIZE.0, OPACITY_ROW, 1);
+	assert!(
+		focus.contains(&hit_around(rect, OPACITY_ROW, 1)),
+		"{focus:?}"
+	);
+	assert!(!focus.contains(&switch_hit(MIN_SIZE.0, OPACITY_ROW, 1)));
+	// Nothing of the bevelled switch is drawn at the row's right end, where
+	// the stepper's plus button is.
+	let (end, y, w, h) = switch_rect(MIN_SIZE.0, OPACITY_ROW, 1);
+	let drawn = format!("{commands:?}");
+	assert!(drawn.contains(&format!("{:?}", rect)), "the track");
+	assert!(!drawn.contains(&format!("{:?}", (end, y, w, h))), "{drawn}");
+}

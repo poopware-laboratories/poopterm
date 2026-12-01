@@ -3,6 +3,9 @@ pub(crate) mod about;
 #[cfg(test)]
 mod about_tests;
 pub(crate) mod bevel;
+pub(crate) mod bevel_controls;
+#[cfg(test)]
+mod bevel_controls_tests;
 #[cfg(test)]
 mod bevel_tests;
 #[cfg(test)]
