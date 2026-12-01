@@ -2,6 +2,9 @@
 pub(crate) mod backend;
 pub(crate) mod background;
 pub(crate) mod bevel;
+pub(crate) mod bevel_controls;
+#[cfg(test)]
+mod bevel_controls_tests;
 #[cfg(test)]
 mod bevel_look_tests;
 #[cfg(test)]

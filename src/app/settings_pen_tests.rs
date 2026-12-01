@@ -13,7 +13,7 @@ use crate::{
 	},
 };
 
-const STYLE: ButtonStyle = ButtonStyle {
+pub(super) const STYLE: ButtonStyle = ButtonStyle {
 	scale: 1,
 	background: 0x101010,
 	border: 0x808080,
