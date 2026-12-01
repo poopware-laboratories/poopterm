@@ -15,7 +15,7 @@ fn full_screen_scroll_reuses_rows_without_moving_the_header_array() {
 	let mut grid = populated();
 	let physical: Vec<_> = grid.rows.iter().map(|row| row.as_ptr()).collect();
 	let mut evicted = Vec::new();
-	grid.scroll_up(0, 3, 1, blank(), |row, _| {
+	grid.scroll_up(0, 3, 1, blank(), |row, _, _| {
 		evicted.push(row[0].ch);
 		row.len()
 	});
@@ -33,7 +33,7 @@ fn logical(grid: &Grid) -> Vec<Row> {
 }
 fn scroll(grid: &mut Grid, count: usize) {
 	let bottom = grid.rows.len() - 1;
-	grid.scroll_up(0, bottom, count, blank(), |row, _| row.len());
+	grid.scroll_up(0, bottom, count, blank(), |row, _, _| row.len());
 }
 #[test]
 fn repeated_wraps_preserve_indexing_mutation_and_iteration() {
@@ -68,7 +68,7 @@ fn partial_regions_normalize_a_wrapped_grid_without_reordering_other_rows() {
 				expected.remove(2);
 				expected.insert(1, vec![blank(); 4]);
 			} else {
-				grid.scroll_up(1, 2, 1, blank(), |row, _| row.len());
+				grid.scroll_up(1, 2, 1, blank(), |row, _, _| row.len());
 				expected.remove(1);
 				expected.insert(2, vec![blank(); 4]);
 			}
@@ -130,7 +130,7 @@ fn oversized_full_scroll_evicts_every_logical_row_in_order() {
 	scroll(&mut grid, 1);
 	let before = logical(&grid);
 	let mut evicted = Vec::new();
-	grid.scroll_up(0, 3, usize::MAX, blank(), |row, _| {
+	grid.scroll_up(0, 3, usize::MAX, blank(), |row, _, _| {
 		evicted.push(row.to_vec());
 		row.len()
 	});
@@ -170,7 +170,7 @@ fn mixed_operations_match_an_independent_row_list_model() {
 				let bottom = rows - 1;
 				let n = count.min(bottom + 1 - top);
 				let mut actual = Vec::new();
-				grid.scroll_up(top, bottom, count, blank(), |row, _| {
+				grid.scroll_up(top, bottom, count, blank(), |row, _, _| {
 					actual.push(row.to_vec());
 					row.len()
 				});

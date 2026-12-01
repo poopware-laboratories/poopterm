@@ -7,11 +7,13 @@ use std::{collections::VecDeque, ops::Index};
 
 use super::Cell;
 
-/// One row: its logical position in the ring and its length.
+/// One row: its logical position in the ring, its length, and whether its
+/// text continued on the next row (auto-wrap).
 #[derive(Clone, Copy)]
 struct Line {
 	start: u64,
 	len: u32,
+	wrapped: bool,
 }
 
 #[derive(Clone, Default)]
@@ -39,6 +41,18 @@ impl Scrollback {
 		let line = self.lines.get(row)?;
 		let start = (line.start % self.cells.len() as u64) as usize;
 		Some(&self.cells[start..start + line.len as usize])
+	}
+
+	/// Whether row `row`'s text continued on the next row.
+	pub(crate) fn wrapped(&self, row: usize) -> bool {
+		self.lines.get(row).is_some_and(|line| line.wrapped)
+	}
+
+	/// Marks whether the newest row's text continues on the next row.
+	pub(crate) fn set_last_wrapped(&mut self, wrapped: bool) {
+		if let Some(line) = self.lines.back_mut() {
+			line.wrapped = wrapped;
+		}
 	}
 
 	/// Cells and rows the ring holds memory for, used or not.
@@ -85,10 +99,12 @@ impl Scrollback {
 		self.lines.drain(..count.min(self.lines.len()));
 	}
 
-	/// Shortens rows longer than `cols`, after the terminal narrows.
+	/// Shortens rows longer than `cols`, after the terminal narrows without
+	/// reflowing; cut rows no longer continue on the next.
 	pub(crate) fn truncate_cols(&mut self, cols: usize) {
 		for line in &mut self.lines {
 			line.len = line.len.min(cols as u32);
+			line.wrapped = false;
 		}
 	}
 
@@ -131,6 +147,7 @@ impl Scrollback {
 		self.lines.push_back(Line {
 			start,
 			len: len as u32,
+			wrapped: false,
 		});
 		self.write = start + len as u64;
 		(evicted, len)

@@ -84,6 +84,7 @@ impl Term {
 		for row in self.grid.iter_mut() {
 			Cell::fill(row, cell);
 		}
+		self.grid.clear_wrapped();
 		self.scroll_top = 0;
 		self.scroll_bottom = self.rows - 1;
 		self.reset_lr_margins();

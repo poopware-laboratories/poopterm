@@ -415,3 +415,50 @@ fn popping_takes_the_newest_row_back_trimmed_and_reuses_its_space() {
 	push(&mut s, &row("again", 8), PAD, 10);
 	assert_eq!(text(s.get(0).unwrap()), "again");
 }
+
+#[test]
+fn rows_start_unwrapped_and_only_the_newest_is_marked() {
+	let mut s = Scrollback::default();
+	push(&mut s, &row("ab", 4), PAD, 10);
+	s.set_last_wrapped(true);
+	push(&mut s, &row("cd", 4), PAD, 10);
+	assert!(s.wrapped(0));
+	assert!(!s.wrapped(1), "a new row does not continue");
+	s.set_last_wrapped(true);
+	s.set_last_wrapped(false);
+	assert!(!s.wrapped(1), "the mark can be taken back");
+	assert!(!s.wrapped(2), "past the end nothing wraps");
+}
+
+#[test]
+fn wrap_marks_move_with_their_rows() {
+	let mut s = Scrollback::default();
+	for (text, wrapped) in [("a", true), ("b", false), ("c", true)] {
+		push(&mut s, &row(text, 4), PAD, 2);
+		s.set_last_wrapped(wrapped);
+	}
+	// `a` was evicted by the limit of two rows.
+	assert_eq!((s.wrapped(0), s.wrapped(1)), (false, true));
+	s.drain_front(1);
+	assert!(s.wrapped(0));
+	s.pop_back();
+	assert!(!s.wrapped(0), "nothing is left to wrap");
+}
+
+#[test]
+fn cutting_rows_to_a_width_ends_their_lines() {
+	let mut s = Scrollback::default();
+	push(&mut s, &row("abcdef", 6), PAD, 10);
+	s.set_last_wrapped(true);
+	s.truncate_cols(3);
+	assert_eq!(text(s.get(0).unwrap()), "abc");
+	assert!(!s.wrapped(0));
+}
+
+#[test]
+fn marking_an_empty_history_does_nothing() {
+	let mut s = Scrollback::default();
+	s.set_last_wrapped(true);
+	assert!(s.is_empty());
+	assert!(!s.wrapped(0));
+}

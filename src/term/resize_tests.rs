@@ -165,12 +165,13 @@ fn history_positions_stay_put_through_a_resize() {
 fn narrowing_and_shortening_at_once_still_keeps_the_cursors_line() {
 	let mut t = ten_lines_and_a_prompt();
 	t.resize(5, 3);
-	assert_eq!(screen(&t), ["line", "line", "$"]);
+	// Each `line n` wraps after `line `; nothing is cut.
+	assert_eq!(screen(&t), ["line", "9", "$"]);
 	assert_eq!((t.cx, t.cy), (2, 2));
-	assert_eq!(history(&t).len(), 8);
+	assert_eq!(history(&t).len(), 18);
 	assert!(
 		history(&t).iter().all(|line| line.len() <= 5),
-		"history is cut to the width too"
+		"history is rewrapped to the width too"
 	);
 }
 

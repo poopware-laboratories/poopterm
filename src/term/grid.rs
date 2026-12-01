@@ -13,13 +13,34 @@ use super::Cell;
 
 pub(crate) type Row = Vec<Cell>;
 
+/// What a row records about itself, kept beside the rows so scrolling
+/// moves it in one go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Extent {
+	/// Every cell at or after it equals the padding.
+	used: usize,
+	/// Auto-wrap carried the row's text on to the next row, so the two are
+	/// one logical line.
+	wrapped: bool,
+}
+
+impl Extent {
+	/// A row whose cells from `used` on are padding, ending its line.
+	fn new(used: usize) -> Self {
+		Self {
+			used,
+			wrapped: false,
+		}
+	}
+}
+
 #[derive(Clone)]
 pub(crate) struct Grid {
 	rows: Vec<Row>,
 	first: usize,
-	/// Per row: every cell at or after it equals `pad`.
-	used: Vec<usize>,
-	/// The padding cell `used` is measured against.
+	/// Per row: how far it is used, and whether its line goes on.
+	extents: Vec<Extent>,
+	/// The padding cell used ends are measured against.
 	pad: Cell,
 	cols: usize,
 }
@@ -38,7 +59,7 @@ impl Grid {
 	fn normalize(&mut self) {
 		if self.first != 0 {
 			self.rows.rotate_left(self.first);
-			self.used.rotate_left(self.first);
+			self.extents.rotate_left(self.first);
 			self.first = 0;
 		}
 	}
@@ -49,7 +70,7 @@ impl Grid {
 		Self {
 			rows: (0..rows).map(|_| vec![blank; cols]).collect(),
 			first: 0,
-			used: vec![0; rows],
+			extents: vec![Extent::new(0); rows],
 			pad: blank,
 			cols,
 		}
@@ -63,7 +84,7 @@ impl Grid {
 	}
 
 	pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Row> {
-		self.used.fill(self.cols);
+		self.mark_all_used();
 		let (before, after) = self.rows.split_at_mut(self.first);
 		after.iter_mut().chain(before.iter_mut())
 	}
@@ -71,7 +92,34 @@ impl Grid {
 	/// How far row `y` is used: the cells after it are all padding.
 	#[inline]
 	pub(crate) fn used(&self, y: usize) -> usize {
-		self.used[self.physical(y)]
+		self.extents[self.physical(y)].used
+	}
+
+	/// Counts every row as used to its end, keeping where lines go on.
+	fn mark_all_used(&mut self) {
+		for extent in &mut self.extents {
+			extent.used = self.cols;
+		}
+	}
+
+	/// Whether row `y`'s text continues on the next row (auto-wrap).
+	#[inline]
+	pub(crate) fn wrapped(&self, y: usize) -> bool {
+		self.extents[self.physical(y)].wrapped
+	}
+
+	/// Marks whether row `y`'s text continues on the next row.
+	#[inline]
+	pub(crate) fn set_wrapped(&mut self, y: usize, wrapped: bool) {
+		let y = self.physical(y);
+		self.extents[y].wrapped = wrapped;
+	}
+
+	/// Ends every row's line at its own end, as after filling the screen.
+	pub(crate) fn clear_wrapped(&mut self) {
+		for extent in &mut self.extents {
+			extent.wrapped = false;
+		}
 	}
 
 	/// Measures `used` against `pad` from now on. A different padding cell
@@ -80,7 +128,7 @@ impl Grid {
 	pub(crate) fn sync_pad(&mut self, pad: Cell) {
 		if pad != self.pad {
 			self.pad = pad;
-			self.used.fill(self.cols);
+			self.mark_all_used();
 		}
 	}
 
@@ -88,7 +136,7 @@ impl Grid {
 	#[inline(always)]
 	pub(crate) fn mark_used(&mut self, y: usize, end: usize) {
 		let y = self.physical(y);
-		let used = &mut self.used[y];
+		let used = &mut self.extents[y].used;
 		*used = (*used).max(end.min(self.cols));
 	}
 
@@ -110,10 +158,15 @@ impl Grid {
 
 	/// Sets cells `start..stop` of row `y` to `cell`. Padding written up to
 	/// the used end shortens the row instead of being written past it.
+	/// Filling through the last column ends the row's line there.
 	#[inline]
 	pub(crate) fn fill(&mut self, y: usize, start: usize, stop: usize, cell: Cell) {
 		let y = self.physical(y);
-		let used = &mut self.used[y];
+		let extent = &mut self.extents[y];
+		if stop >= self.cols {
+			extent.wrapped = false;
+		}
+		let used = &mut extent.used;
 		if cell == self.pad && stop >= *used {
 			if start < *used {
 				Cell::fill(&mut self.rows[y][start..*used], cell);
@@ -126,7 +179,8 @@ impl Grid {
 	}
 
 	/// Scrolls rows `top..=bottom` up by `count`. Rows leaving the region are
-	/// passed to `evict` (oldest first) with how far they are used; it
+	/// passed to `evict` (oldest first) with how far they are used and
+	/// whether they wrapped; it
 	/// returns how many leading cells to blank, and the caller vouches that
 	/// the rest already equal `blank`.
 	pub(crate) fn scroll_up(
@@ -135,16 +189,17 @@ impl Grid {
 		bottom: usize,
 		count: usize,
 		blank: Cell,
-		mut evict: impl FnMut(&[Cell], usize) -> usize,
+		mut evict: impl FnMut(&[Cell], usize, bool) -> usize,
 	) {
 		let count = count.min(bottom + 1 - top);
 		if top == 0 && bottom + 1 == self.rows.len() {
 			let emptied = if blank == self.pad { 0 } else { self.cols };
 			for logical in 0..count {
 				let y = self.physical(logical);
-				let dirty = evict(&self.rows[y], self.used[y]);
+				let Extent { used, wrapped } = self.extents[y];
+				let dirty = evict(&self.rows[y], used, wrapped);
 				Cell::fill(&mut self.rows[y][..dirty], blank);
-				self.used[y] = emptied;
+				self.extents[y] = Extent::new(emptied);
 			}
 			self.first += count;
 			if self.first >= self.rows.len() {
@@ -154,17 +209,17 @@ impl Grid {
 		}
 		self.normalize();
 		let region = &mut self.rows[top..=bottom];
-		let used = &mut self.used[top..=bottom];
+		let extents = &mut self.extents[top..=bottom];
 		let emptied = if blank == self.pad { 0 } else { self.cols };
-		for (row, &used) in region[..count].iter_mut().zip(&used[..count]) {
-			let dirty = evict(row, used);
+		for (row, extent) in region[..count].iter_mut().zip(&extents[..count]) {
+			let dirty = evict(row, extent.used, extent.wrapped);
 			Cell::fill(&mut row[..dirty], blank);
 		}
 		region.rotate_left(count);
 		// The rows that wrapped around are all blank: one move, unlike a rotation.
-		let kept = used.len() - count;
-		used.copy_within(count.., 0);
-		used[kept..].fill(emptied);
+		let kept = extents.len() - count;
+		extents.copy_within(count.., 0);
+		extents[kept..].fill(Extent::new(emptied));
 	}
 
 	/// Scrolls rows `top..=bottom` down by `count`, blanking the rows at the top.
@@ -176,27 +231,37 @@ impl Grid {
 		for row in &mut region[..count] {
 			Cell::fill(row, blank);
 		}
-		let used = &mut self.used[top..=bottom];
-		used.rotate_right(count);
-		used[..count].fill(if blank == self.pad { 0 } else { self.cols });
+		let extents = &mut self.extents[top..=bottom];
+		extents.rotate_right(count);
+		extents[..count].fill(Extent::new(if blank == self.pad { 0 } else { self.cols }));
 	}
 
 	/// Resizes to `cols` × `rows`, keeping the top-left content.
 	pub(crate) fn resize(&mut self, cols: usize, rows: usize, blank: Cell) {
 		self.normalize();
+		// Cut rows no longer continue on the next.
+		let keep = cols == self.cols;
 		self.rows.truncate(rows);
 		for row in &mut self.rows {
 			row.resize(cols, blank);
 		}
 		self.rows.resize_with(rows, || vec![blank; cols]);
 		self.cols = cols;
-		self.used = vec![cols; rows];
+		self.extents.truncate(rows);
+		self.extents.resize(rows, Extent::new(cols));
+		for extent in &mut self.extents {
+			*extent = Extent {
+				used: cols,
+				wrapped: keep && extent.wrapped,
+			};
+		}
 	}
 
 	/// Checks that cells after each row's used end are padding.
 	#[cfg(test)]
 	pub(crate) fn assert_extents(&self) {
-		for (y, (row, &used)) in self.rows.iter().zip(&self.used).enumerate() {
+		for (y, (row, extent)) in self.rows.iter().zip(&self.extents).enumerate() {
+			let used = extent.used;
 			assert!(used <= self.cols, "row {y} used {used}");
 			let stray = row[used..].iter().position(|cell| *cell != self.pad);
 			assert_eq!(stray, None, "row {y} used {used}");
@@ -219,7 +284,7 @@ impl IndexMut<usize> for Grid {
 	#[inline(always)]
 	fn index_mut(&mut self, row: usize) -> &mut Row {
 		let row = self.physical(row);
-		self.used[row] = self.cols;
+		self.extents[row].used = self.cols;
 		&mut self.rows[row]
 	}
 }
@@ -256,7 +321,7 @@ mod tests {
 	fn scrolling_up_hands_leaving_rows_out_before_blanking_them() {
 		let mut g = grid(&["aa", "bb", "cc", "dd"]);
 		let mut evicted = Vec::new();
-		g.scroll_up(0, 2, 2, cell('.'), |row, _| {
+		g.scroll_up(0, 2, 2, cell('.'), |row, _, _| {
 			evicted.push(row.iter().map(|c| c.ch).collect::<String>());
 			row.len()
 		});
@@ -268,7 +333,7 @@ mod tests {
 	fn scrolling_up_by_more_than_the_region_evicts_and_blanks_it_all() {
 		let mut g = grid(&["aa", "bb", "cc", "dd"]);
 		let mut evicted = Vec::new();
-		g.scroll_up(1, 2, 9, cell('.'), |row, _| {
+		g.scroll_up(1, 2, 9, cell('.'), |row, _, _| {
 			evicted.push(row.iter().map(|c| c.ch).collect::<String>());
 			row.len()
 		});
@@ -280,7 +345,7 @@ mod tests {
 	fn scrolling_up_by_one_moves_rows_without_copying_them() {
 		let mut g = grid(&["aa", "bb", "cc", "dd"]);
 		let buffers: Vec<_> = g.iter().map(|row| row.as_ptr()).collect();
-		g.scroll_up(0, 3, 1, cell('.'), |row, _| row.len());
+		g.scroll_up(0, 3, 1, cell('.'), |row, _, _| row.len());
 		assert_eq!(text(&g), ["bb", "cc", "dd", ".."]);
 		let moved: Vec<_> = g.iter().map(|row| row.as_ptr()).collect();
 		assert_eq!(moved, [buffers[1], buffers[2], buffers[3], buffers[0]]);
@@ -290,7 +355,7 @@ mod tests {
 	fn scrolling_a_region_up_by_one_leaves_the_rows_around_it_in_place() {
 		let mut g = grid(&["aa", "bb", "cc", "dd", "ee"]);
 		let buffers: Vec<_> = g.iter().map(|row| row.as_ptr()).collect();
-		g.scroll_up(1, 3, 1, cell('.'), |row, _| row.len());
+		g.scroll_up(1, 3, 1, cell('.'), |row, _, _| row.len());
 		assert_eq!(text(&g), ["aa", "cc", "dd", "..", "ee"]);
 		let moved: Vec<_> = g.iter().map(|row| row.as_ptr()).collect();
 		let expected = [buffers[0], buffers[2], buffers[3], buffers[1], buffers[4]];
@@ -305,7 +370,7 @@ mod tests {
 			(2, ["aa", "bb", ".."]),
 		] {
 			let mut g = grid(&["aa", "bb", "cc"]);
-			g.scroll_up(top, top, 1, cell('.'), |row, _| row.len());
+			g.scroll_up(top, top, 1, cell('.'), |row, _, _| row.len());
 			assert_eq!(text(&g), expected, "row {top}");
 		}
 	}
@@ -318,12 +383,12 @@ mod tests {
 				let (mut stepped, mut at_once) = (grid(&lines), grid(&lines));
 				let (mut evicted_stepped, mut evicted_at_once) = (Vec::new(), Vec::new());
 				for _ in 0..count {
-					stepped.scroll_up(top, bottom, 1, cell('.'), |row, _| {
+					stepped.scroll_up(top, bottom, 1, cell('.'), |row, _, _| {
 						evicted_stepped.push(row[0].ch);
 						row.len()
 					});
 				}
-				at_once.scroll_up(top, bottom, count, cell('.'), |row, _| {
+				at_once.scroll_up(top, bottom, count, cell('.'), |row, _, _| {
 					evicted_at_once.push(row[0].ch);
 					row.len()
 				});
@@ -337,7 +402,7 @@ mod tests {
 	#[test]
 	fn scrolling_up_by_zero_changes_nothing() {
 		let mut g = grid(&["aa", "bb"]);
-		g.scroll_up(0, 1, 0, cell('.'), |_, _| panic!("no row leaves"));
+		g.scroll_up(0, 1, 0, cell('.'), |_, _, _| panic!("no row leaves"));
 		assert_eq!(text(&g), ["aa", "bb"]);
 	}
 
@@ -356,7 +421,7 @@ mod tests {
 			attrs: 2,
 			..cell(' ')
 		};
-		g.scroll_up(0, 1, 1, blank, |row, _| row.len());
+		g.scroll_up(0, 1, 1, blank, |row, _, _| row.len());
 		assert!(g[1].iter().all(|c| *c == blank));
 		assert_eq!(g[0][1].ch, 'd');
 	}
@@ -365,7 +430,7 @@ mod tests {
 	fn only_the_prefix_evict_names_is_blanked() {
 		let mut g = grid(&["abc", "def", "ghi"]);
 		let mut dirty = [1, 0].into_iter();
-		g.scroll_up(0, 2, 2, cell('.'), |_, _| dirty.next().unwrap());
+		g.scroll_up(0, 2, 2, cell('.'), |_, _, _| dirty.next().unwrap());
 		assert_eq!(text(&g), ["ghi", ".bc", "def"]);
 	}
 

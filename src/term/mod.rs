@@ -43,6 +43,8 @@ mod grid;
 #[cfg(test)]
 mod grid_extent_tests;
 #[cfg(test)]
+mod grid_wrap_tests;
+#[cfg(test)]
 mod guarded_area_tests;
 #[cfg(test)]
 mod history_tests;
@@ -94,6 +96,13 @@ mod pty_harness_tests;
 mod recolor;
 #[cfg(test)]
 mod recolor_tests;
+mod reflow;
+#[cfg(test)]
+mod reflow_property_tests;
+#[cfg(test)]
+mod reflow_resize_tests;
+#[cfg(test)]
+mod reflow_tests;
 #[cfg(test)]
 mod report_tests;
 mod resize;
@@ -113,6 +122,8 @@ mod selective_erase_tests;
 mod sgr_stack_tests;
 mod shared;
 mod shell;
+#[cfg(test)]
+mod soft_wrap_tests;
 pub(crate) mod status;
 #[cfg(test)]
 mod status_tests;

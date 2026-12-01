@@ -17,32 +17,54 @@ impl Term {
 		self.scroll_top = 0;
 		self.scroll_bottom = old_rows.saturating_sub(1);
 		self.reset_lr_margins();
-		if rows < old_rows {
-			self.keep_cursor_line(rows);
+		let alternate = self.primary_screen.is_some();
+		// Scaled text spans rows reflow cannot keep together, and a single
+		// column has no room for a wide character: those are cut instead.
+		let reflow = cols != old_cols && cols >= 2 && !self.has_multicells;
+		let mut shell_pending = false;
+		if reflow {
+			let pending = match &self.primary_modes {
+				Some(modes) if alternate => modes.3,
+				_ => self.wrap_pending,
+			};
+			self.on_shell_screen(|term| shell_pending = term.reflow(cols, rows, pending));
+			if alternate {
+				self.grid.resize(cols, rows, blank);
+			}
+		} else {
+			if rows < old_rows {
+				self.keep_cursor_line(rows);
+			}
+			self.grid.resize(cols, rows, blank);
+			if cols != old_cols {
+				self.scrollback.truncate_cols(cols);
+			}
+			if let Some((primary, ..)) = &mut self.primary_screen {
+				primary.resize(cols, rows, blank);
+			}
 		}
-		self.grid.resize(cols, rows, blank);
 		self.tab_stops.resize_with(cols, || false);
 		for (col, val) in self.tab_stops.iter_mut().enumerate().skip(old_cols) {
 			*val = col > 0 && col % 8 == 0;
 		}
-		self.scrollback.truncate_cols(cols);
 		self.cols = cols;
 		self.rows = rows;
-		self.wrap_pending = false;
+		// The same width keeps the cursor's column, and with it a pending wrap.
+		let same = cols == old_cols;
+		self.wrap_pending = (same && self.wrap_pending) || (reflow && !alternate && shell_pending);
 		self.scroll_top = 0;
 		self.scroll_bottom = rows.saturating_sub(1);
 		self.reset_lr_margins();
-		if let Some((primary, cx, cy, ..)) = &mut self.primary_screen {
-			primary.resize(cols, rows, blank);
+		if let Some((_, cx, cy, ..)) = &mut self.primary_screen {
 			*cx = (*cx).min(cols - 1);
 			*cy = (*cy).min(rows - 1);
 		}
 		self.cx = self.cx.min(cols - 1);
 		self.cy = self.cy.min(rows - 1);
 		if let Some(modes) = &mut self.primary_modes {
-			modes.3 = false;
+			modes.3 = (same && modes.3) || (reflow && shell_pending);
 		}
-		if rows > old_rows {
+		if !reflow && rows > old_rows {
 			self.take_back_history(old_rows);
 		}
 		self.repair_wide_rows(0, rows);
@@ -169,7 +191,7 @@ impl Term {
 		if top != 0 || bottom + 1 != self.rows || self.primary_screen.is_some() {
 			self
 				.grid
-				.scroll_up(top, bottom, count, blank, |row, _| row.len());
+				.scroll_up(top, bottom, count, blank, |row, _, _| row.len());
 			return;
 		}
 		let pad = self.padding();
@@ -180,13 +202,17 @@ impl Term {
 			history_base,
 			..
 		} = self;
-		grid.scroll_up(top, bottom, count, blank, |row, used| {
+		grid.scroll_up(top, bottom, count, blank, |row, used, wrapped| {
 			if *scrollback_limit == 0 {
 				*history_base = history_base.saturating_add(scrollback.len() + 1);
 				scrollback.clear();
 				return row.len();
 			}
 			let (evicted, len) = scrollback.push(row, used, pad, *scrollback_limit);
+			// A pushed row ends its line; few rows wrap.
+			if wrapped {
+				scrollback.set_last_wrapped(true);
+			}
 			*history_base = history_base.saturating_add(evicted);
 			// Cells after the stored ones are padding, already blank when it is.
 			if pad == blank { len } else { row.len() }

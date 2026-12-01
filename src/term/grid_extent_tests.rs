@@ -126,14 +126,14 @@ fn scrolling_up_hands_out_and_moves_the_extents() {
 		grid.mark_used(y, end);
 	}
 	let mut seen = Vec::new();
-	grid.scroll_up(0, 3, 2, PAD, |row, used| {
+	grid.scroll_up(0, 3, 2, PAD, |row, used, _| {
 		seen.push(used);
 		row.len()
 	});
 	assert_eq!(seen, [1, 2]);
 	assert_eq!(used(&grid, 4), [3, 4, 0, 0]);
 	// Rows blanked with anything but padding are fully used.
-	grid.scroll_up(1, 3, 1, COLORED, |row, _| row.len());
+	grid.scroll_up(1, 3, 1, COLORED, |row, _, _| row.len());
 	assert_eq!(used(&grid, 4), [3, 0, 0, 6]);
 	grid.assert_extents();
 }
@@ -191,7 +191,7 @@ fn random_edits_match_plain_rows() {
 					let (top, bottom) = (y.min(start % rows), y.max(start % rows));
 					let count = 1 + next(bottom + 1 - top);
 					let blank = cells[next(2)];
-					grid.scroll_up(top, bottom, count, blank, |row, _| row.len());
+					grid.scroll_up(top, bottom, count, blank, |row, _, _| row.len());
 					model[top..=bottom].rotate_left(count);
 					model[bottom + 1 - count..=bottom]
 						.iter_mut()
