@@ -73,7 +73,7 @@ theme = "catppuccin-mocha"
 font_size = 18          # Points, 10–32; fractions such as 13.5 work
 scrollback_lines = 5000 # 0–100000; 0 disables history
 restore_sessions = true
-opacity = 100           # macOS main window opacity, 60–100
+opacity = 100           # main window opacity, 60–100 (macOS, Linux, BSDs)
 show_tabs = true
 vertical_tabs = false
 compact_tabs = false
@@ -199,10 +199,21 @@ the next launch. Reducing scrollback discards the oldest lines. Invalid numbers
 fall back to defaults or are clamped to supported limits. Other config keys and
 comments are preserved when Settings saves. Toolbar text keeps its own size.
 
-On macOS, use the **Window opacity** controls in Settings and save to make the
-main window translucent. This applies to the entire terminal window; the separate
-Settings window stays opaque. The default is 100%. This setting currently works
-on macOS only; blur is not implemented.
+Use the **Window opacity** controls in Settings and save to make the main
+window translucent; the separate Settings window stays opaque. The default is
+100%. Blur is not implemented.
+
+- On macOS, the entire terminal window fades, text included.
+- On Linux and the BSDs, only the background and the wallpaper are drawn at
+  that opacity; text, images, the tab and status bars' controls and the
+  window's border stay opaque. The window is made transparent from the
+  start, so changes apply as soon as Settings saves. It takes a compositor
+  that shows windows' alpha (any Wayland compositor; on X11, a compositing
+  window manager such as KWin, Mutter or picom). The GPU renderer needs the
+  surface to offer pre-multiplied alpha, as Mesa's and NVIDIA's drivers do;
+  the software renderer shows it through its own Wayland presenter, which
+  sends ARGB8888 buffers. Without either, as under X11 with the software
+  renderer, the window stays opaque.
 
 On Linux and FreeBSD, windows carry the Wayland app id and X11 class
 `poopterm`, which matches `poopterm.desktop`. Start Poopterm with

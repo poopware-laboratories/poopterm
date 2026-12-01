@@ -35,6 +35,7 @@ const PAGE: u32 = 1;
 const SOLID: u32 = 0;
 const COVERAGE: u32 = 1;
 const COLOR: u32 = 2;
+const TRANSLUCENT: u32 = 4;
 const BACKGROUND: u32 = 0xff10_2030;
 
 /// The atlas page, 4×2 `0xAARRGGBB` texels: a coverage glyph's alphas in
@@ -166,6 +167,7 @@ pub(super) fn draw_known_quads(device: &Rc<Device>) -> Result<bool, Error> {
 		runs: &runs,
 		atlas: &atlas,
 		target: &target,
+		clear: false,
 	})?;
 	recording.download(&target, whole, &readback, 0)?;
 	recording.submit()?;
@@ -181,6 +183,115 @@ pub(super) fn draw_known_quads(device: &Rc<Device>) -> Result<bool, Error> {
 			.zip(expected())
 			.all(|(read, expected)| close(read, expected)),
 	)
+}
+
+/// The quads of a translucent window's frame: its background at alpha
+/// 0x99, a nothing-shown clear quad, and an opaque solid.
+fn translucent_scene() -> [[u32; 12]; 3] {
+	let whole = [0, 0, WIDTH as i32, HEIGHT as i32];
+	[
+		quad(whole, whole, [0, 0, TRANSLUCENT, 0x9910_2030]),
+		quad(whole, whole, [0, 0, TRANSLUCENT, 0x00ff_ffff]),
+		quad([2, 1, 1, 1], whole, [0, 0, SOLID, 0xff80_40c0]),
+	]
+}
+
+/// What [`translucent_scene`] should leave over any old pixels:
+/// premultiplied, the opaque solid as it is.
+fn translucent_expected() -> Vec<u32> {
+	let premultiplied = |channel: u32| ((channel * 0x99) as f32 / 255.0).round() as u32;
+	let background =
+		0x9900_0000 | premultiplied(0x10) << 16 | premultiplied(0x20) << 8 | premultiplied(0x30);
+	let mut pixels = vec![background; (WIDTH * HEIGHT) as usize];
+	pixels[(WIDTH + 2) as usize] = 0xff80_40c0;
+	pixels
+}
+
+/// Draws an opaque frame, then over it a translucent one with the target
+/// cleared first, reads the target back, and says whether it holds the
+/// translucent frame alone, premultiplied.
+pub(super) fn draw_translucent_over_old(device: &Rc<Device>) -> Result<bool, Error> {
+	let old = filled(device, STORAGE, scene().as_flattened())?;
+	let quads = filled(device, STORAGE, translucent_scene().as_flattened())?;
+	let bytes = NonZeroUsize::new((WIDTH * HEIGHT * 4) as usize).ok_or(Error::NoMemory)?;
+	let readback = Rc::new(Buffer::new(device, bytes, TRANSFER_DST, Usage::Readback)?);
+	let atlas = Rc::new(Image::new(
+		device,
+		Format::Bgra,
+		[4, 2, 2],
+		SAMPLED | TRANSFER_DST,
+	)?);
+	let usage = COLOR_ATTACHMENT | TRANSFER_SRC;
+	let target = Rc::new(Image::new(device, Format::Bgra, [WIDTH, HEIGHT, 1], usage)?);
+	let pipeline = Rc::new(QuadPipeline::new(device, Format::Bgra)?);
+	let set = Rc::new(QuadSet::new(&pipeline)?);
+	let blank = Rc::new(Image::new(
+		device,
+		Format::Bgra,
+		[1, 1, 1],
+		SAMPLED | TRANSFER_DST,
+	)?);
+	let blank = Rc::new(TextureSet::new(&pipeline, &blank)?);
+	let timeline = Rc::new(Timeline::new(device)?);
+	let mut commands = Commands::new(&timeline)?;
+	let whole = Region {
+		layer: 0,
+		at: [0, 0],
+		size: [WIDTH, HEIGHT],
+	};
+	// Only solids: the atlas is never read.
+	let first = [(0..1, blank.clone())];
+	let mut recording = commands.record()?;
+	recording.draw(Draw {
+		set: &set,
+		quads: &old,
+		runs: &first,
+		atlas: &atlas,
+		target: &target,
+		clear: false,
+	})?;
+	recording.submit()?;
+	commands.finish()?;
+	let runs = [(0..translucent_scene().len() as u32, blank)];
+	let mut recording = commands.record()?;
+	recording.draw(Draw {
+		set: &set,
+		quads: &quads,
+		runs: &runs,
+		atlas: &atlas,
+		target: &target,
+		clear: true,
+	})?;
+	recording.download(&target, whole, &readback, 0)?;
+	recording.submit()?;
+	commands.finish()?;
+	let read = readback.bytes().ok_or(Error::NoMemory)?;
+	let read = (read.as_chunks::<4>().0.iter()).map(|&chunk| u32::from_ne_bytes(chunk));
+	Ok(
+		read
+			.zip(translucent_expected())
+			.all(|(read, expected)| close(read, expected)),
+	)
+}
+
+#[test]
+fn a_translucent_frame_drawn_by_the_gpu_is_premultiplied_over_nothing() {
+	let Some(entry) = entry() else { return };
+	let instance = Rc::new(entry.create_instance(c"poopterm tests").expect("instance"));
+	let device = Rc::new(offscreen(instance).expect("device"));
+	assert_eq!(draw_translucent_over_old(&device), Ok(true));
+}
+
+#[test]
+fn the_expected_translucent_frame_is_the_background_premultiplied() {
+	let pixels = translucent_expected();
+	// 0x10, 0x20 and 0x30 at 0x99 / 0xff (60%): 9.6, 19.2 and 28.8.
+	assert_eq!(pixels[0], 0x990a_131d);
+	assert_eq!(pixels[(WIDTH + 2) as usize], 0xff80_40c0);
+	assert_eq!(
+		pixels.iter().filter(|&&pixel| pixel == 0x990a_131d).count(),
+		31
+	);
 }
 
 #[test]

@@ -7,7 +7,7 @@
 //! they show when covered, so every frame is put whole.
 use super::{
 	client::{Client, Connection, Cookie, GenericError},
-	setup::{put_rows, takes_our_pixels},
+	setup::{put_rows, shown_pixels, takes_our_pixels},
 };
 use crate::present::{
 	copy::{History, Rows},
@@ -201,8 +201,14 @@ impl Target {
 		let [width, height] = size.map(|side| side as usize);
 		let rows = put_rows(width, height.min(pixels.len() / width.max(1)), max_bytes);
 		let rows = rows.ok_or_else(|| Error::Memory(format!("rows of {width} pixels")))?;
+		let mut converted = Vec::new();
 		for (start, end) in rows {
-			let bytes = &pixels[start * width..end * width];
+			let mut bytes = &pixels[start * width..end * width];
+			if self.depth == 32 {
+				converted.resize(bytes.len(), 0);
+				shown_pixels(self.depth, bytes, &mut converted);
+				bytes = &converted;
+			}
 			// SAFETY: the connection, window and GC are live, and the pixels
 			// fill `end - start` rows of the window's width, as the request
 			// says, within the server's maximum (`put_rows`).
@@ -270,7 +276,7 @@ impl Shared {
 		let end = buffer.len().min(pixels.len());
 		for (start, stop) in rows {
 			let range = (start * width).min(end)..(stop * width).min(end);
-			buffer[range.clone()].copy_from_slice(&pixels[range]);
+			shown_pixels(target.depth, &pixels[range.clone()], &mut buffer[range]);
 		}
 		let [w, h] = size.map(|side| side as u16);
 		let (client, connection) = (&target.client, target.connection);

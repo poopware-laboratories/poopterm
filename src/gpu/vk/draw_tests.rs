@@ -102,6 +102,7 @@ impl Scene {
 			runs: &self.runs[count],
 			atlas: &self.atlas,
 			target: &self.target,
+			clear: false,
 		}
 	}
 }
@@ -148,6 +149,25 @@ fn a_draw_points_the_set_at_the_quads_and_atlas_and_renders_over_the_target() {
 		"end 0x7c0001",
 	];
 	assert_eq!(drawn(&driver)[..expected.len()], expected);
+}
+
+#[test]
+fn a_translucent_draw_clears_the_target_before_its_quads() {
+	let (mut commands, scene) = scene();
+	let mut recording = commands.record().unwrap();
+	let draw = Draw {
+		clear: true,
+		..scene.draw(3)
+	};
+	assert_eq!(recording.draw(draw), Ok(()));
+	recording.submit().unwrap();
+	drop((commands, scene));
+	let driver = finish();
+	// Cleared, not loaded: the background is drawn again over nothing.
+	let begun: Vec<_> = (drawn(&driver).into_iter())
+		.filter(|call| call.starts_with("begin rendering"))
+		.collect();
+	assert_eq!(begun, ["begin rendering 0xf00002 at 0,0 size 16x8 load 1"]);
 }
 
 #[test]

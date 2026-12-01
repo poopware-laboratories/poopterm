@@ -28,6 +28,21 @@ pub(crate) const ADJUSTABLE: bool = PER_PIXEL || cfg!(target_os = "macos");
 /// translucent wallpaper is placed over it.
 pub(crate) const CLEAR: u32 = 0xff00_0000;
 
+/// Whether a window at `opacity` percent shows what is behind it.
+#[cfg_attr(
+	not(any(
+		target_os = "linux",
+		target_os = "dragonfly",
+		target_os = "freebsd",
+		target_os = "netbsd",
+		target_os = "openbsd"
+	)),
+	allow(dead_code, reason = "only windows drawn per pixel ask")
+)]
+pub(crate) fn translucent(opacity: usize) -> bool {
+	opacity < 100
+}
+
 /// The alpha of `opacity` percent, rounded; more than 100 is opaque.
 pub(crate) fn alpha(opacity: usize) -> u8 {
 	((opacity.min(100) * 255 + 50) / 100) as u8
@@ -38,6 +53,12 @@ pub(crate) fn alpha(opacity: usize) -> u8 {
 /// a compositor, or a presenter without alpha, does not.
 pub(crate) fn background_alpha(opacity: usize, shown: bool) -> u8 {
 	if shown { alpha(opacity) } else { u8::MAX }
+}
+
+/// The window background `color` for `opacity` percent, marked
+/// translucent only where the window shows its pixels' alpha (`shown`).
+pub(crate) fn background(color: u32, opacity: usize, shown: bool) -> u32 {
+	mark(color, background_alpha(opacity, shown))
 }
 
 /// `color` marked as drawn at `alpha`.
@@ -54,6 +75,10 @@ pub(crate) fn alpha_of(pixel: u32) -> u8 {
 /// ARGB8888, 32-bit X11 visuals and Vulkan's pre-multiplied composite
 /// alpha take.
 #[inline(always)]
+#[cfg_attr(
+	not(any(target_os = "linux", target_os = "freebsd")),
+	allow(dead_code, reason = "only our presenters show alpha")
+)]
 pub(crate) fn premultiplied(pixel: u32) -> u32 {
 	let alpha = u32::from(alpha_of(pixel));
 	let channel = |shift: u32| (((pixel >> shift & 0xff) * alpha + 127) / 255) << shift;
@@ -62,6 +87,10 @@ pub(crate) fn premultiplied(pixel: u32) -> u32 {
 
 /// Copies `pixels` of a frame into `out` as [`premultiplied`] ARGB, as many
 /// as the shorter holds.
+#[cfg_attr(
+	not(any(target_os = "linux", target_os = "freebsd")),
+	allow(dead_code, reason = "only our presenters show alpha")
+)]
 pub(crate) fn premultiply(pixels: &[u32], out: &mut [u32]) {
 	for (out, &pixel) in out.iter_mut().zip(pixels) {
 		*out = premultiplied(pixel);
@@ -74,6 +103,17 @@ pub(crate) fn opaque(pixels: &[u32], out: &mut [u32]) {
 	for (out, &pixel) in out.iter_mut().zip(pixels) {
 		*out = pixel | 0xff00_0000;
 	}
+}
+
+/// Copies `pixels` into a window buffer that does not show alpha as ours
+/// is meant: with full alpha where windows are made transparent, which
+/// a 32-bit X11 visual would take as alpha, else as they are.
+pub(crate) fn copy_opaque(pixels: &[u32], out: &mut [u32]) {
+	if PER_PIXEL {
+		return opaque(pixels, out);
+	}
+	let len = pixels.len().min(out.len());
+	out[..len].copy_from_slice(&pixels[..len]);
 }
 
 /// `above`, a straight-alpha `0xAARRGGBB` image pixel, placed over

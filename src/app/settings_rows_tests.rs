@@ -11,7 +11,8 @@ use super::{
 	},
 };
 use crate::{
-	config::Preferences, input::shortcuts::Shortcuts, theme::ThemeKind, ui::diagnostics_page::Section,
+	config::Preferences, input::shortcuts::Shortcuts, render::translucency::ADJUSTABLE,
+	theme::ThemeKind, ui::diagnostics_page::Section,
 };
 
 pub(super) fn editor() -> SettingsEditor {
@@ -144,8 +145,8 @@ fn each_label_sits_beside_its_control_at_every_scale() {
 			("Scrollback lines", SCROLLBACK_ROW),
 			("Restore tabs on launch", RESTORE_ROW),
 		] {
-			// Only macOS draws the opacity stepper.
-			if label == "Window opacity" && !cfg!(target_os = "macos") {
+			// Only where opacity can be set is its stepper drawn.
+			if label == "Window opacity" && !ADJUSTABLE {
 				continue;
 			}
 			assert_eq!(
@@ -168,10 +169,10 @@ fn the_labels_run_down_the_page_in_the_order_the_settings_are_grouped() {
 		"Scrollback lines",
 		"Restore tabs on launch",
 	];
-	// Only macOS draws the opacity stepper.
+	// Only where opacity can be set is its stepper drawn.
 	let shown = order
 		.iter()
-		.filter(|&&label| label != "Window opacity" || cfg!(target_os = "macos"));
+		.filter(|&&label| label != "Window opacity" || ADJUSTABLE);
 	let rows: Vec<_> = shown.map(|label| label_row(1, label)).collect();
 	assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "{rows:?}");
 	assert_eq!(

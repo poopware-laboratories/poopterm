@@ -79,6 +79,7 @@ impl Scene {
 			runs: &self.runs,
 			atlas: &self.atlas,
 			target: &self.target,
+			clear: false,
 		}
 	}
 }

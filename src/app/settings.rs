@@ -267,7 +267,14 @@ impl App {
 				Err(error) => status = format!("Wallpaper could not be loaded: {error}"),
 			}
 		}
-		#[cfg(target_os = "macos")]
+		#[cfg(any(
+			target_os = "macos",
+			target_os = "linux",
+			target_os = "dragonfly",
+			target_os = "freebsd",
+			target_os = "netbsd",
+			target_os = "openbsd"
+		))]
 		if let Some(window) = &self.window {
 			crate::platform::set_window_opacity(window, preferences.opacity);
 		}

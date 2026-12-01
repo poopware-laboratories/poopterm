@@ -15,6 +15,9 @@ impl ApplicationHandler<UserEvent> for App {
 		}
 
 		let attrs = crate::platform::identify(Window::default_attributes()).with_title("💩 poopterm");
+		// Where opacity is drawn per pixel, the window takes alpha from the
+		// start, so opacity changes apply at once.
+		let attrs = attrs.with_transparent(crate::render::translucency::PER_PIXEL);
 		// A desktop window starts at a size; on iOS it fills the screen.
 		#[cfg(not(target_os = "ios"))]
 		let attrs = attrs
@@ -40,7 +43,14 @@ impl ApplicationHandler<UserEvent> for App {
 				.create_window(attrs)
 				.expect("failed to create window"),
 		);
-		#[cfg(target_os = "macos")]
+		#[cfg(any(
+			target_os = "macos",
+			target_os = "linux",
+			target_os = "dragonfly",
+			target_os = "freebsd",
+			target_os = "netbsd",
+			target_os = "openbsd"
+		))]
 		crate::platform::set_window_opacity(&window, Preferences::load().opacity);
 
 		let (cols, rows) = {

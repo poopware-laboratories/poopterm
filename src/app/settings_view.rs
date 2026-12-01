@@ -483,7 +483,7 @@ pub(super) fn compose_main_settings(
 			format!("{}%", editor.wallpaper_strength),
 		),
 	];
-	if cfg!(target_os = "macos") {
+	if crate::render::translucency::ADJUSTABLE {
 		steppers.push((OPACITY_ROW, "Window opacity", format!("{}%", prefs.opacity)));
 	}
 	for (row, label, value) in steppers {

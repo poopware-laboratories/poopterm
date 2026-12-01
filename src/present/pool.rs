@@ -121,6 +121,13 @@ impl Pool {
 			return Vec::new();
 		}
 		self.size = size;
+		self.retire()
+	}
+
+	/// Every buffer made so far is of no use any more, as when buffers of
+	/// another pixel format are wanted: the free ones, to destroy now; held
+	/// ones go once released.
+	pub(crate) fn retire(&mut self) -> Vec<u64> {
 		let mut destroyed = Vec::new();
 		self.buffers.retain_mut(|buffer| {
 			if buffer.held {

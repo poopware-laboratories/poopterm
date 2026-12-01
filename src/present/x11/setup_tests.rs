@@ -2,7 +2,8 @@
 //! the server lists and its image byte order, read from setups built as
 //! the X protocol lays them out, and setups too short to hold what they
 //! claim.
-use super::setup::{put_rows, takes_our_pixels};
+use super::setup::{put_rows, shown_pixels, takes_our_pixels};
+use crate::render::translucency::{mark, premultiplied};
 
 /// Image byte order: LSBFirst is 0 and MSBFirst 1.
 const OURS: u8 = if cfg!(target_endian = "little") { 0 } else { 1 };
@@ -105,4 +106,26 @@ fn rows_wider_than_a_request_cannot_be_put() {
 fn a_frame_without_area_needs_no_request() {
 	assert_eq!(put_rows(0, 5, 1 << 20), Some(Vec::new()));
 	assert_eq!(put_rows(10, 0, 1 << 20), Some(Vec::new()));
+}
+
+#[test]
+fn a_32_bit_window_shows_pixels_premultiplied_and_others_as_they_are() {
+	let pixels = [0x0010_2030, mark(0x80_4020, 0x99), 0xff00_0000];
+	let mut out = [0u32; 3];
+	shown_pixels(32, &pixels, &mut out);
+	assert_eq!(out, pixels.map(premultiplied));
+	for depth in [24, 16, 8, 0] {
+		let mut out = [7u32; 3];
+		shown_pixels(depth, &pixels, &mut out);
+		assert_eq!(out, pixels, "depth {depth}");
+	}
+}
+
+#[test]
+fn shown_pixels_fill_only_what_both_hold() {
+	let mut out = [7u32; 4];
+	shown_pixels(24, &[1, 2], &mut out);
+	assert_eq!(out, [1, 2, 7, 7]);
+	shown_pixels(32, &[1, 2, 3, 4, 5], &mut out);
+	assert_eq!(out, [1, 2, 3, 4].map(|pixel| pixel | 0xff00_0000));
 }

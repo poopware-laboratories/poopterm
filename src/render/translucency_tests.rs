@@ -177,3 +177,36 @@ fn opacity_is_adjustable_where_it_is_drawn() {
 	assert_eq!(PER_PIXEL, unix);
 	assert_eq!(ADJUSTABLE, unix || cfg!(target_os = "macos"));
 }
+
+#[test]
+fn the_window_background_is_marked_only_where_alpha_is_shown() {
+	assert_eq!(background(0x10_2030, 80, true), mark(0x10_2030, alpha(80)));
+	assert_eq!(background(0x10_2030, 80, false), 0x10_2030);
+	assert_eq!(background(0x10_2030, 100, true), 0x10_2030);
+	// The theme's color is taken as RGB, whatever its top byte held.
+	assert_eq!(background(0xff10_2030, 100, false), 0x10_2030);
+}
+
+#[test]
+fn frames_for_a_window_without_alpha_shown_are_copied_opaque_where_it_takes_alpha() {
+	let pixels = [0x10_2030, mark(0x40_5060, 0x99)];
+	let mut out = [0u32; 2];
+	copy_opaque(&pixels, &mut out);
+	match PER_PIXEL {
+		// A transparent window, whose visual may take alpha: shown opaque.
+		true => assert_eq!(out, [0xff10_2030, 0xff40_5060]),
+		false => assert_eq!(out, pixels),
+	}
+	let mut out = [7u32; 3];
+	copy_opaque(&pixels, &mut out);
+	assert_eq!(out[2], 7, "only what both hold");
+}
+
+#[test]
+fn only_full_opacity_is_opaque() {
+	assert!(!translucent(100));
+	assert!(!translucent(150));
+	assert!(translucent(99));
+	assert!(translucent(60));
+	assert!(translucent(0));
+}

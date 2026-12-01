@@ -1,5 +1,5 @@
 //! What the events on the presenter's queue say: the compositor's globals,
-//! whether `wl_shm` offers our pixel format, and which buffers it released.
+//! whether `wl_shm` offers our pixel formats, and which buffers it released.
 //! `dispatch` records them while libwayland dispatches our queue; the
 //! presenter reads them between dispatches.
 use super::client::{Argument, Client, Proxy};
@@ -11,6 +11,9 @@ use std::{
 /// `WL_SHM_FORMAT_XRGB8888`: our pixels, `0x00RRGGBB` in native order.
 /// Every compositor must offer it.
 pub(super) const XRGB8888: u32 = 1;
+/// `WL_SHM_FORMAT_ARGB8888`: premultiplied `0xAARRGGBB`, for a translucent
+/// window. Every compositor must offer it too.
+pub(super) const ARGB8888: u32 = 0;
 
 #[derive(Default)]
 pub(super) struct Events {
@@ -19,6 +22,7 @@ pub(super) struct Events {
 	/// Each global's name, interface and version.
 	pub globals: Vec<(u32, Vec<u8>, u32)>,
 	pub xrgb: bool,
+	pub argb: bool,
 	pub released: Vec<Proxy>,
 }
 
@@ -80,7 +84,9 @@ unsafe extern "C" fn dispatch(
 				.push((argument(0).uint, interface, argument(2).uint));
 		} else if target == events.shm {
 			// format, wl_shm's only event.
-			events.xrgb |= argument(0).uint == XRGB8888;
+			let format = argument(0).uint;
+			events.xrgb |= format == XRGB8888;
+			events.argb |= format == ARGB8888;
 		} else if target != events.registry && target != events.shm && opcode == 0 {
 			// A buffer's release.
 			events.released.push(target);

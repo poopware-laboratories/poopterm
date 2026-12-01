@@ -1,9 +1,7 @@
 //! Platform-specific window tweaks.
 // Calls into C or the kernel; docs/unsafe.md lists each block.
 #![allow(unsafe_code)]
-#[cfg(target_os = "macos")]
-use winit::window::Window;
-use winit::window::WindowAttributes;
+use winit::window::{Window, WindowAttributes};
 
 /// The app id `--app-id` chose, set once at startup.
 static APP_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -54,6 +52,21 @@ pub(crate) fn identify(attributes: WindowAttributes) -> WindowAttributes {
 	attributes
 }
 
+/// Where the background is drawn translucent (`render::translucency`), in
+/// a window made transparent: tells the compositor whether it is opaque
+/// after all, so at full opacity it need not draw what is behind it.
+#[cfg(any(
+	target_os = "linux",
+	target_os = "dragonfly",
+	target_os = "freebsd",
+	target_os = "netbsd",
+	target_os = "openbsd"
+))]
+pub(crate) fn set_window_opacity(window: &Window, opacity: usize) {
+	window.set_transparent(crate::render::translucency::translucent(opacity));
+}
+
+/// Fades the whole window to `opacity` percent.
 #[cfg(target_os = "macos")]
 pub(crate) fn set_window_opacity(window: &Window, opacity: usize) {
 	use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};

@@ -7,6 +7,7 @@ use super::{
 	fake_tests::{DISPLAY, Put, client, server, window},
 	presenter::{Presented, Presenter},
 };
+use crate::render::translucency::{CLEAR, mark, premultiplied};
 use std::{cell::Cell, ptr};
 
 /// A frame whose every pixel differs from those of other seeds.
@@ -72,6 +73,48 @@ fn put_image_requests_carry_the_window_depth() {
 		presenter.present(&pixels, [3, 2], None),
 		Ok(Presented::Shown)
 	);
+	// A 32-bit visual takes alpha: the frame premultiplied.
+	let premultiplied: Vec<u32> = pixels.iter().map(|&pixel| premultiplied(pixel)).collect();
+	assert_eq!(shown(window), premultiplied);
+	drop(presenter);
+	clean();
+}
+
+#[test]
+fn a_32_bit_window_gets_its_frames_premultiplied_through_shared_memory_too() {
+	let window = window(32, [4, 3]);
+	let mut presenter = presenter_with(client(), window);
+	assert!(presenter.shares_memory());
+	let pixels: Vec<u32> = (0..12u32)
+		.map(|index| match index % 3 {
+			0 => 0x10_2030 + index,
+			1 => mark(0x80_4020 + index, 0x99),
+			_ => CLEAR,
+		})
+		.collect();
+	presenter.present(&pixels, [4, 3], None).unwrap();
+	let shown = shown(window);
+	assert_eq!(shown[0], 0xff10_2030);
+	assert_eq!(shown[1] >> 24, 0x99);
+	assert_eq!(shown[2], 0);
+	assert_eq!(
+		shown,
+		pixels
+			.iter()
+			.map(|&pixel| premultiplied(pixel))
+			.collect::<Vec<_>>()
+	);
+	drop(presenter);
+	clean();
+}
+
+#[test]
+fn a_24_bit_window_gets_its_frames_as_they_are() {
+	server(|server| server.shm = None);
+	let window = window(24, [4, 1]);
+	let mut presenter = presenter_with(client(), window);
+	let pixels = [0x10_2030, mark(0x80_4020, 0x99), CLEAR, 0x00ff_ffff];
+	presenter.present(&pixels, [4, 1], None).unwrap();
 	assert_eq!(shown(window), pixels);
 	drop(presenter);
 	clean();

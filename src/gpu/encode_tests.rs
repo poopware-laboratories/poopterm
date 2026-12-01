@@ -81,3 +81,37 @@ fn an_image_source_past_sixteen_bits_does_not_encode() {
 		assert_eq!(encode(&quad(Fill::Image(0, past), false)), None, "{past:?}");
 	}
 }
+
+#[test]
+fn a_translucent_background_encodes_as_kind_four_with_its_alpha() {
+	use crate::render::translucency::{CLEAR, mark};
+	let solid = |color| Quad {
+		color,
+		..quad(Fill::Solid, false)
+	};
+	// The shader takes the alpha from the color's top byte, which marking
+	// stores as how clear it is.
+	let words = encode(&solid(mark(0xab_cdef, 0x99))).unwrap();
+	assert_eq!(words[8..], [0, 0, 4, 0x99ab_cdef]);
+	assert_eq!(encode(&solid(CLEAR)).unwrap()[8..], [0, 0, 4, 0]);
+	// An opaque color stays a solid quad.
+	assert_eq!(
+		encode(&solid(mark(0xab_cdef, 0xff))).unwrap()[8..],
+		[0, 0, 0, 0x00ab_cdef]
+	);
+}
+
+#[test]
+fn only_solid_quads_read_a_color_as_marked() {
+	// Coverage and color glyphs and images keep their color word as it is.
+	let glyph = slot(0, 1, 2, 3, 4);
+	for fill in [Fill::Coverage(glyph), Fill::Color(glyph)] {
+		let marked = Quad {
+			color: 0x66ab_cdef,
+			..quad(fill, false)
+		};
+		let words = encode(&marked).unwrap();
+		assert_eq!(words[11], 0x66ab_cdef, "{fill:?}");
+		assert_ne!(words[10] & 0xff, 4, "{fill:?}");
+	}
+}

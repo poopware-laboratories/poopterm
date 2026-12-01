@@ -72,6 +72,9 @@ impl App {
 		let Some(mut renderer) = self.renderer.take() else {
 			return;
 		};
+		// pr-check: window glue: only a real window has a renderer to ask
+		self.shows_alpha = renderer.shows_alpha();
+		// pr-check: end window glue
 		let size = (self.width as usize, self.height as usize);
 		self.sessions[self.active].term().snapshot(&mut self.frame);
 		// pr-check: window glue: copies a split tab's live panes for the tested canvas

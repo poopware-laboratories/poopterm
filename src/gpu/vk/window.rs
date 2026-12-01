@@ -54,6 +54,10 @@ pub(crate) struct GpuWindow {
 	shown: bool,
 	/// What it draws on, without the swapchain, which may be remade.
 	facts: GpuFacts,
+	/// Whether the window system shows the frames' alpha: the swapchain
+	/// takes pre-multiplied alpha, so the window may be translucent. False
+	/// until the first swapchain is made.
+	translucent: bool,
 }
 
 impl GpuWindow {
@@ -116,7 +120,14 @@ impl GpuWindow {
 			device,
 			physical,
 			facts,
+			translucent: false,
 		})
+	}
+
+	/// Whether the window system shows the frames' alpha, so a translucent
+	/// background shows what is behind the window.
+	pub(crate) fn translucent(&self) -> bool {
+		self.translucent
 	}
 
 	/// The name of the device it draws on.
@@ -191,6 +202,8 @@ impl GpuWindow {
 		let Some(swapchain) = &mut self.swapchain else {
 			unreachable!("made above");
 		};
+		self.translucent = swapchain.plan().translucent();
+		pen.clear = self.translucent;
 		let frame = match swapchain.acquire(ACQUIRE_WAIT)? {
 			Acquired::Frame(frame) => frame,
 			Acquired::OutOfDate => {

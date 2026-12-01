@@ -43,6 +43,11 @@ impl App {
 		};
 		gpu.plan_rows(damage, self.ch);
 		let next = gpu.frame(size, |pen| self.quads(pen));
+		// pr-check: window glue: the first swapchain tells whether the window shows alpha
+		if gpu.translucent() != self.shows_alpha {
+			self.request_redraw();
+		}
+		// pr-check: end window glue
 		if remembers(gpu.keeps_rows(), &next) {
 			self.canvas.remember(&mut self.frame, key);
 		} else {
