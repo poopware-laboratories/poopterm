@@ -117,8 +117,20 @@ fn a_real_server_holds_the_property_as_set_and_removed() {
 		return;
 	}
 	let extra = extra();
-	// SAFETY: a null name opens `DISPLAY`.
-	let display = unsafe { (extra.open)(ptr::null()) };
+	// A busy CI server can refuse a connection for a moment (see
+	// `real_tests`), so retry for up to two seconds.
+	let open = || {
+		// SAFETY: a null name opens `DISPLAY`.
+		unsafe { (extra.open)(ptr::null()) }
+	};
+	let mut display = open();
+	for _ in 0..20 {
+		if !display.is_null() {
+			break;
+		}
+		std::thread::sleep(std::time::Duration::from_millis(100));
+		display = open();
+	}
 	assert!(!display.is_null(), "no X server at DISPLAY");
 	let client = Client::load().expect("libxcb");
 	// SAFETY: the display was just opened.

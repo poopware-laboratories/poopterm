@@ -1,8 +1,8 @@
 //! The main window's background blur on Wayland and X11: which of them a
 //! window is on, and opening blur for it only once it is first wanted.
-//! (macOS blurs through `platform::set_window_opacity`.)
+//! (macOS blurs through `mac_window`.)
 // Calls into C or the kernel; docs/unsafe.md lists each block.
-#![cfg_attr(any(target_os = "linux", target_os = "freebsd"), allow(unsafe_code))]
+#![allow(unsafe_code)]
 use std::ffi::c_void;
 use winit::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 

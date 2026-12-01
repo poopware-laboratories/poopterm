@@ -49,7 +49,7 @@ it wraps, so a call given the wrong kind of handle does not compile.
   opened at run time among them). Each has one
   `#[allow(unsafe_code)]` on its `mod` line.
 - **Files with operating-system or library calls:** `allocator`,
-  `app/gpu`, `app/blur` (Linux and FreeBSD), `app/wayland`, `cpu_baseline`, `objc`, `about_menu`,
+  `app/gpu`, `app/blur`, `app/wayland`, `cpu_baseline`, `objc`, `about_menu`,
   `platform`, `mac_window`, `ios_keyboard`, `ios_scene`, `ios_photos`, `ios_paths`,
   `ios_window`, `ios_jit` and `pkg/download`. Each starts with `#![allow(unsafe_code)]`
   and a comment.
