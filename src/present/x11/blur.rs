@@ -169,3 +169,7 @@ impl Blur {
 		unsafe { (client.flush)(connection) };
 	}
 }
+
+#[cfg(test)]
+#[path = "blur_real_tests.rs"]
+mod real_tests;

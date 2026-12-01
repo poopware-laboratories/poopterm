@@ -88,3 +88,38 @@ fn a_blurred_macos_window_fades_its_content_over_a_clear_backing() {
 	}
 	const { assert!(MAC_RADIUS > 0) };
 }
+
+#[test]
+fn every_combination_of_offers_picks_the_protocol_the_order_says() {
+	use Protocol::{Ext, Kde};
+	// (ext offered, KDE offered, ext says it blurs) and the choice.
+	for (ext, kde, blurs, expected) in [
+		(false, false, false, None),
+		(false, false, true, None),
+		(false, true, false, Some(Kde)),
+		(false, true, true, Some(Kde)),
+		(true, false, false, None),
+		(true, false, true, Some(Ext)),
+		(true, true, false, Some(Kde)),
+		(true, true, true, Some(Ext)),
+	] {
+		let mut globals: Vec<&[u8]> = OTHERS.to_vec();
+		globals.extend(ext.then_some(EXT_MANAGER));
+		globals.extend(kde.then_some(KDE_MANAGER));
+		let found = protocol(globals.iter().copied(), blurs);
+		assert_eq!(found, expected, "{ext} {kde} {blurs}");
+		let reversed = protocol(globals.into_iter().rev(), blurs);
+		assert_eq!(reversed, expected, "in any order");
+	}
+}
+
+#[test]
+fn blur_is_wanted_exactly_where_a_window_shows_what_is_behind() {
+	for opacity in 0..=110 {
+		let translucent = crate::render::translucency::translucent(opacity);
+		assert_eq!(wanted(true, opacity), translucent, "{opacity}");
+		assert!(!wanted(false, opacity), "{opacity}");
+		assert_eq!(mac_look(opacity, true).radius > 0, translucent);
+		assert_eq!(mac_look(opacity, true).opaque, !translucent);
+	}
+}

@@ -162,6 +162,9 @@ fn the_keyboard_can_focus_the_switch() {
 
 #[test]
 fn tab_reaches_the_switch_before_the_stepper_and_enter_toggles_it() {
+	if !ADJUSTABLE {
+		return;
+	}
 	let editor = editor();
 	let mut scene = None;
 	record_in(MIN_SIZE, 1, |pen, p, style| {
@@ -171,13 +174,10 @@ fn tab_reaches_the_switch_before_the_stepper_and_enter_toggles_it() {
 	let target = |at| settings_target(at, MIN_SIZE, 1, SettingsPage::Main);
 	let order = focus_order(&scene.expect("drawn"), 0, |at| target(at).is_some());
 	let targets: Vec<_> = order.iter().map(|&rect| target(center(rect))).collect();
-	let Some(switch) = targets
+	let switch = targets
 		.iter()
-		.position(|&t| t == Some(SettingsTarget::ToggleBlur))
-	else {
-		assert!(!ADJUSTABLE, "{targets:?}");
-		return;
-	};
+		.position(|&t| t == Some(SettingsTarget::ToggleBlur));
+	let switch = switch.expect("the switch is in the Tab order");
 	let minus = Some(SettingsTarget::Step(OPACITY_ROW, -1));
 	let plus = Some(SettingsTarget::Step(OPACITY_ROW, 1));
 	assert_eq!(targets[switch + 1..switch + 3], [minus, plus]);

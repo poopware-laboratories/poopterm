@@ -5,8 +5,10 @@
 //! (headless weston).
 use super::blur::Blur;
 use super::client::{Argument, Client, LIBRARY, Proxy};
+use super::events::Listener;
 use super::presenter::{Presented, Presenter};
 use super::protocols::Definition;
+use super::registry;
 use crate::sys::dl::Library;
 use std::{
 	ffi::{CStr, c_char, c_int, c_void},
@@ -202,5 +204,26 @@ fn asking_a_real_compositor_for_blur_breaks_no_protocol_rule() {
 			blur.set(false);
 			blur.set(true);
 		}
+	});
+}
+
+#[test]
+fn a_real_compositors_globals_are_heard_through_our_registry() {
+	on_real_surface(|display, _| {
+		let client = Client::load().expect("libwayland-client");
+		let mut listener = Listener::new();
+		// SAFETY: the display lives until `f` returns.
+		let queue = unsafe { (client.create_queue)(display) };
+		// SAFETY: closed below, before the listener drops.
+		let opened = unsafe { registry::open(&client, display, queue, &mut listener) };
+		let registry = opened.expect("a registry");
+		// SAFETY: the display and queue are live.
+		assert!(unsafe { (client.roundtrip)(display, queue) } >= 0);
+		let globals = &listener.events().globals;
+		assert!(globals.iter().any(|(_, name, _)| name == b"wl_compositor"));
+		// SAFETY: the registry `open` returned.
+		unsafe { registry::close(&client, registry, &mut listener) };
+		// SAFETY: its only proxy is destroyed.
+		unsafe { (client.destroy_queue)(queue) };
 	});
 }
