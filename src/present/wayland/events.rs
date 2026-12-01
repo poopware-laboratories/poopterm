@@ -24,7 +24,14 @@ pub(super) struct Events {
 	pub xrgb: bool,
 	pub argb: bool,
 	pub released: Vec<Proxy>,
+	/// The `ext_background_effect_manager_v1` bound, and whether it last
+	/// said it can blur.
+	pub effects: Proxy,
+	pub ext_blurs: bool,
 }
+
+/// The `blur` bit of the ext manager's `capabilities`.
+const CAN_BLUR: u32 = 1;
 
 /// The `Events` our proxies' dispatcher writes, at an address that stays
 /// put while they point to it.
@@ -87,6 +94,9 @@ unsafe extern "C" fn dispatch(
 			let format = argument(0).uint;
 			events.xrgb |= format == XRGB8888;
 			events.argb |= format == ARGB8888;
+		} else if target == events.effects {
+			// capabilities, the manager's only event.
+			events.ext_blurs = argument(0).uint & CAN_BLUR != 0;
 		} else if target != events.registry && target != events.shm && opcode == 0 {
 			// A buffer's release.
 			events.released.push(target);

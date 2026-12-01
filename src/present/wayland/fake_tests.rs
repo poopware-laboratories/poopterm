@@ -8,6 +8,7 @@ use super::client::{
 	DestroyWrapper, DispatchQueue, Dispatcher, Flush, GetVersion, Interface, Marshal, Proxy, Queue,
 	SetQueue,
 };
+use super::fake_blur_tests::{self, Effect};
 use std::{
 	cell::RefCell,
 	collections::BTreeMap,
@@ -23,7 +24,7 @@ pub(super) const DEFAULT_QUEUE: usize = 0;
 pub(super) const XRGB8888: u32 = 1;
 pub(super) const ARGB8888: u32 = 0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Kind {
 	Wrapper,
 	Registry,
@@ -31,6 +32,12 @@ pub(super) enum Kind {
 	Pool,
 	Buffer,
 	Surface,
+	Compositor,
+	Region,
+	ExtManager,
+	ExtSurface,
+	KdeManager,
+	KdeBlur,
 }
 
 pub(super) struct Object {
@@ -98,6 +105,14 @@ pub(super) struct Wayland {
 	/// Requests sent since the last flush, which the compositor has not
 	/// seen.
 	pub unflushed: usize,
+	/// Each region's rectangle.
+	pub regions: BTreeMap<usize, [i32; 4]>,
+	/// What `ext_background_effect_manager_v1` says it can do.
+	pub capabilities: u32,
+	/// The one surface's background effect.
+	pub effect: Effect,
+	/// The region of KDE's blur object, until it commits.
+	pub kde_region: Option<[i32; 4]>,
 }
 
 impl Default for Wayland {
@@ -120,6 +135,10 @@ impl Default for Wayland {
 			refuse: Vec::new(),
 			requests: 0,
 			unflushed: 0,
+			regions: BTreeMap::new(),
+			capabilities: 1,
+			effect: Effect::default(),
+			kde_region: None,
 		}
 	}
 }
@@ -141,6 +160,8 @@ static REGISTRY: u8 = 0;
 static SHM: u8 = 0;
 static SHM_POOL: u8 = 0;
 static BUFFER: u8 = 0;
+static COMPOSITOR: u8 = 0;
+static REGION: u8 = 0;
 
 fn interface(of: &'static u8) -> *const Interface {
 	ptr::from_ref(of).cast()
@@ -170,17 +191,19 @@ pub(super) fn lookup(name: &CStr) -> Option<NonNull<c_void>> {
 		b"wl_shm_interface" => interface(&SHM).cast(),
 		b"wl_shm_pool_interface" => interface(&SHM_POOL).cast(),
 		b"wl_buffer_interface" => interface(&BUFFER).cast(),
+		b"wl_compositor_interface" => interface(&COMPOSITOR).cast(),
+		b"wl_region_interface" => interface(&REGION).cast(),
 		_ => return None,
 	};
 	NonNull::new(address.cast_mut())
 }
 
 impl Wayland {
-	fn broke(&mut self, rule: String) {
+	pub(super) fn broke(&mut self, rule: String) {
 		self.broken.push(rule);
 	}
 
-	fn make(&mut self, kind: Kind, version: u32, queue: usize) -> usize {
+	pub(super) fn make(&mut self, kind: Kind, version: u32, queue: usize) -> usize {
 		self.next += 1;
 		self.objects.insert(
 			self.next,
@@ -310,7 +333,7 @@ impl Wayland {
 		let destructor = matches!(
 			(kind, opcode),
 			(Kind::Shm, 1) | (Kind::Pool, 1) | (Kind::Buffer, 0)
-		);
+		) || fake_blur_tests::destructor(kind, opcode);
 		if (flags & DESTROY != 0) != destructor {
 			self.broke(format!("destroy flag {flags} on {kind:?} request {opcode}"));
 		}
@@ -345,9 +368,19 @@ impl Wayland {
 					None
 				}
 				(Kind::Surface, 6) => {
+					self.apply_effect();
 					self.commit(id);
 					None
 				}
+				(
+					Kind::Compositor
+					| Kind::Region
+					| Kind::ExtManager
+					| Kind::ExtSurface
+					| Kind::KdeManager
+					| Kind::KdeBlur,
+					_,
+				) => self.blur_request((id, kind, own, queue), opcode, new, arguments),
 				_ => {
 					self.broke(format!("unknown {kind:?} request {opcode}"));
 					None
@@ -411,11 +444,11 @@ impl Wayland {
 			}
 			_ => self.broke(format!("bound global {name} as {wanted:?} v{version}")),
 		}
-		if wanted != c"wl_shm" || new != interface(&SHM) {
-			self.broke(format!(
-				"bound {wanted:?}, which the presenter has no use for"
-			));
-			return None;
+		if wanted != c"wl_shm" {
+			return self.bind_blur(wanted, new, version, queue);
+		}
+		if new != interface(&SHM) {
+			self.broke("bound wl_shm as another interface".into());
 		}
 		let shm = self.make(Kind::Shm, version, queue);
 		for &format in &self.formats {
@@ -679,6 +712,7 @@ fn max_arguments(proxy: Proxy, opcode: u32) -> usize {
 		(Some(Kind::Pool), 0) => 6,
 		(Some(Kind::Surface), 1) => 3,
 		(Some(Kind::Surface), 2 | 9) => 4,
+		(Some(kind), opcode) => fake_blur_tests::arguments(kind, opcode),
 		_ => 0,
 	}
 }
@@ -707,7 +741,16 @@ unsafe extern "C" fn destroy_proxy(proxy: Proxy) {
 			object.live = false;
 			let (kind, version) = (object.kind, object.version);
 			// Objects with a destructor request must be destroyed with it.
-			if matches!(kind, Kind::Pool | Kind::Buffer) || (kind == Kind::Shm && version >= 2) {
+			if matches!(
+				kind,
+				Kind::Pool
+					| Kind::Buffer
+					| Kind::Region
+					| Kind::ExtManager
+					| Kind::ExtSurface
+					| Kind::KdeBlur
+			) || (kind == Kind::Shm && version >= 2)
+			{
 				wayland.broke(format!("destroy_proxy on a v{version} {kind:?}"));
 			}
 		}

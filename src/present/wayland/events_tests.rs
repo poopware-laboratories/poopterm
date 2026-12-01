@@ -96,3 +96,44 @@ fn a_buffers_first_event_is_its_release_and_other_events_are_ignored() {
 	assert!(events.globals.is_empty());
 	assert!(!events.xrgb);
 }
+
+/// A setup whose buffer-like proxy is the ext blur manager instead.
+fn with_effects() -> (Setup, usize) {
+	let mut setup = setup();
+	let manager = setup.proxies[2];
+	setup.listener.events().effects = manager as Proxy;
+	(setup, manager)
+}
+
+#[test]
+fn the_blur_bit_of_the_managers_capabilities_is_recorded() {
+	let (mut setup, manager) = with_effects();
+	assert!(!setup.listener.events().ext_blurs, "until it says so");
+	setup.dispatch(&[(manager, 0, &[1], None)]);
+	assert!(setup.listener.events().ext_blurs);
+}
+
+#[test]
+fn capabilities_without_the_blur_bit_do_not_count_and_others_are_ignored() {
+	let (mut setup, manager) = with_effects();
+	for flags in [0, 2, 4, 0xffff_fffe] {
+		setup.dispatch(&[(manager, 0, &[flags], None)]);
+		assert!(!setup.listener.events().ext_blurs, "{flags:#x}");
+	}
+	setup.dispatch(&[(manager, 0, &[0xffff_ffff], None)]);
+	assert!(setup.listener.events().ext_blurs);
+}
+
+#[test]
+fn a_withdrawn_capability_is_forgotten() {
+	let (mut setup, manager) = with_effects();
+	setup.dispatch(&[(manager, 0, &[1], None), (manager, 0, &[0], None)]);
+	assert!(!setup.listener.events().ext_blurs);
+}
+
+#[test]
+fn the_managers_events_are_never_taken_for_buffer_releases() {
+	let (mut setup, manager) = with_effects();
+	setup.dispatch(&[(manager, 0, &[1], None)]);
+	assert!(setup.listener.events().released.is_empty());
+}

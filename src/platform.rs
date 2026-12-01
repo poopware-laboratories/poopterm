@@ -66,9 +66,10 @@ pub(crate) fn set_window_opacity(window: &Window, opacity: usize) {
 	window.set_transparent(crate::render::translucency::translucent(opacity));
 }
 
-/// Fades the whole window to `opacity` percent.
+/// Shows the window at `opacity` percent, with the desktop behind blurred
+/// if `blur` is on (`crate::blur::mac_look`).
 #[cfg(target_os = "macos")]
-pub(crate) fn set_window_opacity(window: &Window, opacity: usize) {
+pub(crate) fn set_window_opacity(window: &Window, opacity: usize, blur: bool) {
 	use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 	let Ok(handle) = window.window_handle() else {
 		return;
@@ -76,15 +77,10 @@ pub(crate) fn set_window_opacity(window: &Window, opacity: usize) {
 	let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
 		return;
 	};
-	let view = handle.ns_view.as_ptr().cast::<objc2::runtime::AnyObject>();
-	// SAFETY: `view` is the live NSView winit gave for this window, and
-	// `window` takes nothing and returns its NSWindow or nil.
-	let native_window: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![view, window] };
-	if !native_window.is_null() {
-		// SAFETY: a live NSWindow, checked above; `setAlphaValue:` takes a
-		// CGFloat and returns nothing.
-		let _: () = unsafe { objc2::msg_send![native_window, setAlphaValue: opacity as f64 / 100.0] };
-	}
+	let look = crate::blur::mac_look(opacity, blur);
+	let view = handle.ns_view.as_ptr().cast();
+	// SAFETY: the live NSView winit gave for this window, on the UI thread.
+	unsafe { crate::mac_window::apply(view, look, crate::mac_window::background_blur) };
 }
 
 /// The mouse buttons the system says are held right now (bit 0 is the left

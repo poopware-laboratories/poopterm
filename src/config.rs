@@ -52,6 +52,8 @@ pub struct Preferences {
 	pub scrollback_lines: usize,
 	pub restore_sessions: bool,
 	pub opacity: usize,
+	/// Blur what is behind a translucent window.
+	pub blur: bool,
 	pub show_tabs: bool,
 	pub vertical_tabs: bool,
 	pub compact_tabs: bool,
@@ -82,6 +84,7 @@ impl Default for Preferences {
 			scrollback_lines: 5000,
 			restore_sessions: true,
 			opacity: 100,
+			blur: false,
 			show_tabs: true,
 			vertical_tabs: false,
 			compact_tabs: false,
@@ -117,6 +120,9 @@ impl Preferences {
 				.and_then(|s| s.parse().ok())
 				.unwrap_or(defaults.opacity)
 				.clamp(60, 100),
+			blur: value(text, "blur")
+				.and_then(|s| s.parse().ok())
+				.unwrap_or(defaults.blur),
 			show_tabs: value(text, "show_tabs")
 				.and_then(|s| s.parse().ok())
 				.unwrap_or(defaults.show_tabs),
@@ -584,6 +590,46 @@ mod tests {
 			!Preferences::parse("reduce_motion = yes").reduce_motion,
 			"not a bool"
 		);
+	}
+
+	#[test]
+	fn blur_is_off_unless_the_config_turns_it_on() {
+		assert!(!Preferences::default().blur);
+		assert!(!Preferences::parse("").blur);
+		// A config written before the key, with opacity set, keeps loading.
+		let old = Preferences::parse("opacity = 80\nshow_tabs = false");
+		assert!(!old.blur);
+		assert_eq!(old.opacity, 80);
+		assert!(Preferences::parse("blur = true").blur);
+		assert!(!Preferences::parse("blur = false").blur);
+		assert!(!Preferences::parse("blur = 20").blur, "not a bool");
+	}
+
+	#[test]
+	fn a_saved_blur_loads_and_keeps_everything_else() {
+		let before = "# mine\nopacity = 80\nmystery = 1\n";
+		for blur in [true, false] {
+			let saved = updated(before, &[("blur", blur.to_string())]);
+			assert_eq!(Preferences::parse(&saved).blur, blur);
+			assert_eq!(Preferences::parse(&saved).opacity, 80);
+			assert!(saved.starts_with("# mine\nopacity = 80\nmystery = 1\n"));
+			// Saving again replaces the line rather than adding one.
+			let again = updated(&saved, &[("blur", (!blur).to_string())]);
+			assert_eq!(again.matches("blur").count(), 1);
+			assert_eq!(Preferences::parse(&again).blur, !blur);
+		}
+	}
+
+	#[test]
+	fn blur_reads_the_forms_the_other_switches_do() {
+		assert!(Preferences::parse("blur = true # frosted").blur);
+		assert!(Preferences::parse("  blur=true").blur);
+		assert!(
+			!Preferences::parse("blur = true\nblur = false").blur,
+			"last wins"
+		);
+		assert!(!Preferences::parse("# blur = true").blur);
+		assert!(!Preferences::parse("background_blur = true").blur);
 	}
 
 	#[test]

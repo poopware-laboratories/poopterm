@@ -6,6 +6,7 @@
 use super::{
 	client::{Argument, Client, Proxy, Queue},
 	events::{ARGB8888, Listener, XRGB8888},
+	registry,
 };
 use crate::present::memory::Memory;
 use crate::present::{
@@ -16,8 +17,6 @@ use crate::render::translucency::premultiply;
 use std::{io, os::fd::AsRawFd, ptr};
 
 // Request opcodes, from wayland.xml.
-const GET_REGISTRY: u32 = 1;
-const BIND: u32 = 0;
 const CREATE_POOL: u32 = 0;
 const RELEASE_SHM: u32 = 1;
 const CREATE_BUFFER: u32 = 0;
@@ -118,26 +117,11 @@ impl Presenter {
 
 	/// Binds the compositor's `wl_shm` on our queue, and learns its formats.
 	fn bind_shm(&mut self) -> Result<(), Error> {
-		let client = &self.client;
-		// SAFETY: the display is live. The wrapper sends from our queue
-		// without moving the display off the window system's, and goes once
-		// it made the registry, which stays on our queue.
-		let registry = unsafe {
-			let wrapper = (client.create_wrapper)(self.display);
-			if wrapper.is_null() {
-				return Err(Error::Lost);
-			}
-			(client.set_queue)(wrapper, self.queue);
-			let registry = client.send(wrapper, GET_REGISTRY, client.registry, &mut [Argument::NEW]);
-			(client.destroy_wrapper)(wrapper);
-			registry
-		};
-		if registry.is_null() {
-			return Err(Error::Lost);
-		}
-		// SAFETY: the registry is ours, on our queue, destroyed below.
-		unsafe { self.listener.listen(client, registry) };
-		self.listener.events().registry = registry;
+		// SAFETY: the display and our queue are live, and the registry is
+		// closed below, before the listener drops.
+		let opened =
+			unsafe { registry::open(&self.client, self.display, self.queue, &mut self.listener) };
+		let registry = opened.ok_or(Error::Lost)?;
 		let found = self.roundtrip().map(|()| {
 			let globals = &self.listener.events().globals;
 			let shm = globals
@@ -148,30 +132,14 @@ impl Presenter {
 		let client = &self.client;
 		let shm = found.map(|found| {
 			found.map(|(name, version)| {
-				let interface = Argument {
-					string: c"wl_shm".as_ptr(),
-				};
-				let uint = Argument::uint;
-				let mut arguments = [uint(name), interface, uint(version), Argument::NEW];
-				// SAFETY: the registry is live; the arguments match `bind`'s
-				// signature, for a global it offers at a version it offers,
-				// which is also the new object's.
-				unsafe {
-					(client.marshal)(
-						registry,
-						BIND,
-						client.shm,
-						version,
-						0,
-						arguments.as_mut_ptr(),
-					)
-				}
+				let interface = (c"wl_shm", client.shm);
+				// SAFETY: the registry is live, and offered `wl_shm` at this
+				// version or later.
+				unsafe { registry::bind(client, registry, name, interface, version) }
 			})
 		});
-		// SAFETY: the registry has no destructor request; its proxy goes,
-		// and the listener forgets it.
-		unsafe { (client.destroy_proxy)(registry) };
-		self.listener.events().registry = ptr::null_mut();
+		// SAFETY: the registry `open` returned.
+		unsafe { registry::close(&self.client, registry, &mut self.listener) };
 		let shm = shm?.filter(|shm| !shm.is_null()).ok_or(Error::NoShm)?;
 		self.shm = shm;
 		// SAFETY: wl_shm is ours, on our queue, destroyed on drop.

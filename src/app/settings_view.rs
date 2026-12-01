@@ -7,7 +7,7 @@ use super::{
 	settings_focus::{draw_ring, focus_order},
 	settings_hit::{SettingsPage, font_list_rows},
 	settings_nav::{NAV_WIDTH, compose_nav},
-	settings_pen::Pen,
+	settings_pen::{Pen, blur_switch_rect},
 	settings_shape::{Shape, clamp_scroll, compose_top},
 };
 use crate::input::shortcuts::ShortcutAction;
@@ -19,7 +19,7 @@ use crate::ui::{
 	about::{Tone, about_lines},
 	bevel::Look,
 	chrome_colors::{ChromeColors, chrome_colors},
-	settings_layout::{MAIN, MIN_HEIGHT},
+	settings_layout::{MAIN, MIN_HEIGHT, NARROW},
 };
 
 pub(super) const THEME_ROW: usize = MAIN.theme;
@@ -503,7 +503,16 @@ pub(super) fn compose_main_settings(
 		),
 	];
 	if crate::render::translucency::ADJUSTABLE {
-		steppers.push((OPACITY_ROW, "Window opacity", format!("{}%", prefs.opacity)));
+		// A narrow page shortens the label to make room for the blur switch.
+		let label = match width / s.max(1) < NARROW {
+			true => "Opacity",
+			false => "Window opacity",
+		};
+		steppers.push((OPACITY_ROW, label, format!("{}%", prefs.opacity)));
+		let switch = blur_switch_rect(width, OPACITY_ROW, s);
+		let label_x = switch.0.saturating_sub(48 * s);
+		pen.text(p, label_x, OPACITY_ROW + 8, "Blur", 0.82);
+		pen.switch_at(p, style, (switch, OPACITY_ROW), prefs.blur);
 	}
 	for (row, label, value) in steppers {
 		pen.text(p, x, row + 8, label, 0.82);

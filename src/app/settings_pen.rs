@@ -31,8 +31,20 @@ pub(super) fn knob_rect((x, y, w, _): Rect, on: bool, s: usize) -> Rect {
 /// Where a click flips the switch of `row`: the switch with eight pixels
 /// either side, across the whole row.
 pub(super) fn switch_hit(width: usize, row: usize, s: usize) -> Rect {
-	let (x, _, w, _) = switch_rect(width, row, s);
+	hit_around(switch_rect(width, row, s), row, s)
+}
+
+/// The click area of the switch drawn at `rect` in `row`.
+pub(super) fn hit_around((x, _, w, _): Rect, row: usize, s: usize) -> Rect {
 	(x.saturating_sub(8 * s), row * s, w + 16 * s, ROW_HEIGHT * s)
+}
+
+/// The blur switch of `row`: as [`switch_rect`], but ending 16 pixels
+/// left of the stepper's minus button on the same row.
+pub(super) fn blur_switch_rect(width: usize, row: usize, s: usize) -> Rect {
+	let from_right = controls(width / s.max(1)) + 16 + 34;
+	let (_, y, w, h) = switch_rect(width, row, s);
+	(width.saturating_sub(from_right * s), y, w, h)
 }
 
 /// The segmented control of `row` in a window `width` physical pixels
@@ -219,10 +231,22 @@ impl Pen<'_> {
 	/// sits at the track's right end when `on`. Bevelled, the track is a
 	/// well, glossy in the accent when on, and the knob is raised.
 	pub(super) fn switch(&mut self, p: &mut Scene, style: ButtonStyle, row: usize, on: bool) {
+		let rect = switch_rect(p.width, row, self.scale);
+		self.switch_at(p, style, (rect, row), on);
+	}
+
+	/// A switch drawn at `rect`, in `row`.
+	pub(super) fn switch_at(
+		&mut self,
+		p: &mut Scene,
+		style: ButtonStyle,
+		(rect, row): (Rect, usize),
+		on: bool,
+	) {
 		let s = self.scale;
-		let (x, y, w, h) = switch_rect(p.width, row, s);
+		let (x, y, w, h) = rect;
 		if style.look == Look::Bevel {
-			p.focusable(switch_hit(p.width, row, s));
+			p.focusable(hit_around(rect, row, s));
 			let look = crate::ui::bevel_controls::switch(self.palette(style), on);
 			let knob = knob_rect((x, y, w, h), on, s);
 			return bevel_controls::switch(p, ((x, y, w, h), knob), &look, s);
@@ -233,7 +257,7 @@ impl Pen<'_> {
 			blend(style.background, style.border, 120)
 		};
 		p.round_rect(x, y, w, h, h / 2, track);
-		p.focusable(switch_hit(p.width, row, s));
+		p.focusable(hit_around(rect, row, s));
 		let (kx, ky, knob, _) = knob_rect((x, y, w, h), on, s);
 		p.round_rect(kx, ky, knob, knob, knob / 2, 0xffffff);
 	}

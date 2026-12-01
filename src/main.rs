@@ -16,6 +16,7 @@ mod about_menu;
 mod allocator;
 mod app;
 mod bench;
+mod blur;
 #[cfg(test)]
 mod busy_tests;
 #[cfg(target_os = "linux")]
@@ -59,6 +60,8 @@ mod ios_window;
 #[cfg(target_vendor = "apple")]
 #[allow(unsafe_code)]
 mod jit;
+#[cfg(target_os = "macos")]
+mod mac_window;
 mod mapped;
 mod notifier;
 #[cfg(any(target_os = "macos", target_os = "ios"))]

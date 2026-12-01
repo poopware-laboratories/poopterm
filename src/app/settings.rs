@@ -225,6 +225,7 @@ impl App {
 			("scrollback_lines", preferences.scrollback_lines.to_string()),
 			("restore_sessions", preferences.restore_sessions.to_string()),
 			("opacity", preferences.opacity.to_string()),
+			("blur", preferences.blur.to_string()),
 			("show_tabs", preferences.show_tabs.to_string()),
 			("vertical_tabs", preferences.vertical_tabs.to_string()),
 			("compact_tabs", preferences.compact_tabs.to_string()),
@@ -283,16 +284,8 @@ impl App {
 				Err(error) => status = format!("Wallpaper could not be loaded: {error}"),
 			}
 		}
-		#[cfg(any(
-			target_os = "macos",
-			target_os = "linux",
-			target_os = "dragonfly",
-			target_os = "freebsd",
-			target_os = "netbsd",
-			target_os = "openbsd"
-		))]
-		if let Some(window) = &self.window {
-			crate::platform::set_window_opacity(window, preferences.opacity);
+		if let Some(window) = self.window.clone() {
+			self.apply_window_effects(&window, preferences);
 		}
 		for session in self.all_sessions() {
 			let mut term = session.term();
@@ -474,6 +467,7 @@ impl App {
 			Some(SettingsTarget::ToggleRestore) => {
 				editor.preferences.restore_sessions = !editor.preferences.restore_sessions
 			}
+			Some(SettingsTarget::ToggleBlur) => editor.preferences.blur = !editor.preferences.blur,
 			Some(SettingsTarget::ToggleTabs) => {
 				editor.preferences.show_tabs = !editor.preferences.show_tabs
 			}

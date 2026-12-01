@@ -74,6 +74,7 @@ font_size = 18          # Points, 10–32; fractions such as 13.5 work
 scrollback_lines = 5000 # 0–100000; 0 disables history
 restore_sessions = true
 opacity = 100           # main window opacity, 60–100 (macOS, Linux, BSDs)
+blur = false            # blur what shows through a translucent window
 show_tabs = true
 vertical_tabs = false
 compact_tabs = false
@@ -213,7 +214,7 @@ comments are preserved when Settings saves. Toolbar text keeps its own size.
 
 Use the **Window opacity** controls in Settings and save to make the main
 window translucent; the separate Settings window stays opaque. The default is
-100%. Blur is not implemented.
+100%.
 
 - On macOS, the entire terminal window fades, text included.
 - On Linux and the BSDs, only the background and the wallpaper are drawn at
@@ -226,6 +227,21 @@ window translucent; the separate Settings window stays opaque. The default is
   the software renderer shows it through its own Wayland presenter, which
   sends ARGB8888 buffers. Without either, as under X11 with the software
   renderer, the window stays opaque.
+
+The **Blur** switch beside the opacity stepper (`blur = true`) blurs what is
+behind a translucent window, where the system can. At 100% opacity nothing is
+asked of it. How strong the blur is, the system or compositor decides.
+
+- On macOS, through the window server's background blur, which has no public
+  API (the call apps such as terminals commonly use). To show it, the
+  window's content is faded over a clear backing rather than the whole
+  window, which looks the same apart from the blur.
+- On Wayland, through `ext-background-effect-v1` where the compositor offers
+  it and says it can blur, else through KDE's `org_kde_kwin_blur`.
+  Compositors with neither show the window unblurred.
+- On X11, through the `_KDE_NET_WM_BLUR_BEHIND_REGION` window property, which
+  KWin and some other compositing window managers read.
+- On Linux and the BSDs the window must also show its alpha, as above.
 
 On Linux and FreeBSD, windows carry the Wayland app id and X11 class
 `poopterm`, which matches `poopterm.desktop`. Start Poopterm with

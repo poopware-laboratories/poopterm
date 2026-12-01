@@ -21,6 +21,19 @@ pub(crate) fn fake_surface(version: u32) -> Proxy {
 	with(|wayland| wayland.surface(version))
 }
 
+/// The compositor offers KDE's blur protocol.
+pub(crate) fn fake_offer_blur() {
+	with(|wayland| wayland.globals.push((9, c"org_kde_kwin_blur_manager", 1)));
+}
+
+/// The region blurred once the surface commits.
+pub(crate) fn fake_blurred() -> Option<[i32; 4]> {
+	with(|wayland| {
+		wayland.apply_effect();
+		wayland.effect.blurred
+	})
+}
+
 /// Each frame committed so far: its size and pixels, row by row.
 pub(crate) fn fake_shown() -> Vec<([usize; 2], Vec<u32>)> {
 	let commits = with(|wayland| wayland.commits.clone());
