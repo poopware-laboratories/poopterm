@@ -8,7 +8,7 @@ use super::{
 	settings_nav::{NAV_WIDTH, compose_nav},
 	settings_pen::Pen,
 	settings_rows_tests::editor,
-	settings_view::compose_main_settings,
+	settings_view::{compose_layout_settings, compose_main_settings},
 };
 use crate::{
 	render::{
@@ -248,7 +248,8 @@ fn vertical(theme: &Theme, look: Look) -> Scene {
 }
 
 /// The Settings window on its main page.
-fn settings(theme: &Theme, look: Look) -> Scene {
+/// The Settings window on `page`, the Appearance page or the Layout page.
+fn settings(theme: &Theme, look: Look, page_shown: SettingsPage) -> Scene {
 	let (width, height) = (820 * SCALE, 640 * SCALE);
 	let mut fonts = fonts();
 	let mut p = Scene::new(width, height);
@@ -281,17 +282,17 @@ fn settings(theme: &Theme, look: Look) -> Scene {
 		theme.bg,
 	);
 	let cursor = (40.0 * SCALE as f64, 150.0 * SCALE as f64);
-	compose_nav(
-		&mut pen,
-		&mut p,
-		(SettingsPage::Main, cursor),
-		(&colors, theme.fg),
-	);
+	compose_nav(&mut pen, &mut p, (page_shown, cursor), (&colors, theme.fg));
 	let nav = NAV_WIDTH * SCALE;
 	let mut page = Scene::new(width - nav, height);
 	let mut editor = editor();
 	editor.theme = theme.kind;
-	compose_main_settings(&editor, style, &mut page, &mut pen);
+	editor.preferences.chrome_style = look;
+	if page_shown == SettingsPage::Layout {
+		compose_layout_settings(&editor, style, &mut page, &mut pen);
+	} else {
+		compose_main_settings(&editor, style, &mut page, &mut pen);
+	}
 	p.commands.extend(page.moved((nav, 0)).commands);
 	p
 }
@@ -328,8 +329,12 @@ fn chrome_mockup() {
 			&dir.join(format!("{name}-sidebar-search.png")),
 		);
 		save(
-			&settings(&theme, look),
+			&settings(&theme, look, SettingsPage::Main),
 			&dir.join(format!("{name}-settings.png")),
+		);
+		save(
+			&settings(&theme, look, SettingsPage::Layout),
+			&dir.join(format!("{name}-settings-layout.png")),
 		);
 	}
 }
