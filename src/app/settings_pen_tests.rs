@@ -18,6 +18,7 @@ const STYLE: ButtonStyle = ButtonStyle {
 	background: 0x101010,
 	border: 0x808080,
 	accent: 0x3060ff,
+	look: crate::ui::bevel::Look::Flat,
 };
 
 /// Draws with a pen at `scale` on a 900×600 logical window and returns the

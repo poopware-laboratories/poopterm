@@ -1,6 +1,7 @@
 //! The header bar: flat tabs, the active one raised, and flat icon buttons,
 //! drawn from a plain model.
 use super::{
+	bevel::{glossy, ramp, relief},
 	blend::blend,
 	glyphs::FontSet,
 	label::{Label, draw_label},
@@ -8,6 +9,7 @@ use super::{
 	window_icons::{self, WindowIcon},
 };
 use crate::ui::{
+	bevel::{Look, bar_light, dark, gloss_base, ink_on, linear, raised, sunken},
 	metrics::{Corner, pill_radius},
 	ui_font::text_width,
 };
@@ -26,6 +28,10 @@ pub(crate) struct HeaderColors {
 	pub fg: u32,
 	/// Disabled icons.
 	pub dim: u32,
+	/// What the bevelled look's active tab and selected rows are glossed in.
+	pub accent: u32,
+	/// Flat, or lit from above.
+	pub look: Look,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +70,7 @@ pub(crate) enum Badge {
 	Bell(u32),
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct HeaderTab<'a> {
 	pub x: usize,
 	pub width: usize,
@@ -78,6 +85,8 @@ pub(crate) struct HeaderTab<'a> {
 	pub progress: Option<(Option<u8>, u32)>,
 	/// `Some(hovered)` when the close button shows.
 	pub close: Option<bool>,
+	/// Whether this is the window's active tab.
+	pub active: bool,
 }
 
 /// What every part of the chrome is drawn with.
@@ -201,8 +210,18 @@ fn joined(p: &mut Scene, (x, y, width, height): Rect, scale: usize, (fill, line)
 pub(crate) fn draw_header(p: &mut Scene, fonts: &mut FontSet, header: &Header) {
 	let (y, height, scale) = (header.y, header.height, header.scale);
 	let separator = (y + height).saturating_sub(scale);
-	p.rect(0, y, p.width, height, header.colors.bar);
-	p.rect(0, separator, p.width, scale, header.colors.separator);
+	if header.colors.look == Look::Bevel {
+		draw_bar(
+			p,
+			(0, y, p.width, height),
+			scale,
+			header.colors.bar,
+			Edge::Below,
+		);
+	} else {
+		p.rect(0, y, p.width, height, header.colors.bar);
+		p.rect(0, separator, p.width, scale, header.colors.separator);
+	}
 	for &(x, y, w, h) in &header.dividers {
 		p.rect(x, y, w, h, header.colors.separator);
 	}
@@ -236,6 +255,9 @@ pub(crate) fn draw_tab(
 ) {
 	let (scale, colors, px) = (style.scale, style.colors, style.px);
 	let (x, y, width, height) = rect;
+	if colors.look == Look::Bevel {
+		return draw_bevel_tab(p, fonts, style, rect, tab);
+	}
 	let surface = tab.fill.unwrap_or(colors.bar);
 	if let Some(fill) = tab.fill {
 		let control = Corner::Control.radius(scale);
@@ -318,7 +340,9 @@ pub(crate) fn draw_button(p: &mut Scene, fonts: &mut FontSet, style: Style, butt
 	let (x, y, width, height) = button.rect;
 	let lit = button.hovered && button.enabled;
 	let close = button.icon == Icon::Window(WindowIcon::Close);
-	if lit {
+	if lit && colors.look == Look::Bevel {
+		bevel_button(p, style, button.rect, (close, button.pressed));
+	} else if lit {
 		let fill = match (close, button.pressed) {
 			(true, true) => CLOSE_PRESSED,
 			(true, false) => CLOSE_HOVER,
@@ -380,4 +404,133 @@ pub(crate) fn centered_text(
 	let (height, ascent) = line(fonts, px);
 	let (left, top) = (x.saturating_sub(width / 2), y.saturating_sub(height / 2));
 	p.text(fonts, left, top, text, px, ascent, color);
+}
+
+/// How a tab's fill is finished in the bevelled look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Finish {
+	/// Raised off the bar: a hovered tab or row.
+	Raised,
+	/// Glossy, over this base: the active tab.
+	Glossy(u32),
+}
+
+/// How the bevelled look finishes a tab with `fill`: glossy when `active`,
+/// in the accent or, for a tab tinted by its program, in its tint; raised
+/// otherwise.
+pub(crate) fn finish(colors: HeaderColors, active: bool, fill: u32) -> Finish {
+	if !active {
+		return Finish::Raised;
+	}
+	let tint = if fill == colors.raised {
+		colors.accent
+	} else {
+		fill
+	};
+	Finish::Glossy(gloss_base(colors.bar, tint))
+}
+
+/// Where the bevelled look draws a tab's surface in its body `rect`: a
+/// pill floating clear of the bar's edges in the header, the whole row in
+/// the sidebar.
+pub(crate) fn bevel_surface(rect: Rect, shape: TabShape, scale: usize) -> Rect {
+	match shape {
+		TabShape::Row => rect,
+		TabShape::Floating | TabShape::Joined => inset(rect, scale),
+	}
+}
+
+/// The outline of a glossy face over `base`.
+pub(crate) fn edge_of(base: u32) -> u32 {
+	blend(base, 0x000000, 110)
+}
+
+/// Draws `tab` in the bevelled look: its surface raised or glossy, and its
+/// title, marks and close button in a color that reads on it.
+fn draw_bevel_tab(p: &mut Scene, fonts: &mut FontSet, style: Style, rect: Rect, tab: &HeaderTab) {
+	let (scale, colors) = (style.scale, style.colors);
+	let surface = bevel_surface(rect, tab.shape, scale);
+	let radius = Corner::Tab.radius(scale);
+	let finish = tab.fill.map(|fill| finish(colors, tab.active, fill));
+	match (finish, tab.fill) {
+		(Some(Finish::Glossy(base)), _) => glossy(p, surface, radius, (base, edge_of(base)), scale),
+		(Some(Finish::Raised), Some(fill)) => {
+			relief(p, surface, radius, raised(fill, dark(colors.bar)), scale);
+		}
+		_ => {}
+	}
+	let mut lit = HeaderTab { fill: None, ..*tab };
+	if let Some(Finish::Glossy(base)) = finish {
+		let ink = ink_on(base);
+		lit.label.colors = (ink, ink);
+		lit.panes = tab.panes.map(|_| ink);
+	}
+	// The flat drawing, with no fill of its own, lays out the rest; the
+	// panes icon's frame is filled with the gloss's middle.
+	let flat = Style {
+		colors: HeaderColors {
+			look: Look::Flat,
+			bar: match finish {
+				Some(Finish::Glossy(base)) => base,
+				_ => tab.fill.unwrap_or(colors.bar),
+			},
+			fg: lit.label.colors.0,
+			..colors
+		},
+		..style
+	};
+	let progress = lit.progress.take();
+	draw_tab(p, fonts, flat, rect, &lit);
+	if let Some(progress) = progress {
+		draw_progress(p, scale, surface, colors.bar, progress);
+	}
+}
+
+/// Draws a lit header button's face in the bevelled look: raised when
+/// hovered, sunken when pressed, and the close button glossy red.
+fn bevel_button(p: &mut Scene, style: Style, rect: Rect, (close, pressed): (bool, bool)) {
+	let (scale, colors) = (style.scale, style.colors);
+	let (radius, shade) = (Corner::Control.radius(scale), dark(colors.bar));
+	match (close, pressed) {
+		(true, true) => {
+			let (x, y, w, h) = rect;
+			p.round_rect(x, y, w, h, radius, CLOSE_PRESSED);
+		}
+		(true, false) => glossy(p, rect, radius, (CLOSE_HOVER, edge_of(CLOSE_HOVER)), scale),
+		(false, true) => relief(p, rect, radius, sunken(pressed_fill(colors), shade), scale),
+		(false, false) => relief(p, rect, radius, raised(colors.hover, shade), scale),
+	}
+}
+
+/// Which side of a bar faces the terminal and gets the dark edge line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Edge {
+	Below,
+	Above,
+}
+
+/// Draws a bar of the chrome over `rect` in `bar`, lit from above: a light
+/// line along its top, its face shading downward, and a dark line on the
+/// `edge` side where it meets the terminal.
+pub(crate) fn draw_bar(p: &mut Scene, rect: Rect, scale: usize, bar: u32, edge: Edge) {
+	let (x, y, width, height) = rect;
+	let light = bar_light(bar, dark(bar));
+	let (top, bottom) = (light.top, light.bottom);
+	ramp(p, rect, 0, |row, rows| linear(top, bottom, row, rows));
+	match edge {
+		Edge::Below => {
+			p.rect(x, y, width, scale, light.highlight);
+			p.rect(
+				x,
+				(y + height).saturating_sub(scale),
+				width,
+				scale,
+				light.edge,
+			);
+		}
+		Edge::Above => {
+			p.rect(x, y, width, scale, light.edge);
+			p.rect(x, y + scale, width, scale, light.highlight);
+		}
+	}
 }

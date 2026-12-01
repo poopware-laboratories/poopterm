@@ -22,6 +22,8 @@ const COLORS: HeaderColors = HeaderColors {
 	raised: 0x404040,
 	fg: 0xffffff,
 	dim: 0x808080,
+	accent: 0x3060ff,
+	look: crate::ui::bevel::Look::Flat,
 };
 
 fn bar(left: &str, right: &str) -> StatusBar {

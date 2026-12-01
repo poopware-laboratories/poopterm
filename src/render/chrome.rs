@@ -6,7 +6,10 @@ use super::{
 	painter::{ButtonStyle, glyph_top},
 	pen::{Ink, Pen},
 };
-use crate::ui::metrics::{Corner, concentric};
+use crate::ui::{
+	bevel::{Look, bands, dark, linear, raised},
+	metrics::{Corner, concentric},
+};
 
 /// A rounded button at `(x, y, w, h)`: an outline, and a face inside it
 /// tinted by the accent when `hovered`.
@@ -17,6 +20,9 @@ pub(crate) fn button(
 	hovered: bool,
 ) {
 	let s = style.scale;
+	if style.look == Look::Bevel {
+		return bevel_button(pen, (x, y, w, h), style, hovered);
+	}
 	let (outline, face) = if hovered {
 		(style.accent, blend(style.background, style.accent, 52))
 	} else {
@@ -33,6 +39,39 @@ pub(crate) fn button(
 		h.saturating_sub(2 * s),
 	);
 	pen.round_rect(inner, concentric(Corner::Button.radius(s), s), face);
+}
+
+/// A button as [`button`] draws it, raised off the page and lit from above
+/// in the layers of `render::bevel::relief`, through any pen, its face
+/// tinted by the accent when `hovered`.
+fn bevel_button(
+	pen: &mut impl Pen,
+	rect: (usize, usize, usize, usize),
+	style: ButtonStyle,
+	hovered: bool,
+) {
+	let (s, (x, y, w, h)) = (style.scale, rect);
+	let face = if hovered {
+		blend(style.background, style.accent, 70)
+	} else {
+		blend(style.background, style.border, 38)
+	};
+	let lit = raised(face, dark(style.background));
+	let radius = Corner::Button.radius(s);
+	pen.round_rect(rect, radius, lit.edge);
+	if w <= 2 * s || h <= 3 * s {
+		return;
+	}
+	let inner = concentric(radius, s);
+	let (ix, iy, iw, ih) = (x + s, y + s, w - 2 * s, h - 2 * s);
+	pen.round_rect((ix, iy, iw, ih), inner, lit.shade);
+	pen.round_rect((ix, iy, iw, ih - s), inner, lit.light);
+	let face_rect = (ix, iy + s, iw, ih - 2 * s);
+	pen.round_rect(face_rect, inner, blend(lit.top, lit.bottom, 128));
+	let shade = |row, rows| linear(lit.top, lit.bottom, row, rows);
+	for ((bx, by, bw, bh), color) in bands(face_rect, inner, shade) {
+		pen.rect(bx, by, bw, bh, color);
+	}
 }
 
 /// A line of `text` from the UI `fonts` whose top edge is `y`, its baseline

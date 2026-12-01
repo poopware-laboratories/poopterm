@@ -17,7 +17,8 @@ use crate::render::{
 };
 use crate::ui::{
 	about::{Tone, about_lines},
-	chrome_colors::chrome_colors,
+	bevel::Look,
+	chrome_colors::{ChromeColors, chrome_colors},
 	settings_layout::{MAIN, MIN_HEIGHT, NARROW},
 };
 
@@ -38,6 +39,10 @@ pub(super) const BOTTOM_BAR_ROW: usize = 296;
 pub(super) const COMPACT_TABS_ROW: usize = 344;
 pub(super) const PADDING_ROW: usize = 392;
 pub(super) const FRAME_ROW: usize = 440;
+pub(super) const CHROME_STYLE_ROW: usize = 488;
+/// The chrome style control's segments, left to right, and their labels.
+pub(super) const CHROME_STYLES: [Look; 2] = [Look::Flat, Look::Bevel];
+const CHROME_STYLE_LABELS: [&str; 2] = ["Flat", "Bevel"];
 /// Shortcut rows sit closer than other pages' rows so all ten clear the
 /// footer at the smallest window size.
 pub(super) const SHORTCUT_ROWS: [(ShortcutAction, usize); 10] = rows(ShortcutAction::TABS);
@@ -203,7 +208,10 @@ impl App {
 		let ascent = (self.ui_fonts.primary())
 			.horizontal_line_metrics(px)
 			.map_or(self.ascent, |metrics| metrics.ascent.round() as i32);
-		let colors = chrome_colors(&self.theme);
+		let colors = ChromeColors {
+			look: self.preferences.chrome_style,
+			..chrome_colors(&self.theme)
+		};
 		let mut pen = Pen {
 			fonts: &mut self.ui_fonts,
 			px,
@@ -386,6 +394,17 @@ pub(super) fn compose_layout_settings(
 		VERTICAL_TABS_ROW,
 		&labels,
 		usize::from(prefs.vertical_tabs),
+	);
+	pen.text(p, x, CHROME_STYLE_ROW + 8, "Chrome style", 0.82);
+	let chosen = CHROME_STYLES
+		.iter()
+		.position(|&look| look == prefs.chrome_style);
+	pen.segmented(
+		p,
+		style,
+		CHROME_STYLE_ROW,
+		&CHROME_STYLE_LABELS,
+		chosen.unwrap_or(0),
 	);
 	pen.text(p, x, PADDING_ROW + 8, "Padding", 0.82);
 	pen.stepper(p, style, PADDING_ROW, &format!("{} px", prefs.padding));

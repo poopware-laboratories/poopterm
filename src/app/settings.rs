@@ -8,7 +8,7 @@ use super::{
 	*,
 };
 use crate::input::shortcuts::{ShortcutAction, Shortcuts};
-use crate::ui::frame::WindowFrame;
+use crate::ui::{bevel::Look, frame::WindowFrame};
 use crate::{
 	render::backend,
 	ui::{
@@ -37,7 +37,22 @@ pub(crate) struct SettingsEditor {
 	pub(crate) copied: String,
 }
 
+/// The `config.toml` key and value that save `look`.
+pub(super) fn chrome_style_entry(look: Look) -> (&'static str, String) {
+	("chrome_style", format!("\"{}\"", look.name()))
+}
+
 impl SettingsEditor {
+	/// Applies the choice of a segmented control: the tab position or the
+	/// chrome style. Other targets are handled by the window.
+	pub(super) fn choose(&mut self, target: SettingsTarget) {
+		match target {
+			SettingsTarget::SetVerticalTabs(side) => self.preferences.vertical_tabs = side,
+			SettingsTarget::SetChromeStyle(look) => self.preferences.chrome_style = look,
+			_ => {}
+		}
+	}
+
 	pub(super) fn load() -> Self {
 		Self {
 			theme: Theme::load().kind,
@@ -228,6 +243,7 @@ impl App {
 			),
 			("show_bottom_bar", preferences.show_bottom_bar.to_string()),
 			("padding", preferences.padding.to_string()),
+			chrome_style_entry(preferences.chrome_style),
 			("wallpaper", wallpaper_path),
 			("wallpaper_strength", editor.wallpaper_strength.to_string()),
 			("font_family", quote_config_string(&editor.fonts.chosen)),
@@ -455,7 +471,9 @@ impl App {
 			Some(SettingsTarget::ToggleTabs) => {
 				editor.preferences.show_tabs = !editor.preferences.show_tabs
 			}
-			Some(SettingsTarget::SetVerticalTabs(side)) => editor.preferences.vertical_tabs = side,
+			Some(target @ (SettingsTarget::SetVerticalTabs(_) | SettingsTarget::SetChromeStyle(_))) => {
+				editor.choose(target)
+			}
 			Some(SettingsTarget::ToggleCompactTabs) => {
 				editor.preferences.compact_tabs = !editor.preferences.compact_tabs
 			}
