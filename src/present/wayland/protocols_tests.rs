@@ -130,3 +130,22 @@ fn each_interface_has_a_table_of_its_own() {
 		assert!(!all[index + 1..].contains(table));
 	}
 }
+
+#[test]
+fn the_tables_are_laid_out_as_wayland_util_declares_them() {
+	use std::mem::{offset_of, size_of};
+	let pointer = size_of::<usize>();
+	assert_eq!(size_of::<Message>(), 3 * pointer);
+	assert_eq!(offset_of!(Message, name), 0);
+	assert_eq!(offset_of!(Message, signature), pointer);
+	assert_eq!(offset_of!(Message, types), 2 * pointer);
+	// `const char *name; int version; int method_count;
+	// const struct wl_message *methods; int event_count;
+	// const struct wl_message *events;`
+	assert_eq!(offset_of!(Definition, name), 0);
+	assert_eq!(offset_of!(Definition, version), pointer);
+	assert_eq!(offset_of!(Definition, method_count), pointer + 4);
+	assert_eq!(offset_of!(Definition, methods), pointer + 8);
+	assert_eq!(offset_of!(Definition, event_count), 2 * pointer + 8);
+	assert_eq!(offset_of!(Definition, events), 3 * pointer + 8);
+}

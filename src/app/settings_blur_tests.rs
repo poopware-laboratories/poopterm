@@ -220,3 +220,24 @@ fn the_switch_and_the_stepper_never_overlap() {
 		assert!(x + w <= width - controls(width), "{width}");
 	}
 }
+
+#[test]
+fn the_switch_fills_with_the_accent_only_when_blur_is_on() {
+	if !ADJUSTABLE {
+		return;
+	}
+	let (x, y, w, h) = blur_switch_rect(MIN_SIZE.0, OPACITY_ROW, 1);
+	let track = |blur| {
+		let commands = page(MIN_SIZE, 1, blur);
+		let mut pills = commands.into_iter().filter_map(|command| match command {
+			Command::RoundRect(rect, _, color) => Some((rect, color)),
+			_ => None,
+		});
+		let found = pills.find(|&(rect, _)| rect == (x, y, w, h));
+		found.expect("the track").1
+	};
+	let (off, on) = (track(false), track(true));
+	assert_ne!(off, on);
+	// The accent the pen's tests style with.
+	assert_eq!(on, 0x3060ff);
+}

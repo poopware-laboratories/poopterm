@@ -6,7 +6,7 @@
 #![expect(clippy::multiple_unsafe_ops_per_block)]
 pub(crate) mod blur;
 #[cfg(test)]
-mod blur_tests;
+pub(crate) mod blur_tests;
 pub(crate) mod client;
 #[cfg(test)]
 mod client_tests;

@@ -374,6 +374,8 @@ objects. `mapped.rs` (fonts), `present/memory.rs` (window buffers) and
   built, within their counts, and the arguments of its requests.
 - `mac_window_tests.rs` (macOS): fake view, window and layer classes
   made with `define_class!`, whose methods have AppKit's signatures.
+- `app/blur_compositor_tests.rs`: `Compositor::on` on the fake
+  libwayland and libxcb, which read nothing through the handles.
 - `present/x11/blur_real_tests.rs`: opens a display, makes a window of
   its own and reads blur's property back, freeing each reply.
 - `present/x11/blur_tests.rs`: the fake libxcb of blur reads the name it

@@ -7,7 +7,10 @@ use crate::present::{
 		FAKE_DISPLAY, fake_blurred, fake_broken, fake_client, fake_leaked, fake_offer_blur,
 		fake_surface,
 	},
-	x11,
+	x11::{
+		self,
+		blur_tests::{DISPLAY, WINDOW, fake_changes, fake_client as fake_x11},
+	},
 };
 use std::{cell::Cell, ptr};
 
@@ -76,4 +79,44 @@ fn a_library_that_will_not_load_leaves_the_window_unblurred() {
 		assert!(unsafe { Compositor::on(target, (wayland, x11)) }.is_none());
 		assert_eq!(loads.get(), 1, "only its own");
 	}
+}
+
+#[test]
+fn an_x11_window_is_blurred_through_libxcb_alone() {
+	let client = fake_x11();
+	let target = Target::X11 {
+		display: DISPLAY,
+		window: WINDOW,
+	};
+	let wayland = || panic!("an X11 window loads no libwayland");
+	// SAFETY: the fake reads through neither handle.
+	let blur = unsafe { Compositor::on(target, (wayland, || Ok(client))) };
+	let mut blur = blur.expect("opened");
+	assert!(matches!(blur, Compositor::X11(_)));
+	assert_eq!(fake_changes(), [], "nothing until asked");
+	blur.set(true);
+	blur.set(false);
+	assert_eq!(fake_changes(), [true, false]);
+	drop(blur);
+	assert_eq!(fake_changes(), [], "the window keeps what it has");
+}
+
+#[test]
+fn the_apps_slot_opens_a_compositors_blur_once_wanted() {
+	let (target, client) = wayland(true);
+	let mut slot: Option<Compositor> = None;
+	let mut opening = Some((target, client));
+	for on in [false, true, true, false] {
+		let open = || {
+			let (target, client) = opening.take().expect("opened once");
+			// SAFETY: the fake's display and surface live as long as the
+			// thread.
+			unsafe { Compositor::on(target, (|| Ok(client), no_x11)) }
+		};
+		super::update(&mut slot, on, open, Compositor::set);
+		assert_eq!(slot.is_some(), opening.is_none(), "{on}");
+		assert_eq!(fake_blurred().is_some(), on, "{on}");
+	}
+	drop(slot);
+	assert_eq!(fake_leaked(), 0);
 }

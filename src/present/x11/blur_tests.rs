@@ -8,10 +8,10 @@ use std::{
 	ptr::{self, NonNull},
 };
 
-const WINDOW: u32 = 0x1234;
+pub(crate) const WINDOW: u32 = 0x1234;
 const ATOM: u32 = 321;
 /// The `Display` and the XCB connection under it; never read through.
-const DISPLAY: *mut c_void = ptr::without_provenance_mut(1);
+pub(crate) const DISPLAY: *mut c_void = ptr::without_provenance_mut(1);
 const CONNECTION: *mut c_void = 2 as *mut c_void;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +111,27 @@ unsafe extern "C" fn delete(c: *mut c_void, window: u32, property: u32) -> u32 {
 unsafe extern "C" fn flush(c: *mut c_void) -> c_int {
 	log(c, Request::Flush);
 	1
+}
+
+/// A client of a fresh fake server, for tests outside this module.
+pub(crate) fn fake_client() -> Client {
+	with(|server| {
+		*server = Server {
+			atom: Some(ATOM),
+			..Server::default()
+		}
+	});
+	Client::find(lookup).expect("every symbol")
+}
+
+/// Each change or removal of the property so far: whether it set it.
+pub(crate) fn fake_changes() -> Vec<bool> {
+	let changed = |request| match request {
+		Request::Change(..) => Some(true),
+		Request::Delete(..) => Some(false),
+		_ => None,
+	};
+	sent().into_iter().filter_map(changed).collect()
 }
 
 const SYMBOLS: [&CStr; 6] = [
@@ -253,4 +274,14 @@ fn the_property_is_interned_even_if_no_one_has_asked_for_it_yet() {
 #[test]
 fn only_the_two_libraries_blur_needs_are_opened() {
 	assert_eq!(super::blur::LIBRARIES, [c"libxcb.so.1", c"libX11-xcb.so.1"]);
+}
+
+#[test]
+fn the_reply_is_laid_out_as_xproto_declares_it() {
+	use super::blur::AtomReply;
+	use std::mem::{offset_of, size_of};
+	assert_eq!(size_of::<AtomReply>(), 12);
+	assert_eq!(offset_of!(AtomReply, sequence), 2);
+	assert_eq!(offset_of!(AtomReply, length), 4);
+	assert_eq!(offset_of!(AtomReply, atom), 8);
 }

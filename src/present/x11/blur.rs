@@ -24,12 +24,12 @@ type Connection = *mut c_void;
 
 /// `xcb_intern_atom_reply_t`.
 #[repr(C)]
-struct AtomReply {
+pub(super) struct AtomReply {
 	response_type: u8,
 	pad: u8,
-	sequence: u16,
-	length: u32,
-	atom: u32,
+	pub(super) sequence: u16,
+	pub(super) length: u32,
+	pub(super) atom: u32,
 }
 
 type XcbConnection = unsafe extern "C" fn(*mut c_void) -> Connection;
