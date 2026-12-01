@@ -1,6 +1,6 @@
 //! Draws image placements: source rectangle, nearest-neighbor scaling,
 //! alpha blending and clipping.
-use super::blend::blend;
+use super::translucency::over;
 use crate::graphics::{Placement, Rect};
 
 /// Draws `placement` with its first cell's top-left corner at `at` into
@@ -50,8 +50,7 @@ pub(crate) fn draw_placement(
 			continue;
 		}
 		for (out, &column) in target.iter_mut().zip(&columns) {
-			let pixel = source_row[column];
-			*out = blend(*out, pixel & 0xff_ffff, pixel >> 24);
+			*out = over(*out, source_row[column]);
 		}
 	}
 }

@@ -102,12 +102,24 @@ fn premultiplying_stops_at_the_shorter_slice() {
 
 #[test]
 fn making_rows_opaque_sets_full_alpha_and_keeps_the_colors() {
-	let pixels = [0x0012_3456, mark(0xab_cdef, 100), CLEAR, 0xffff_ffff, 0x0000_0001];
+	let pixels = [
+		0x0012_3456,
+		mark(0xab_cdef, 100),
+		CLEAR,
+		0xffff_ffff,
+		0x0000_0001,
+	];
 	let mut out = [0u32; 5];
 	opaque(&pixels, &mut out);
 	assert_eq!(
 		out,
-		[0xff12_3456, 0xffab_cdef, 0xff00_0000, 0xffff_ffff, 0xff00_0001]
+		[
+			0xff12_3456,
+			0xffab_cdef,
+			0xff00_0000,
+			0xffff_ffff,
+			0xff00_0001
+		]
 	);
 }
 

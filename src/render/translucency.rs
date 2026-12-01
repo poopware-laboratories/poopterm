@@ -56,7 +56,7 @@ pub(crate) fn alpha_of(pixel: u32) -> u8 {
 #[inline(always)]
 pub(crate) fn premultiplied(pixel: u32) -> u32 {
 	let alpha = u32::from(alpha_of(pixel));
-	let channel = |shift: u32| ((pixel >> shift & 0xff) * alpha + 127) / 255 << shift;
+	let channel = |shift: u32| (((pixel >> shift & 0xff) * alpha + 127) / 255) << shift;
 	alpha << 24 | channel(16) | channel(8) | channel(0)
 }
 
@@ -94,7 +94,7 @@ pub(crate) fn over(below: u32, above: u32) -> u32 {
 	let total = alpha * 255;
 	let channel = |shift: u32| {
 		let (fg, bg) = (above >> shift & 0xff, below >> shift & 0xff);
-		(fg * a * 255 + bg * b * (255 - a) + total / 2) / total << shift
+		((fg * a * 255 + bg * b * (255 - a) + total / 2) / total) << shift
 	};
 	mark(channel(16) | channel(8) | channel(0), alpha as u8)
 }

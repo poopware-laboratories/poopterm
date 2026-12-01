@@ -2,6 +2,7 @@
 //! image count and alpha, chosen from what the surface supports as plain
 //! data, so the choice is tested without a driver.
 use super::image::Format;
+use crate::render::translucency::PER_PIXEL;
 
 /// `VK_FORMAT_UNDEFINED`, which a surface lists alone to take any format.
 const UNDEFINED: i32 = 0;
@@ -60,6 +61,12 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
+	/// Whether the window system composites the swapchain's images with
+	/// their alpha, as the GPU blends it: premultiplied.
+	pub(crate) fn translucent(&self) -> bool {
+		self.alpha == PRE_MULTIPLIED
+	}
+
 	/// The swapchain made from it, holding `images` images, as the
 	/// Diagnostics page lists it.
 	pub(crate) fn facts(&self, images: usize) -> crate::gpu::facts::Swapchain {
@@ -85,6 +92,19 @@ pub(crate) enum Unfit {
 	Alpha,
 }
 
+/// The composite alpha to make a swapchain with, of the `supported` ones:
+/// for a `translucent` window, pre-multiplied, which the GPU's blending
+/// writes; else, or without it, opaque first. Post-multiplied would
+/// multiply premultiplied pixels again, and inherited is opaque where the
+/// window's visual has no alpha, so a translucent window takes neither
+/// over opaque. `None` when the surface supports none.
+pub(crate) fn composite_alpha(supported: u32, translucent: bool) -> Option<u32> {
+	let preferred = translucent.then_some(PRE_MULTIPLIED);
+	(preferred.into_iter())
+		.chain([OPAQUE, INHERIT, PRE_MULTIPLIED, POST_MULTIPLIED])
+		.find(|&alpha| supported & alpha != 0)
+}
+
 /// The swapchain for a surface supporting `capabilities`, `formats` and
 /// `modes`, in a window of `window` pixels.
 pub(crate) fn plan(
@@ -106,10 +126,7 @@ pub(crate) fn plan(
 	if capabilities.usage & USAGE != USAGE {
 		return Err(Unfit::Usage);
 	}
-	let alpha = [OPAQUE, INHERIT, PRE_MULTIPLIED, POST_MULTIPLIED]
-		.into_iter()
-		.find(|&alpha| capabilities.alpha & alpha != 0)
-		.ok_or(Unfit::Alpha)?;
+	let alpha = composite_alpha(capabilities.alpha, PER_PIXEL).ok_or(Unfit::Alpha)?;
 	let any = SurfaceFormat {
 		format: UNDEFINED,
 		color_space: SRGB_NONLINEAR,

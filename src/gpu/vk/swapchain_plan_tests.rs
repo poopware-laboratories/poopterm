@@ -5,9 +5,10 @@ use super::{
 	image::Format,
 	swapchain_plan::{
 		Capabilities, FIFO, INHERIT, MAILBOX, OPAQUE, POST_MULTIPLIED, PRE_MULTIPLIED, Plan,
-		SRGB_NONLINEAR, SurfaceFormat, USAGE, Unfit, plan,
+		SRGB_NONLINEAR, SurfaceFormat, USAGE, Unfit, composite_alpha, plan,
 	},
 };
+use crate::render::translucency::PER_PIXEL;
 
 const BGRA: SurfaceFormat = SurfaceFormat {
 	format: 44,
@@ -201,7 +202,7 @@ fn mailbox_is_preferred_and_fifo_is_the_fallback_every_driver_has() {
 }
 
 #[test]
-fn opaque_alpha_is_preferred_then_inherited_then_multiplied() {
+fn an_opaque_window_prefers_opaque_alpha_then_inherited_then_multiplied() {
 	let cases = [
 		(OPAQUE | INHERIT | PRE_MULTIPLIED, OPAQUE),
 		(INHERIT | PRE_MULTIPLIED | POST_MULTIPLIED, INHERIT),
@@ -209,10 +210,63 @@ fn opaque_alpha_is_preferred_then_inherited_then_multiplied() {
 		(POST_MULTIPLIED, POST_MULTIPLIED),
 	];
 	for (supported, alpha) in cases {
+		assert_eq!(
+			composite_alpha(supported, false),
+			Some(alpha),
+			"{supported:#x}"
+		);
+	}
+	assert_eq!(composite_alpha(0, false), None);
+}
+
+#[test]
+fn a_translucent_window_prefers_pre_multiplied_alpha() {
+	// The GPU blends into premultiplied pixels; post-multiplied would
+	// multiply them again, and inherited is opaque where the visual has
+	// no alpha, so neither is taken over opaque.
+	let cases = [
+		(
+			OPAQUE | INHERIT | PRE_MULTIPLIED | POST_MULTIPLIED,
+			PRE_MULTIPLIED,
+		),
+		(PRE_MULTIPLIED, PRE_MULTIPLIED),
+		(OPAQUE | INHERIT | POST_MULTIPLIED, OPAQUE),
+		(INHERIT | POST_MULTIPLIED, INHERIT),
+		(POST_MULTIPLIED, POST_MULTIPLIED),
+	];
+	for (supported, alpha) in cases {
+		assert_eq!(
+			composite_alpha(supported, true),
+			Some(alpha),
+			"{supported:#x}"
+		);
+	}
+	assert_eq!(composite_alpha(0, true), None);
+}
+
+#[test]
+fn only_pre_multiplied_alpha_shows_a_translucent_background() {
+	let plan = |alpha| Plan {
+		format: Format::Bgra,
+		mode: FIFO,
+		extent: [1, 1],
+		images: 3,
+		transform: 1,
+		alpha,
+	};
+	assert!(plan(PRE_MULTIPLIED).translucent());
+	for alpha in [OPAQUE, INHERIT, POST_MULTIPLIED] {
+		assert!(!plan(alpha).translucent(), "{alpha:#x}");
+	}
+}
+
+#[test]
+fn plans_take_the_alpha_the_platforms_window_wants() {
+	for supported in [OPAQUE | PRE_MULTIPLIED, OPAQUE | INHERIT, POST_MULTIPLIED] {
 		let mut capabilities = wayland();
 		capabilities.alpha = supported;
-		let made = planned(&capabilities, [10, 10]);
-		assert_eq!(made.unwrap().alpha, alpha, "{supported:#x}");
+		let made = planned(&capabilities, [10, 10]).unwrap();
+		assert_eq!(Some(made.alpha), composite_alpha(supported, PER_PIXEL));
 	}
 	let mut capabilities = wayland();
 	capabilities.alpha = 0;
@@ -313,7 +367,8 @@ fn mesa_on_wayland_gets_bgra_mailbox_and_four_images() {
 		extent: [2232, 1432],
 		images: 4,
 		transform: 1,
-		alpha: OPAQUE,
+		// A translucent window's background shows through.
+		alpha: if PER_PIXEL { PRE_MULTIPLIED } else { OPAQUE },
 	};
 	assert_eq!(made, Ok(expected));
 }

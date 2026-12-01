@@ -1,7 +1,8 @@
 //! The window's background: the theme's border color within the border,
 //! and inside it the theme's background or the wallpaper, drawn with any
-//! [`Pen`] so software and the GPU draw it alike.
-use super::pen::Pen;
+//! [`Pen`] so software and the GPU draw it alike. A translucent window's
+//! background is marked with its alpha (`translucency`).
+use super::{pen::Pen, translucency::CLEAR};
 use crate::graphics::{Bitmap, Placement, Rect};
 use std::sync::Arc;
 
@@ -39,7 +40,7 @@ pub(crate) fn wallpaper(
 			width,
 			height,
 		};
-		pen.placement(clip, &placement, corner, (1, 1));
+		place(pen, clip, &placement, corner);
 	});
 }
 
@@ -55,7 +56,17 @@ pub(crate) fn fill_inside(
 		return pen.rect(rect.x, rect.y, rect.width, rect.height, inside);
 	};
 	let placement = Placement::natural(image.clone(), 0, 0);
-	pen.placement(rect, &placement, (border as isize, border as isize), (1, 1));
+	place(pen, rect, &placement, (border as isize, border as isize));
+}
+
+/// Places the wallpaper's `placement` with its corner at `corner`, in
+/// `clip`. A translucent one, made so for a translucent window, goes over
+/// a cleared area, so what was drawn there before does not show through.
+fn place(pen: &mut impl Pen, clip: Rect, placement: &Placement, corner: (isize, isize)) {
+	if !placement.bitmap.opaque {
+		pen.rect(clip.x, clip.y, clip.width, clip.height, CLEAR);
+	}
+	pen.placement(clip, placement, corner, (1, 1));
 }
 
 /// Paints `rows` from column `left`: `edge` within `border` pixels of the
