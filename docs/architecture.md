@@ -82,6 +82,20 @@ deadlock, so debug builds track held locks and panic instead.
   one screen, whatever the history holds.
 - The alternate screen swaps in a fresh `Grid` and keeps the primary one in
   `primary_screen`.
+- **Reflow.** Auto-wrap marks the row it leaves as continuing on the next
+  (beside the used end in the grid, per line in the scrollback); erasing
+  through a row's last column, DECALN and wrapping inside left and right
+  margins leave it unmarked. A new width joins the marked rows of the
+  shell's history and screen into lines and wraps them again
+  (`term::reflow::rewrap`, a pure function): wide characters never split,
+  colors and marks move with their characters, and the cursor stays on its
+  character, keeping a pending wrap when it ends up at a row's end. Prompt
+  marks are renumbered and images move with the cursor's row. The
+  differential tests in `term/reflow_property_tests.rs` check that a
+  resized terminal matches one that printed the same output at the new
+  width. A full-screen program's alternate screen is cut instead (it draws
+  again on `SIGWINCH`), the shell's screen under it is reflowed, and a
+  single column or scaled text (OSC 66) cuts too.
 
 ## Tokenizing (`src/vt`)
 
