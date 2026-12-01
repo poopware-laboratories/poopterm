@@ -80,26 +80,36 @@ mod compositor {
 		pub(in crate::app) fn open(window: &Window) -> Option<Self> {
 			let raw = window.window_handle().ok()?.as_raw();
 			let display = window.display_handle().ok()?.as_raw();
+			let loaders = (wayland::client::Client::load, x11::blur::Client::load);
 			// SAFETY: the app drops this before the window and its display,
 			// and uses it from the UI thread alone.
-			unsafe { Self::on(target(raw, display)?) }
+			unsafe { Self::on(target(raw, display)?, loaders) }
 		}
 		// pr-check: end window glue
 
+		/// Blur for `target`, through the library its window system's
+		/// loader opens; the other is never loaded.
+		///
 		/// # Safety
 		///
 		/// The target's display and window are live, outlive this and are
 		/// used from this thread alone.
-		unsafe fn on(target: Target) -> Option<Self> {
+		pub(in crate::app) unsafe fn on(
+			target: Target,
+			(load_wayland, load_x11): (
+				impl FnOnce() -> Result<wayland::client::Client, String>,
+				impl FnOnce() -> Result<x11::blur::Client, String>,
+			),
+		) -> Option<Self> {
 			let warn = |error: &String| crate::warnings::warning!("no background blur: {error}");
 			match target {
 				Target::Wayland { display, surface } => {
-					let client = wayland::client::Client::load().inspect_err(warn).ok()?;
+					let client = load_wayland().inspect_err(warn).ok()?;
 					// SAFETY: as the caller vouches.
 					unsafe { wayland::blur::Blur::new(client, display, surface) }.map(Self::Wayland)
 				}
 				Target::X11 { display, window } => {
-					let client = x11::blur::Client::load().inspect_err(warn).ok()?;
+					let client = load_x11().inspect_err(warn).ok()?;
 					// SAFETY: as the caller vouches.
 					unsafe { x11::blur::Blur::new(client, display, window) }.map(Self::X11)
 				}
@@ -115,6 +125,9 @@ mod compositor {
 	}
 }
 
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
+#[path = "blur_compositor_tests.rs"]
+mod compositor_tests;
 #[cfg(test)]
 #[path = "blur_tests.rs"]
 mod tests;

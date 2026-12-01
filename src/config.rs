@@ -599,6 +599,33 @@ mod tests {
 	}
 
 	#[test]
+	fn a_saved_blur_loads_and_keeps_everything_else() {
+		let before = "# mine\nopacity = 80\nmystery = 1\n";
+		for blur in [true, false] {
+			let saved = updated(before, &[("blur", blur.to_string())]);
+			assert_eq!(Preferences::parse(&saved).blur, blur);
+			assert_eq!(Preferences::parse(&saved).opacity, 80);
+			assert!(saved.starts_with("# mine\nopacity = 80\nmystery = 1\n"));
+			// Saving again replaces the line rather than adding one.
+			let again = updated(&saved, &[("blur", (!blur).to_string())]);
+			assert_eq!(again.matches("blur").count(), 1);
+			assert_eq!(Preferences::parse(&again).blur, !blur);
+		}
+	}
+
+	#[test]
+	fn blur_reads_the_forms_the_other_switches_do() {
+		assert!(Preferences::parse("blur = true # frosted").blur);
+		assert!(Preferences::parse("  blur=true").blur);
+		assert!(
+			!Preferences::parse("blur = true\nblur = false").blur,
+			"last wins"
+		);
+		assert!(!Preferences::parse("# blur = true").blur);
+		assert!(!Preferences::parse("background_blur = true").blur);
+	}
+
+	#[test]
 	fn invalid_preferences_are_bounded() {
 		let p = Preferences::parse(
 			"font_size = 999\nscrollback_lines = 999999999\nrestore_sessions = nonsense\nopacity = 120",

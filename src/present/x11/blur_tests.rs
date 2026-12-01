@@ -205,3 +205,52 @@ fn the_systems_libraries_have_every_symbol_when_installed() {
 		Client::load().expect("every symbol");
 	}
 }
+
+#[test]
+fn each_window_has_its_own_property_set_and_removed() {
+	let mut first = open(|_| {}).expect("opened");
+	let client = Client::find(lookup).expect("every symbol");
+	// SAFETY: the fake reads through neither.
+	let mut second = unsafe { Blur::new(client, DISPLAY, WINDOW + 1) }.expect("opened");
+	sent();
+	first.set(true);
+	second.set(false);
+	assert_eq!(
+		sent(),
+		[
+			SET,
+			Request::Flush,
+			Request::Delete(WINDOW + 1, ATOM),
+			Request::Flush,
+		]
+	);
+}
+
+#[test]
+fn the_atom_the_server_answers_is_the_property_changed() {
+	for atom in [1, 400, u32::MAX] {
+		let mut blur = open(|server| server.atom = Some(atom)).expect("opened");
+		sent();
+		blur.set(true);
+		blur.set(false);
+		let change = Request::Change(0, WINDOW, atom, 6, 32, 0);
+		let delete = Request::Delete(WINDOW, atom);
+		assert_eq!(sent(), [change, Request::Flush, delete, Request::Flush]);
+	}
+}
+
+#[test]
+fn the_property_is_interned_even_if_no_one_has_asked_for_it_yet() {
+	// `only_if_exists` is false: a compositor may start after we do.
+	open(|_| {}).expect("opened");
+	let [Request::Intern(name, only_if_exists)] = &sent()[..] else {
+		panic!("one request");
+	};
+	assert_eq!(*only_if_exists, 0);
+	assert!(!name.contains(&0), "the name's length excludes its end");
+}
+
+#[test]
+fn only_the_two_libraries_blur_needs_are_opened() {
+	assert_eq!(super::blur::LIBRARIES, [c"libxcb.so.1", c"libX11-xcb.so.1"]);
+}

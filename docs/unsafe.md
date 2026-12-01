@@ -50,7 +50,7 @@ it wraps, so a call given the wrong kind of handle does not compile.
   `#[allow(unsafe_code)]` on its `mod` line.
 - **Files with operating-system or library calls:** `allocator`,
   `app/gpu`, `app/blur` (Linux and FreeBSD), `app/wayland`, `cpu_baseline`, `objc`, `about_menu`,
-  `platform`, `ios_keyboard`, `ios_scene`, `ios_photos`, `ios_paths`,
+  `platform`, `mac_window`, `ios_keyboard`, `ios_scene`, `ios_photos`, `ios_paths`,
   `ios_window`, `ios_jit` and `pkg/download`. Each starts with `#![allow(unsafe_code)]`
   and a comment.
 - **CPU dispatch:** `cpu`, the one place that runs code compiled for CPU
@@ -205,8 +205,9 @@ differential tests feed random and malformed bytes against vte.
 | `platform.rs` | `msg_send![NSEvent, pressedMouseButtons]` (macOS) | A class method with no arguments that returns an `NSUInteger` bitmask of the buttons held now; it reads system state and changes nothing. Called on the main thread from the pointer-move handler, only while a selection drag is active. Tested through its pure use in `ui/drag_tests.rs`; the call itself is covered by running the app. |
 | `sys/user.rs` `account` (for `shell` and `login`) | `getpwuid_r`, `CStr::from_ptr` | `getpwuid_r` writes only into a `passwd`, a buffer and a pointer we own, with the buffer's length passed; its result and the returned pointer are checked before anything is read. `pw_shell` and `pw_name` are NUL-terminated strings inside that buffer, null is treated as none, and the one asked for is copied before the buffer drops. Never plain `getpwuid`, whose static buffer other threads share. Tested in `sys/user_tests.rs` against `/etc/passwd` and `id -un`, for unknown users and from many threads, and through `login_shell_tests.rs`. |
 | `sys/exits.rs` | `epoll_create1`, `epoll_ctl`, `epoll_wait`, `syscall(SYS_pidfd_open)` (Linux); `kqueue`, `kevent`, `fcntl(F_SETFD)`, `mem::zeroed` for `kevent` (macOS, FreeBSD); `OwnedFd::from_raw_fd` | Each new descriptor (the epoll set or kqueue, each pidfd) is checked and owned by an `OwnedFd` at once, and closes on exec (`EPOLL_CLOEXEC`, pidfds by default, `FD_CLOEXEC` on the kqueue). `epoll_ctl` and `kevent` read one event we own; the waits write at most `BATCH` events into an array we own and retry on `EINTR`. All zeroes is a valid `kevent` (no data, null `udata`), and the fields set after are plain numbers. The stop pipe is a `std::io::pipe`, written safely. Tested in `sys/exits_tests.rs`: batches, double adds, concurrent waiters, `EINTR`, descriptor flags. |
-| `platform.rs` `set_window_opacity` (macOS) | Objective-C `window`; `setAlphaValue:` on the window; `layer` on its view and `setOpacity:` on that layer; `isOpaque`, `setOpaque:`, `windowBackgroundColor`, `clearColor`, `setBackgroundColor:`, `windowNumber` | `view` is the live `NSView` winit gave for the window; `window` returns its `NSWindow` and `layer` its `CALayer` or nil, each checked before use, and every selector takes and returns the types written. The opacity and blur chosen are `blur::mac_look`, tested on every platform; the calls are covered by running the app. |
-| `platform.rs` `set_background_blur` (macOS) | `transmute` of two `dlsym` results, `CGSMainConnectionID` and `CGSSetWindowBackgroundBlurRadius`, to function pointers | The window server's background blur has no public API. Both are looked up at run time, so a system without them leaves the window unblurred. They are called as `int (void)` and `CGError (int, uint32_t, int)`, plain integers each way, with this process's connection and the window's own number. |
+| `platform.rs` `set_window_opacity` (macOS) | `mac_window::apply` on the window's view | `view` is the live `NSView` winit gave for the window, on the UI thread. |
+| `mac_window.rs` `apply` | Objective-C `window`, `setAlphaValue:`, `layer`, `setOpacity:`, `isOpaque`, `setOpaque:`, `windowBackgroundColor`, `clearColor`, `setBackgroundColor:`, `windowNumber` | Its caller vouches for the view; `window` and `layer` return an object or nil, each checked before use, and every selector takes and returns the types written, which `mac_window_tests.rs` holds against fakes of those signatures. |
+| `mac_window.rs` `set_radius` | `transmute` of two `dlsym` results, `CGSMainConnectionID` and `CGSSetWindowBackgroundBlurRadius`, to function pointers | The window server's background blur has no public API. Both are looked up at run time, so a system without them leaves the window unblurred. They are called as `int (void)` and `CGError (int, uint32_t, int)`, plain integers each way, with this process's connection and the window's own number. |
 
 The size and range checks (`range()` in `media.rs`, the kitty size limits)
 are safe code and are unit-tested. The calls themselves are covered where
@@ -371,6 +372,8 @@ objects. `mapped.rs` (fonts), `present/memory.rs` (window buffers) and
   `wl_shm_interface` as one of our `wl_interface` tables.
 - `present/wayland/fake_blur_tests.rs`: reads the interface tables blur
   built, within their counts, and the arguments of its requests.
+- `mac_window_tests.rs` (macOS): fake view, window and layer classes
+  made with `define_class!`, whose methods have AppKit's signatures.
 - `present/x11/blur_tests.rs`: the fake libxcb of blur reads the name it
   is given within its length and returns a reply from `malloc`.
 - `present/memory_tests.rs`, `sys/mem_tests.rs`: `fcntl(F_GETFD)` on a

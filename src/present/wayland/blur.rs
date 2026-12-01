@@ -254,6 +254,8 @@ impl Drop for Blur {
 	fn drop(&mut self) {
 		self.set(false);
 		self.destroy_manager();
+		// SAFETY: the display is live.
+		unsafe { (self.client.flush)(self.display) };
 		// SAFETY: every proxy on the queue is destroyed first, as libwayland
 		// requires; `wl_compositor` has no destructor request.
 		unsafe {

@@ -5,6 +5,8 @@
 #![expect(clippy::multiple_unsafe_ops_per_block)]
 pub(crate) mod blur;
 #[cfg(test)]
+mod blur_edge_tests;
+#[cfg(test)]
 mod blur_tests;
 pub(crate) mod client;
 #[cfg(test)]
@@ -12,6 +14,8 @@ mod client_tests;
 mod events;
 #[cfg(test)]
 mod events_tests;
+#[cfg(test)]
+mod fake_blur_rules_tests;
 #[cfg(test)]
 mod fake_blur_tests;
 #[cfg(test)]
@@ -31,5 +35,9 @@ mod presenter_globals_tests;
 mod presenter_tests;
 mod protocols;
 #[cfg(test)]
+mod protocols_tests;
+#[cfg(test)]
 mod real_tests;
 mod registry;
+#[cfg(test)]
+mod registry_tests;

@@ -2,14 +2,18 @@
 //! stepper: where it is drawn and clicked, what it shows, and that it
 //! keeps clear of the stepper and the labels.
 use super::{
+	settings_focus::{center, focus_order},
 	settings_hit::{SettingsPage, SettingsTarget, settings_target},
-	settings_pen::{blur_switch_rect, switch_hit, switch_rect},
+	settings_pen::{blur_switch_rect, hit_around, switch_hit, switch_rect},
 	settings_pen_tests::{record_in, texts},
 	settings_rows_tests::editor,
 	settings_view::{MIN_SIZE, OPACITY_ROW, ROW_HEIGHT, compose_main_settings},
 };
 use crate::{
-	render::{scene::Command, translucency::ADJUSTABLE},
+	render::{
+		scene::{Command, Scene},
+		translucency::ADJUSTABLE,
+	},
 	ui::settings_layout::controls,
 };
 
@@ -154,4 +158,65 @@ fn the_keyboard_can_focus_the_switch() {
 	let (x, ..) = blur_switch_rect(MIN_SIZE.0, OPACITY_ROW, 1);
 	let want = (x - 8, OPACITY_ROW, hit.2, hit.3);
 	assert_eq!(rects.contains(&want), ADJUSTABLE, "{rects:?}");
+}
+
+#[test]
+fn tab_reaches_the_switch_before_the_stepper_and_enter_toggles_it() {
+	let editor = editor();
+	let mut scene = None;
+	record_in(MIN_SIZE, 1, |pen, p, style| {
+		compose_main_settings(&editor, style, p, pen);
+		scene = Some(std::mem::replace(p, Scene::new(0, 0)));
+	});
+	let target = |at| settings_target(at, MIN_SIZE, 1, SettingsPage::Main);
+	let order = focus_order(&scene.expect("drawn"), 0, |at| target(at).is_some());
+	let targets: Vec<_> = order.iter().map(|&rect| target(center(rect))).collect();
+	let Some(switch) = targets
+		.iter()
+		.position(|&t| t == Some(SettingsTarget::ToggleBlur))
+	else {
+		assert!(!ADJUSTABLE, "{targets:?}");
+		return;
+	};
+	let minus = Some(SettingsTarget::Step(OPACITY_ROW, -1));
+	let plus = Some(SettingsTarget::Step(OPACITY_ROW, 1));
+	assert_eq!(targets[switch + 1..switch + 3], [minus, plus]);
+	assert_eq!(
+		targets.iter().filter(|&&t| t == targets[switch]).count(),
+		1,
+		"listed once"
+	);
+}
+
+#[test]
+fn the_row_labels_end_before_the_blur_label_begins() {
+	if !ADJUSTABLE {
+		return;
+	}
+	for scale in [1, 2] {
+		for (size, name) in PAGES
+			.into_iter()
+			.zip(["Opacity", "Window opacity", "Window opacity"])
+		{
+			let editor = editor();
+			let (mut name_end, mut blur_end) = (0, 0);
+			let commands = record_in(size, scale, |pen, p, style| {
+				compose_main_settings(&editor, style, p, pen);
+				name_end = 24 * scale + pen.width(name, 0.82);
+				blur_end = pen.width("Blur", 0.82);
+			});
+			let (blur_start, _) = at(&commands, "Blur").expect("drawn");
+			assert!(name_end < blur_start, "{size:?} x{scale}");
+			let (switch, ..) = blur_switch_rect(size.0 * scale, OPACITY_ROW, scale);
+			assert!(blur_start + blur_end <= switch, "{size:?} x{scale}");
+		}
+	}
+}
+
+#[test]
+fn the_switch_and_the_stepper_never_overlap() {
+	for width in [360, 402, 559, 560, 680, 1200] {
+		let (x, _, w, _) = hit_around(blur_switch_rect(width, OPACITY_ROW, 1), OPACITY_ROW, 1);
+		assert!(x + w <= width - controls(width), "{width}");
+	}
 }
