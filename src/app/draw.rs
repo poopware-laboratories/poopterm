@@ -361,8 +361,8 @@ impl App {
 		};
 		let mut bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
 		drop(term);
+		// pr-check: end window glue
 		bar.style.colors.look = self.preferences.chrome_style;
 		paint(p, &mut self.ui_fonts, |s, f| draw_status_bar(s, f, &bar));
-		// pr-check: end window glue
 	}
 }
