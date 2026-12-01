@@ -4,15 +4,14 @@ cargo-features = ["trim-paths"]
 
 [package]
 name = "poopterm"
-version = "26.11.87"
+version = "26.12.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [package.metadata.poopterm]
 # Versions are YEAR.MONTH.PATCH; each month gets a random codename, patches keep it.
 # next-codename, when set, is the next month's codename instead; the release removes it.
-codename = "Lunar Moth"
-next-codename = "Frosty Firefly"
+codename = "Frosty Firefly"
 
 [dependencies]
 winit = "^0.30"

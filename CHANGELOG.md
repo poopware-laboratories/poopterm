@@ -1,5 +1,25 @@
 # Changelog
 
+## 26.12.0 "Frosty Firefly" — 2026-12-01
+
+### Added
+
+- Draw window opacity per pixel on linux and the bsds (#380) (render).
+- Add a bevelled chrome style lit from above (#382) (render).
+- Bevel the switches and segmented controls (#386) (settings).
+- Blur the desktop behind translucent windows (#383) (app).
+
+### Performance
+
+- Keep the glyphs a frame draws when the cache is over budget (#381) (render).
+
+### Maintenance
+
+- Bump rfd from 0.17.2 to 0.18.0 in the crates group (#361) (deps).
+- Bump the actions group with 2 updates (#362) (deps).
+- Plan an android port sharing pkg with ios (#384) (android).
+- Let a month's codename be chosen ahead (#385) (release).
+
 ## 26.11.87 "Lunar Moth" — 2026-11-30
 
 ### Added
