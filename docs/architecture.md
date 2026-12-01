@@ -274,6 +274,12 @@ and position, and placeholder slices row by row.
   quad kind 4 at their alpha, over a swapchain image it clears first,
   which pre-multiplied composite alpha shows as it is. Other alpha modes
   keep the window opaque.
+- `blur` decides when a translucent window asks for blur behind it, and
+  with what: on Wayland `present::wayland::blur` (ext-background-effect or
+  KDE's protocol, with its own `wl_interface` tables), on X11
+  `present::x11::blur` (a window property), opened by `app::blur` once
+  first wanted; on macOS `mac_window` fades the view's layer and asks the
+  window server. Wayland's takes effect on the surface's next commit.
 - `render::glyphs::FontSet` owns the primary and fallback fonts and caches
   rasterized glyphs by `(char, size, presentation)` in an `FxHashMap`; the
   font is resolved only on a cache miss. The order is fixed: the primary
