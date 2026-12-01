@@ -43,6 +43,8 @@ mod grid;
 #[cfg(test)]
 mod grid_extent_tests;
 #[cfg(test)]
+mod grid_wrap_tests;
+#[cfg(test)]
 mod guarded_area_tests;
 #[cfg(test)]
 mod history_tests;
