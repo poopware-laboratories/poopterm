@@ -19,6 +19,9 @@ pub(crate) struct Grid {
 	first: usize,
 	/// Per row: every cell at or after it equals `pad`.
 	used: Vec<usize>,
+	/// Per row: auto-wrap carried its text on to the next row, so the two
+	/// are one logical line.
+	wrapped: Vec<bool>,
 	/// The padding cell `used` is measured against.
 	pad: Cell,
 	cols: usize,
@@ -39,6 +42,7 @@ impl Grid {
 		if self.first != 0 {
 			self.rows.rotate_left(self.first);
 			self.used.rotate_left(self.first);
+			self.wrapped.rotate_left(self.first);
 			self.first = 0;
 		}
 	}
@@ -50,6 +54,7 @@ impl Grid {
 			rows: (0..rows).map(|_| vec![blank; cols]).collect(),
 			first: 0,
 			used: vec![0; rows],
+			wrapped: vec![false; rows],
 			pad: blank,
 			cols,
 		}
@@ -72,6 +77,24 @@ impl Grid {
 	#[inline]
 	pub(crate) fn used(&self, y: usize) -> usize {
 		self.used[self.physical(y)]
+	}
+
+	/// Whether row `y`'s text continues on the next row (auto-wrap).
+	#[inline]
+	pub(crate) fn wrapped(&self, y: usize) -> bool {
+		self.wrapped[self.physical(y)]
+	}
+
+	/// Marks whether row `y`'s text continues on the next row.
+	#[inline]
+	pub(crate) fn set_wrapped(&mut self, y: usize, wrapped: bool) {
+		let y = self.physical(y);
+		self.wrapped[y] = wrapped;
+	}
+
+	/// Ends every row's line at its own end, as after filling the screen.
+	pub(crate) fn clear_wrapped(&mut self) {
+		self.wrapped.fill(false);
 	}
 
 	/// Measures `used` against `pad` from now on. A different padding cell
@@ -111,8 +134,12 @@ impl Grid {
 	/// Sets cells `start..stop` of row `y` to `cell`. Padding written up to
 	/// the used end shortens the row instead of being written past it.
 	#[inline]
+	/// Filling through the last column ends the row's line there.
 	pub(crate) fn fill(&mut self, y: usize, start: usize, stop: usize, cell: Cell) {
 		let y = self.physical(y);
+		if stop >= self.cols {
+			self.wrapped[y] = false;
+		}
 		let used = &mut self.used[y];
 		if cell == self.pad && stop >= *used {
 			if start < *used {
@@ -126,7 +153,8 @@ impl Grid {
 	}
 
 	/// Scrolls rows `top..=bottom` up by `count`. Rows leaving the region are
-	/// passed to `evict` (oldest first) with how far they are used; it
+	/// passed to `evict` (oldest first) with how far they are used and
+	/// whether they wrapped; it
 	/// returns how many leading cells to blank, and the caller vouches that
 	/// the rest already equal `blank`.
 	pub(crate) fn scroll_up(
@@ -135,16 +163,17 @@ impl Grid {
 		bottom: usize,
 		count: usize,
 		blank: Cell,
-		mut evict: impl FnMut(&[Cell], usize) -> usize,
+		mut evict: impl FnMut(&[Cell], usize, bool) -> usize,
 	) {
 		let count = count.min(bottom + 1 - top);
 		if top == 0 && bottom + 1 == self.rows.len() {
 			let emptied = if blank == self.pad { 0 } else { self.cols };
 			for logical in 0..count {
 				let y = self.physical(logical);
-				let dirty = evict(&self.rows[y], self.used[y]);
+				let dirty = evict(&self.rows[y], self.used[y], self.wrapped[y]);
 				Cell::fill(&mut self.rows[y][..dirty], blank);
 				self.used[y] = emptied;
+				self.wrapped[y] = false;
 			}
 			self.first += count;
 			if self.first >= self.rows.len() {
@@ -156,11 +185,19 @@ impl Grid {
 		let region = &mut self.rows[top..=bottom];
 		let used = &mut self.used[top..=bottom];
 		let emptied = if blank == self.pad { 0 } else { self.cols };
-		for (row, &used) in region[..count].iter_mut().zip(&used[..count]) {
-			let dirty = evict(row, used);
+		let wrapped = &mut self.wrapped[top..=bottom];
+		for ((row, &used), &wrapped) in region[..count]
+			.iter_mut()
+			.zip(&used[..count])
+			.zip(&*wrapped)
+		{
+			let dirty = evict(row, used, wrapped);
 			Cell::fill(&mut row[..dirty], blank);
 		}
 		region.rotate_left(count);
+		wrapped.copy_within(count.., 0);
+		let kept = wrapped.len() - count;
+		wrapped[kept..].fill(false);
 		// The rows that wrapped around are all blank: one move, unlike a rotation.
 		let kept = used.len() - count;
 		used.copy_within(count.., 0);
@@ -179,6 +216,9 @@ impl Grid {
 		let used = &mut self.used[top..=bottom];
 		used.rotate_right(count);
 		used[..count].fill(if blank == self.pad { 0 } else { self.cols });
+		let wrapped = &mut self.wrapped[top..=bottom];
+		wrapped.rotate_right(count);
+		wrapped[..count].fill(false);
 	}
 
 	/// Resizes to `cols` × `rows`, keeping the top-left content.
@@ -191,6 +231,8 @@ impl Grid {
 		self.rows.resize_with(rows, || vec![blank; cols]);
 		self.cols = cols;
 		self.used = vec![cols; rows];
+		self.wrapped.truncate(rows);
+		self.wrapped.resize(rows, false);
 	}
 
 	/// Checks that cells after each row's used end are padding.
@@ -256,7 +298,7 @@ mod tests {
 	fn scrolling_up_hands_leaving_rows_out_before_blanking_them() {
 		let mut g = grid(&["aa", "bb", "cc", "dd"]);
 		let mut evicted = Vec::new();
-		g.scroll_up(0, 2, 2, cell('.'), |row, _| {
+		g.scroll_up(0, 2, 2, cell('.'), |row, _, _| {
 			evicted.push(row.iter().map(|c| c.ch).collect::<String>());
 			row.len()
 		});
@@ -268,7 +310,7 @@ mod tests {
 	fn scrolling_up_by_more_than_the_region_evicts_and_blanks_it_all() {
 		let mut g = grid(&["aa", "bb", "cc", "dd"]);
 		let mut evicted = Vec::new();
-		g.scroll_up(1, 2, 9, cell('.'), |row, _| {
+		g.scroll_up(1, 2, 9, cell('.'), |row, _, _| {
 			evicted.push(row.iter().map(|c| c.ch).collect::<String>());
 			row.len()
 		});
@@ -280,7 +322,7 @@ mod tests {
 	fn scrolling_up_by_one_moves_rows_without_copying_them() {
 		let mut g = grid(&["aa", "bb", "cc", "dd"]);
 		let buffers: Vec<_> = g.iter().map(|row| row.as_ptr()).collect();
-		g.scroll_up(0, 3, 1, cell('.'), |row, _| row.len());
+		g.scroll_up(0, 3, 1, cell('.'), |row, _, _| row.len());
 		assert_eq!(text(&g), ["bb", "cc", "dd", ".."]);
 		let moved: Vec<_> = g.iter().map(|row| row.as_ptr()).collect();
 		assert_eq!(moved, [buffers[1], buffers[2], buffers[3], buffers[0]]);
@@ -290,7 +332,7 @@ mod tests {
 	fn scrolling_a_region_up_by_one_leaves_the_rows_around_it_in_place() {
 		let mut g = grid(&["aa", "bb", "cc", "dd", "ee"]);
 		let buffers: Vec<_> = g.iter().map(|row| row.as_ptr()).collect();
-		g.scroll_up(1, 3, 1, cell('.'), |row, _| row.len());
+		g.scroll_up(1, 3, 1, cell('.'), |row, _, _| row.len());
 		assert_eq!(text(&g), ["aa", "cc", "dd", "..", "ee"]);
 		let moved: Vec<_> = g.iter().map(|row| row.as_ptr()).collect();
 		let expected = [buffers[0], buffers[2], buffers[3], buffers[1], buffers[4]];
@@ -305,7 +347,7 @@ mod tests {
 			(2, ["aa", "bb", ".."]),
 		] {
 			let mut g = grid(&["aa", "bb", "cc"]);
-			g.scroll_up(top, top, 1, cell('.'), |row, _| row.len());
+			g.scroll_up(top, top, 1, cell('.'), |row, _, _| row.len());
 			assert_eq!(text(&g), expected, "row {top}");
 		}
 	}
@@ -318,12 +360,12 @@ mod tests {
 				let (mut stepped, mut at_once) = (grid(&lines), grid(&lines));
 				let (mut evicted_stepped, mut evicted_at_once) = (Vec::new(), Vec::new());
 				for _ in 0..count {
-					stepped.scroll_up(top, bottom, 1, cell('.'), |row, _| {
+					stepped.scroll_up(top, bottom, 1, cell('.'), |row, _, _| {
 						evicted_stepped.push(row[0].ch);
 						row.len()
 					});
 				}
-				at_once.scroll_up(top, bottom, count, cell('.'), |row, _| {
+				at_once.scroll_up(top, bottom, count, cell('.'), |row, _, _| {
 					evicted_at_once.push(row[0].ch);
 					row.len()
 				});
@@ -337,7 +379,7 @@ mod tests {
 	#[test]
 	fn scrolling_up_by_zero_changes_nothing() {
 		let mut g = grid(&["aa", "bb"]);
-		g.scroll_up(0, 1, 0, cell('.'), |_, _| panic!("no row leaves"));
+		g.scroll_up(0, 1, 0, cell('.'), |_, _, _| panic!("no row leaves"));
 		assert_eq!(text(&g), ["aa", "bb"]);
 	}
 
@@ -356,7 +398,7 @@ mod tests {
 			attrs: 2,
 			..cell(' ')
 		};
-		g.scroll_up(0, 1, 1, blank, |row, _| row.len());
+		g.scroll_up(0, 1, 1, blank, |row, _, _| row.len());
 		assert!(g[1].iter().all(|c| *c == blank));
 		assert_eq!(g[0][1].ch, 'd');
 	}
@@ -365,7 +407,7 @@ mod tests {
 	fn only_the_prefix_evict_names_is_blanked() {
 		let mut g = grid(&["abc", "def", "ghi"]);
 		let mut dirty = [1, 0].into_iter();
-		g.scroll_up(0, 2, 2, cell('.'), |_, _| dirty.next().unwrap());
+		g.scroll_up(0, 2, 2, cell('.'), |_, _, _| dirty.next().unwrap());
 		assert_eq!(text(&g), ["ghi", ".bc", "def"]);
 	}
 

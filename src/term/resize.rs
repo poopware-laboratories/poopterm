@@ -30,10 +30,14 @@ impl Term {
 			let pad = term.padding();
 			term.grid.scroll_down(0, term.rows - 1, pull, pad);
 			for y in (0..pull).rev() {
+				let wrapped = term
+					.scrollback
+					.wrapped(term.scrollback.len().wrapping_sub(1));
 				let Some(line) = term.scrollback.pop_back() else {
 					break;
 				};
 				term.grid.row_upto(y, line.len())[..line.len()].copy_from_slice(&line);
+				term.grid.set_wrapped(y, wrapped);
 			}
 			term.cy += pull;
 			term.scroll_images(pull as isize);

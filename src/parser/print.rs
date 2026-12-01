@@ -34,6 +34,10 @@ impl Term {
 		let mut end = self.line_end() + 1;
 		if self.wrap_pending || self.cx + width > end {
 			if self.auto_wrap {
+				// Only a full-width row carries a line on to the next.
+				if !self.has_lr_margins() {
+					self.grid.set_wrapped(self.cy, true);
+				}
 				self.linefeed();
 				(self.cx, end) = (self.left_margin, self.right_margin + 1);
 			} else {
@@ -218,6 +222,7 @@ impl Term {
 		while !bytes.is_empty() {
 			if self.wrap_pending {
 				if self.auto_wrap {
+					self.grid.set_wrapped(self.cy, true);
 					self.cx = 0;
 					self.linefeed();
 				} else {

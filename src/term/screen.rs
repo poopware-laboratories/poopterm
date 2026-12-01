@@ -169,7 +169,7 @@ impl Term {
 		if top != 0 || bottom + 1 != self.rows || self.primary_screen.is_some() {
 			self
 				.grid
-				.scroll_up(top, bottom, count, blank, |row, _| row.len());
+				.scroll_up(top, bottom, count, blank, |row, _, _| row.len());
 			return;
 		}
 		let pad = self.padding();
@@ -180,13 +180,14 @@ impl Term {
 			history_base,
 			..
 		} = self;
-		grid.scroll_up(top, bottom, count, blank, |row, used| {
+		grid.scroll_up(top, bottom, count, blank, |row, used, wrapped| {
 			if *scrollback_limit == 0 {
 				*history_base = history_base.saturating_add(scrollback.len() + 1);
 				scrollback.clear();
 				return row.len();
 			}
 			let (evicted, len) = scrollback.push(row, used, pad, *scrollback_limit);
+			scrollback.set_last_wrapped(wrapped);
 			*history_base = history_base.saturating_add(evicted);
 			// Cells after the stored ones are padding, already blank when it is.
 			if pad == blank { len } else { row.len() }

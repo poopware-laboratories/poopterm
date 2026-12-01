@@ -113,6 +113,8 @@ mod selective_erase_tests;
 mod sgr_stack_tests;
 mod shared;
 mod shell;
+#[cfg(test)]
+mod soft_wrap_tests;
 pub(crate) mod status;
 #[cfg(test)]
 mod status_tests;
