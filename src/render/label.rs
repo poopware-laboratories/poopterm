@@ -3,6 +3,7 @@
 use super::{glyphs::FontSet, scene::Scene};
 use crate::ui::ui_font::{fit_label, text_width};
 
+#[derive(Clone, Copy)]
 pub(crate) struct Label<'a> {
 	pub title: &'a str,
 	pub status: Option<&'a str>,

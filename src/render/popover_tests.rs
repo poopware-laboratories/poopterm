@@ -27,6 +27,8 @@ const COLORS: HeaderColors = HeaderColors {
 	raised: 0x303030,
 	fg: 0xff0000,
 	dim: 0x00ff00,
+	accent: 0x3060ff,
+	look: crate::ui::bevel::Look::Flat,
 };
 const PANEL: Rect = (20, 20, 300, 150);
 const FIELD: Rect = (28, 28, 284, 34);

@@ -2,6 +2,9 @@
 pub(crate) mod about;
 #[cfg(test)]
 mod about_tests;
+pub(crate) mod bevel;
+#[cfg(test)]
+mod bevel_tests;
 pub(crate) mod broadcast;
 pub(crate) mod chrome_colors;
 #[cfg(test)]

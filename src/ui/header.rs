@@ -15,6 +15,7 @@ use crate::{
 	},
 	theme::Theme,
 	ui::{
+		bevel::Look,
 		chrome_colors::chrome_colors,
 		contrast::tab_text_colors,
 		tabs::{Marker, TabLayout},
@@ -63,6 +64,8 @@ pub(crate) fn header_colors(theme: &Theme) -> HeaderColors {
 		raised: chrome.raised,
 		fg: theme.fg,
 		dim: chrome.muted,
+		accent: chrome.accent,
+		look: Look::Flat,
 	}
 }
 

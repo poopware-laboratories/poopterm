@@ -30,6 +30,8 @@ const COLORS: HeaderColors = HeaderColors {
 	raised: 0x383838,
 	fg: 0xe0e0e0,
 	dim: 0x808080,
+	accent: 0x3060ff,
+	look: crate::ui::bevel::Look::Flat,
 };
 
 fn fonts() -> FontSet {
@@ -259,6 +261,7 @@ fn a_bordered_button_rounds_its_outline_by_seven_and_its_face_by_six() {
 				background: 0x202020,
 				border: 0x606060,
 				accent: 0x0a84ff,
+				look: crate::ui::bevel::Look::Flat,
 			};
 			let mut pen = RoundRects(Vec::new());
 			let rect = (10, 10, 120 * scale, 32 * scale);

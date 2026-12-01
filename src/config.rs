@@ -71,6 +71,8 @@ pub struct Preferences {
 	pub(crate) decorations: DecorationPreference,
 	/// Whether the window keeps its frame or is just a square.
 	pub(crate) window_frame: WindowFrame,
+	/// How the chrome is drawn: flat or bevelled.
+	pub(crate) chrome_style: crate::ui::bevel::Look,
 }
 
 impl Default for Preferences {
@@ -91,6 +93,7 @@ impl Default for Preferences {
 			renderer: RendererPreference::Auto,
 			decorations: DecorationPreference::Auto,
 			window_frame: WindowFrame::Normal,
+			chrome_style: crate::ui::bevel::Look::Flat,
 		}
 	}
 }
@@ -142,6 +145,10 @@ impl Preferences {
 			renderer: RendererPreference::parse(value(text, "renderer")),
 			decorations: DecorationPreference::parse(value(text, "decorations")),
 			window_frame: WindowFrame::parse(value(text, "window_frame")),
+			chrome_style: value(text, "chrome_style")
+				.as_deref()
+				.and_then(crate::ui::bevel::Look::named)
+				.unwrap_or_default(),
 		}
 	}
 	pub fn load() -> Self {

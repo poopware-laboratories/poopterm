@@ -62,6 +62,7 @@ fn style(scale: usize) -> ButtonStyle {
 		background: 0x101010,
 		border: 0x808080,
 		accent: 0x3060ff,
+		look: crate::ui::bevel::Look::Flat,
 	}
 }
 
@@ -394,6 +395,7 @@ const STYLE: ButtonStyle = ButtonStyle {
 	background: 0x101010,
 	border: 0x808080,
 	accent: 0x3060ff,
+	look: crate::ui::bevel::Look::Flat,
 };
 
 /// A scene of one operation of every kind, 100 by 50.
@@ -700,6 +702,7 @@ mod bands {
 		background: 1,
 		border: 2,
 		accent: 3,
+		look: crate::ui::bevel::Look::Flat,
 	};
 
 	fn text(y: usize, clip: (usize, usize, usize, usize)) -> Command {

@@ -11,6 +11,7 @@ const STYLE: ButtonStyle = ButtonStyle {
 	background: 0,
 	border: 0,
 	accent: 0,
+	look: crate::ui::bevel::Look::Flat,
 };
 const NAV: usize = 100;
 

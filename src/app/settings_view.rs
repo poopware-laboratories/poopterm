@@ -17,7 +17,7 @@ use crate::render::{
 };
 use crate::ui::{
 	about::{Tone, about_lines},
-	chrome_colors::chrome_colors,
+	chrome_colors::{ChromeColors, chrome_colors},
 	settings_layout::{MAIN, MIN_HEIGHT},
 };
 
@@ -203,7 +203,10 @@ impl App {
 		let ascent = (self.ui_fonts.primary())
 			.horizontal_line_metrics(px)
 			.map_or(self.ascent, |metrics| metrics.ascent.round() as i32);
-		let colors = chrome_colors(&self.theme);
+		let colors = ChromeColors {
+			look: self.preferences.chrome_style,
+			..chrome_colors(&self.theme)
+		};
 		let mut pen = Pen {
 			fonts: &mut self.ui_fonts,
 			px,

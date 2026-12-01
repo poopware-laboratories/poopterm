@@ -29,6 +29,8 @@ fn bare(scale: usize) -> Header<'static> {
 			raised: 0,
 			fg: 0,
 			dim: 0,
+			accent: 0x3060ff,
+			look: crate::ui::bevel::Look::Flat,
 		},
 		tabs: Vec::new(),
 		buttons: Vec::new(),

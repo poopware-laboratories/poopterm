@@ -37,6 +37,7 @@ fn style(scale: usize) -> ButtonStyle {
 		background: 0x1e1e2e,
 		border: 0x9090a0,
 		accent: 0x3060ff,
+		look: crate::ui::bevel::Look::Flat,
 	}
 }
 

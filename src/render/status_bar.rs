@@ -1,10 +1,13 @@
 //! The status bar: flat, in the header's colors, with text at both ends.
 use super::{
 	glyphs::FontSet,
-	header::{Rect, Style, line},
+	header::{Edge, Rect, Style, draw_bar, line},
 	scene::Scene,
 };
-use crate::ui::ui_font::{ellipsize_to_width, text_width};
+use crate::ui::{
+	bevel::Look,
+	ui_font::{ellipsize_to_width, text_width},
+};
 
 pub(crate) struct StatusBar {
 	pub rect: Rect,
@@ -18,8 +21,12 @@ pub(crate) struct StatusBar {
 pub(crate) fn draw_status_bar(p: &mut Scene, fonts: &mut FontSet, bar: &StatusBar) {
 	let (x, y, width, height) = bar.rect;
 	let (scale, px, colors) = (bar.style.scale, bar.style.px, bar.style.colors);
-	p.rect(x, y, width, height, colors.bar);
-	p.rect(x, y, width, scale, colors.separator);
+	if colors.look == Look::Bevel {
+		draw_bar(p, bar.rect, scale, colors.bar, Edge::Above);
+	} else {
+		p.rect(x, y, width, height, colors.bar);
+		p.rect(x, y, width, scale, colors.separator);
+	}
 	let (line_height, ascent) = line(fonts, px);
 	let top = y + height.saturating_sub(line_height) / 2;
 	let (padding, gap) = (12 * scale, 24 * scale);

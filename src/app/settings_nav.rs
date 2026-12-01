@@ -6,10 +6,16 @@ use super::{
 };
 use crate::{
 	render::{
+		bevel::{glossy, relief},
 		blend::blend,
+		header::edge_of,
 		scene::{Rect, Scene},
 	},
-	ui::{chrome_colors::ChromeColors, metrics::Corner},
+	ui::{
+		bevel::{Look, dark, gloss_base, ink_on, raised},
+		chrome_colors::ChromeColors,
+		metrics::Corner,
+	},
 };
 
 /// The sidebar's width, in logical pixels.
@@ -97,12 +103,23 @@ pub(super) fn compose_nav(
 			&& cursor.1 < (y + h) as f64;
 		p.focusable((x, y, w, h));
 		let open = item == page;
-		if open {
-			p.round_rect(x, y, w, h, radius, blend(colors.chrome, fg, 36));
-		} else if under {
-			p.round_rect(x, y, w, h, radius, colors.hover);
+		let bevel = colors.look == Look::Bevel;
+		let selection = gloss_base(colors.chrome, colors.accent);
+		match (open, under, bevel) {
+			(true, _, true) => glossy(p, (x, y, w, h), radius, (selection, edge_of(selection)), s),
+			(true, _, false) => p.round_rect(x, y, w, h, radius, blend(colors.chrome, fg, 36)),
+			(false, true, true) => {
+				let face = raised(colors.hover, dark(colors.chrome));
+				relief(p, (x, y, w, h), radius, face, s);
+			}
+			(false, true, false) => p.round_rect(x, y, w, h, radius, colors.hover),
+			(false, false, _) => {}
 		}
-		let color = if open { fg } else { colors.muted };
+		let color = match (open, bevel) {
+			(true, true) => ink_on(selection),
+			(true, false) => fg,
+			(false, _) => colors.muted,
+		};
 		pen.tinted(p, x + 12 * s, y / s + 8, label, 0.82, color);
 	}
 }

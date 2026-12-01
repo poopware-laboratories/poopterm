@@ -1,6 +1,8 @@
 //! Application state and the winit event loop.
 mod actions;
 mod canvas;
+#[cfg(test)]
+mod chrome_mockup_tests;
 mod closing;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod decorations;

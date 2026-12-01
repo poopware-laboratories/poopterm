@@ -9,7 +9,7 @@ use super::{
 use crate::{
 	render::scene::Command,
 	theme::{Theme, ThemeKind},
-	ui::chrome_colors::chrome_colors,
+	ui::chrome_colors::{ChromeColors, chrome_colors},
 };
 
 const PAGES: [SettingsPage; 8] = [
@@ -404,4 +404,59 @@ fn the_center_of_a_focused_item_opens_its_page() {
 			);
 		}
 	}
+}
+
+/// The pixels of a sidebar drawn in `look` with the main page open and the
+/// pointer over the item at `hovered`, on the light theme.
+fn painted(look: crate::ui::bevel::Look, hovered: usize) -> (Vec<u32>, (usize, usize)) {
+	use crate::render::{glyphs::FontSet, painter::Painter, scene::Scene};
+	let theme = Theme::from_kind(ThemeKind::MacOsLight);
+	let colors = ChromeColors {
+		look,
+		..chrome_colors(&theme)
+	};
+	let (x, y, _, h) = item_rect(hovered, 1);
+	let cursor = ((x + 4) as f64, (y + h / 2) as f64);
+	let commands = record(1, |pen, p, _| {
+		compose_nav(pen, p, (SettingsPage::Main, cursor), (&colors, theme.fg))
+	});
+	let size = (NAV_WIDTH + 20, 600);
+	let mut scene = Scene::new(size.0, size.1);
+	scene.commands = commands;
+	let mut pixels = vec![0; size.0 * size.1];
+	let fonts = &mut FontSet::new(
+		crate::fonts::Font::from_bytes(crate::fonts::BUNDLED, 0).unwrap(),
+		Vec::new(),
+	);
+	scene.replay(&mut Painter::new(&mut pixels, size.0, size.1), fonts);
+	(pixels, size)
+}
+
+#[test]
+fn the_bevelled_sidebar_glosses_the_open_page_in_the_accent() {
+	use crate::ui::bevel::Look;
+	let (pixels, (width, _)) = painted(Look::Bevel, 3);
+	let (x, y, w, h) = item_rect(0, 1);
+	let middle = pixels[(y + h / 2 + 2) * width + x + w - 8];
+	assert!(
+		middle & 0xff > (middle >> 16) + 0x30,
+		"{middle:06x}: the open page is blue"
+	);
+	let (flat, _) = painted(Look::Flat, 3);
+	let flat_middle = flat[(y + h / 2 + 2) * width + x + w - 8];
+	assert!(
+		flat_middle & 0xff <= (flat_middle >> 16) + 8,
+		"{flat_middle:06x}: flat stays gray"
+	);
+}
+
+#[test]
+fn the_bevelled_sidebar_raises_the_item_under_the_pointer() {
+	use crate::ui::bevel::Look;
+	let (pixels, (width, _)) = painted(Look::Bevel, 3);
+	let (x, y, w, h) = item_rect(3, 1);
+	let column = x + w - 8;
+	let top = crate::ui::contrast::luminance(pixels[(y + 1) * width + column]);
+	let bottom = crate::ui::contrast::luminance(pixels[(y + h - 2) * width + column]);
+	assert!(top > bottom, "lit on top: {top:.3} vs {bottom:.3}");
 }
