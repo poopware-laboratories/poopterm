@@ -23,7 +23,7 @@ impl App {
 		use crate::input::touch::{Action, phase};
 		// A tap outside a sheet (Settings on a phone) closes it, as there
 		// is no window button to.
-		if cfg!(target_os = "ios") && self.settings_window.is_some() {
+		if self.touch_ui() && self.settings_window.is_some() {
 			if self
 				.touches
 				.event(phase(touch.phase), touch.id, (0.0, 0.0))
@@ -41,15 +41,12 @@ impl App {
 		{
 			return self.press_bar_key(event_loop, key);
 		}
-		// pr-check: window glue: a terminal tap restores the keyboard after it was dismissed
-		#[cfg(target_os = "ios")]
+		// A tap on the terminal raises the on-screen keyboard.
 		if let Some(Action::Click(x, y)) = action
 			&& self.point_at(x, y).is_some()
-			&& let Some(window) = &self.window
 		{
-			window.set_ime_allowed(true);
+			self.tap_grid();
 		}
-		// pr-check: end window glue
 		// pr-check: window glue: replays a tap or drag as the mouse events a window sends
 		match action {
 			Some(Action::Click(x, y)) => {
@@ -495,8 +492,8 @@ impl App {
 	/// The key of the bar above the on-screen keyboard at `point`, while
 	/// the bar shows.
 	fn bar_key_at(&self, (x, y): (f64, f64)) -> Option<crate::ui::key_bar::BarKey> {
-		use crate::ui::key_bar::{key_at, key_rects, shown, strip};
-		if !shown(cfg!(target_os = "ios"), self.safe.1, self.home) || x < 0.0 || y < 0.0 {
+		use crate::ui::key_bar::{key_at, key_rects, strip};
+		if !self.key_bar_shown() || x < 0.0 || y < 0.0 {
 			return None;
 		}
 		let size = (self.width as usize, self.height as usize);

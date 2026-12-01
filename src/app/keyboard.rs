@@ -38,12 +38,41 @@ impl App {
 			repeat: event.repeat,
 			numpad: event.location == KeyLocation::Numpad,
 		};
+		self.type_with_bar(event_loop, &typed);
+	}
+
+	/// Text an input method or the on-screen keyboard committed: typed key
+	/// by key while an overlay takes typing or the key bar's Ctrl holds,
+	/// else sent to the terminal.
+	pub(super) fn type_committed(&mut self, event_loop: &ActiveEventLoop, text: &str) {
+		use crate::input::commit::{Commit, route};
+		let overlay = self.command_palette
+			|| self.search_active
+			|| self.closing.is_some()
+			|| self.hint_mode.is_some();
+		match route(text, overlay || self.key_bar.ctrl()) {
+			Commit::Bytes(bytes) => self.write_input(&bytes),
+			Commit::Keys(keys) => {
+				for key in keys {
+					let typed = Typed {
+						key,
+						repeat: false,
+						numpad: false,
+					};
+					self.type_with_bar(event_loop, &typed);
+				}
+			}
+		}
+	}
+
+	/// Types `typed` with the modifiers held, and the key bar's Ctrl.
+	fn type_with_bar(&mut self, event_loop: &ActiveEventLoop, typed: &Typed) {
 		// The key bar's Ctrl, held for this key (iOS); iOS reports no
 		// modifiers of its own, so they go back to none after it.
 		let held = self.mods;
 		self.mods = self.key_bar.take(&typed.key, held);
 		let latched = self.mods != held;
-		self.handle_typed(event_loop, &typed);
+		self.handle_typed(event_loop, typed);
 		if latched {
 			self.mods = held;
 			self.request_redraw();
@@ -326,13 +355,8 @@ impl App {
 		self.request_redraw();
 	}
 
-	fn hide_keyboard(&self) {
-		// pr-check: window glue: resigns the UIKit terminal input view
-		#[cfg(target_os = "ios")]
-		if let Some(window) = &self.window {
-			window.set_ime_allowed(false);
-		}
-		// pr-check: end window glue
+	fn hide_keyboard(&mut self) {
+		self.with_phone(|phone| phone.asked = false);
 	}
 
 	/// Activates the selected palette row using the same key path as Return.

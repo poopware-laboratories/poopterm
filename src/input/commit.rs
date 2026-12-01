@@ -31,6 +31,40 @@ pub(crate) fn commit_bytes(text: &str) -> Vec<u8> {
 	bytes
 }
 
+/// The most characters of one commit typed key by key; an overlay's field
+/// holds far fewer.
+pub(crate) const MAX_KEYS: usize = 256;
+
+/// Where committed text goes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Commit {
+	/// To the terminal, as these bytes.
+	Bytes(Vec<u8>),
+	/// Typed as these keys, one by one.
+	Keys(Vec<Key>),
+}
+
+/// Committed `text` as bytes for the terminal, or, `as_keys` (an overlay
+/// takes typing, or the key bar's Ctrl holds), as keys: on Wayland the
+/// on-screen keyboard commits each letter as text, not as a key.
+pub(crate) fn route(text: &str, as_keys: bool) -> Commit {
+	if !as_keys {
+		return Commit::Bytes(commit_bytes(text));
+	}
+	let mut keys = Vec::new();
+	let mut chars = text.chars().peekable();
+	while let Some(ch) = chars.next() {
+		if keys.len() == MAX_KEYS {
+			break;
+		}
+		if ch == '\r' && chars.peek() == Some(&'\n') {
+			continue;
+		}
+		keys.push(soft_key(Key::Character(ch.to_string().into())));
+	}
+	Commit::Keys(keys)
+}
+
 #[cfg(test)]
 #[path = "commit_tests.rs"]
 mod tests;

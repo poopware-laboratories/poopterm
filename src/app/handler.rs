@@ -14,15 +14,20 @@ impl ApplicationHandler<UserEvent> for App {
 			return;
 		}
 
+		// Before the window: a phone's window has no minimum size.
+		self.sense_outputs(event_loop.available_monitors());
 		let attrs = crate::platform::identify(Window::default_attributes()).with_title("💩 poopterm");
 		// Where opacity is drawn per pixel, the window takes alpha from the
 		// start, so opacity changes apply at once.
 		let attrs = attrs.with_transparent(crate::render::translucency::PER_PIXEL);
 		// A desktop window starts at a size; on iOS it fills the screen.
 		#[cfg(not(target_os = "ios"))]
-		let attrs = attrs
-			.with_inner_size(winit::dpi::LogicalSize::new(900.0, 560.0))
-			.with_min_inner_size(winit::dpi::LogicalSize::new(480.0, 240.0));
+		let mut attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(900.0, 560.0));
+		#[cfg(not(target_os = "ios"))]
+		{
+			let least = crate::ui::touch_ui::min_window_size(self.touch_ui());
+			attrs.min_inner_size = least.map(|(w, h)| winit::dpi::LogicalSize::new(w, h).into());
+		}
 
 		// On macOS, keep the native frame so the traffic lights exist,
 		// but make the title bar transparent and hide the title text.
@@ -76,9 +81,9 @@ impl ApplicationHandler<UserEvent> for App {
 			});
 		}
 		// pr-check: end window glue
-		// A desktop window fits the first grid; on iOS the screen is the size.
+		// A desktop window fits the first grid; on a phone the screen is the size.
 		#[cfg(not(target_os = "ios"))]
-		{
+		if !self.touch_ui() {
 			let (width, height) = self.layout().window_size((cols, rows), (self.cw, self.ch));
 			let size = winit::dpi::PhysicalSize::new(width as u32, height as u32);
 			let _ = self.window.as_ref().unwrap().request_inner_size(size);
@@ -94,6 +99,8 @@ impl ApplicationHandler<UserEvent> for App {
 
 		let s = self.window.as_ref().unwrap().inner_size();
 		self.resize(s.width, s.height);
+		// A phone starts with its keyboard up, ready to type.
+		self.with_phone(|phone| phone.asked = phone.active());
 	}
 
 	fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -137,24 +144,29 @@ impl ApplicationHandler<UserEvent> for App {
 			}
 			// pr-check: end window glue
 			WindowEvent::MouseWheel { delta, .. } => self.handle_mouse_wheel(delta),
-			WindowEvent::Ime(Ime::Commit(text)) => {
-				let bytes = crate::input::commit::commit_bytes(&text);
-				self.write_input(&bytes);
-			}
+			WindowEvent::Ime(Ime::Commit(text)) => self.type_committed(event_loop, &text),
 			WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
 				if let Some(recorder) = &mut self.frame_stats {
 					recorder.stats.key(Instant::now());
 				}
 				self.handle_key(event_loop, event)
 			}
-			WindowEvent::CursorMoved { position, .. } => self.handle_cursor_moved(position),
+			WindowEvent::CursorMoved { position, .. } => {
+				// A mouse or touchpad: touches do not move the pointer.
+				self.with_phone(|phone| phone.device.seen.pointer = true);
+				self.handle_cursor_moved(position)
+			}
 			WindowEvent::MouseInput { state, button, .. } => {
 				self.handle_mouse_input(event_loop, state, button)
 			}
-			WindowEvent::Touch(touch) => self.handle_touch(event_loop, touch),
+			WindowEvent::Touch(touch) => {
+				self.with_phone(|phone| phone.device.seen.touch = true);
+				self.handle_touch(event_loop, touch)
+			}
 			WindowEvent::Resized(size) => self.resize(size.width, size.height),
 			// pr-check: window glue: winit sends this when the window moves to another output or its scale changes
 			WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+				self.sense_outputs(event_loop.available_monitors());
 				let (width, height) = rescaled((self.width, self.height), self.sized_for, scale_factor);
 				self.apply_scale();
 				self.resize(width, height);

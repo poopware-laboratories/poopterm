@@ -167,20 +167,44 @@ fn the_hide_key_has_an_explicit_keyboard_dismiss_action() {
 }
 
 #[test]
-fn the_bar_shows_only_on_ios_with_the_keyboard_up() {
+fn the_bar_shows_only_in_the_touch_ui_with_the_keyboard_up() {
+	let up = Keyboard::Inset {
+		bottom: 1000,
+		home: 102,
+	};
 	assert!(
-		shown(true, 1000, 102),
+		shown(true, up),
 		"the keyboard covers more than the home indicator"
 	);
-	assert!(
-		!shown(true, 102, 102),
-		"only the home indicator: keyboard away"
+	let away = Keyboard::Inset {
+		bottom: 102,
+		home: 102,
+	};
+	assert!(!shown(true, away), "only the home indicator: keyboard away");
+	assert!(!shown(false, up), "a desktop has a keyboard of its own");
+	assert!(!shown(true, Keyboard::Inset { bottom: 0, home: 0 }));
+	assert!(shown(true, Keyboard::Asked(true)), "a Wayland phone");
+	assert!(!shown(true, Keyboard::Asked(false)), "hidden with its key");
+	assert!(!shown(false, Keyboard::Asked(true)));
+}
+
+#[test]
+fn the_keyboard_is_known_by_its_inset_where_the_system_reports_one() {
+	assert_eq!(
+		Keyboard::of(true, (1000, 102), false),
+		Keyboard::Inset {
+			bottom: 1000,
+			home: 102
+		},
+		"iOS: what was asked does not matter, the inset does"
 	);
-	assert!(
-		!shown(false, 1000, 102),
-		"a desktop has a keyboard of its own"
+	assert_eq!(
+		Keyboard::of(false, (0, 0), true),
+		Keyboard::Asked(true),
+		"Wayland fits the window above the keyboard and reports nothing"
 	);
-	assert!(!shown(true, 0, 0));
+	assert!(!Keyboard::of(false, (1000, 102), false).up());
+	assert!(Keyboard::of(true, (1000, 102), false).up());
 }
 
 #[test]
@@ -192,13 +216,14 @@ fn every_key_has_a_short_label() {
 
 #[test]
 fn the_bar_adds_its_height_to_the_bottom_only_while_it_shows() {
-	assert_eq!(bottom_with_bar(true, 1000, 102, 3), 1000 + 44 * 3);
-	assert_eq!(bottom_with_bar(true, 102, 102, 3), 102, "keyboard away");
+	assert_eq!(bottom_with_bar(true, 1000, 3), 1000 + 44 * 3);
+	assert_eq!(bottom_with_bar(false, 102, 3), 102, "keyboard away");
 	assert_eq!(
-		bottom_with_bar(false, 1000, 102, 2),
-		1000,
-		"not on a desktop"
+		bottom_with_bar(true, 0, 2),
+		88,
+		"a Wayland phone: no inset of its own"
 	);
+	assert_eq!(bottom_with_bar(false, 0, 2), 0, "a desktop");
 }
 
 #[test]
