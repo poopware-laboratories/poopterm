@@ -396,3 +396,20 @@ fn chrome_style_is_read_from_the_config() {
 		Look::Flat
 	);
 }
+
+#[test]
+fn a_bars_face_never_shades_toward_its_text() {
+	use super::bevel::bar_light;
+	// Light text on a dark bar: the face only darkens. Dark text on a
+	// light bar: the face only lightens.
+	for bar in [0x000000, 0x1c140c, 0x2a2a2a, 0x24273a] {
+		let light = bar_light(bar, true);
+		assert_eq!(light.top, bar, "{bar:06x}");
+		assert!(luminance(light.bottom) <= luminance(bar), "{bar:06x}");
+	}
+	for bar in [0xe8e8ec, 0xf6f6f6, 0xfaf4ed] {
+		let light = bar_light(bar, false);
+		assert_eq!(light.bottom, bar, "{bar:06x}");
+		assert!(luminance(light.top) >= luminance(bar), "{bar:06x}");
+	}
+}

@@ -24,12 +24,12 @@ use crate::{
 	},
 };
 
-fn fonts() -> FontSet {
+pub(super) fn fonts() -> FontSet {
 	FontSet::new(Font::from_bytes(BUNDLED, 0).unwrap(), Vec::new())
 }
 
 /// Every built-in theme.
-fn themes() -> Vec<Theme> {
+pub(super) fn themes() -> Vec<Theme> {
 	let mut kinds = vec![ThemeKind::MacOsDark];
 	while kinds.last().unwrap().next() != ThemeKind::MacOsDark {
 		kinds.push(kinds.last().unwrap().next());
@@ -37,7 +37,7 @@ fn themes() -> Vec<Theme> {
 	kinds.into_iter().map(Theme::from_kind).collect()
 }
 
-fn info(title: &str) -> TabInfo {
+pub(super) fn info(title: &str) -> TabInfo {
 	TabInfo {
 		title: title.to_owned(),
 		style: Default::default(),
@@ -54,7 +54,7 @@ fn inside((x, y, w, h): Rect, (bx, by, bw, bh): Rect) -> bool {
 /// Checks that nothing in `scene` reaches outside `bounds`: shapes by
 /// their rectangle, clipped text by its clip, and other text by its advance
 /// and line height.
-fn assert_inside(scene: &Scene, bounds: Rect, what: &str) {
+pub(super) fn assert_inside(scene: &Scene, bounds: Rect, what: &str) {
 	let fonts = &mut fonts();
 	let whole = (0, 0, scene.width, scene.height);
 	assert!(!scene.commands.is_empty(), "{what}: nothing recorded");
@@ -81,7 +81,7 @@ fn assert_inside(scene: &Scene, bounds: Rect, what: &str) {
 	}
 }
 
-fn texts(scene: &Scene) -> Vec<&str> {
+pub(super) fn texts(scene: &Scene) -> Vec<&str> {
 	let mut texts = Vec::new();
 	for command in &scene.commands {
 		if let Command::Text { text, .. } = command {

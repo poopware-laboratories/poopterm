@@ -222,12 +222,14 @@ pub(crate) struct BarLight {
 	pub edge: u32,
 }
 
-/// The lighting of a bar of the chrome in `bar`.
+/// The lighting of a bar of the chrome in `bar`. Its face shades only away
+/// from its text, darker down a dark bar and lighter up a light one, so
+/// text keeps at least the contrast it has on the flat bar.
 pub(crate) fn bar_light(bar: u32, dark: bool) -> BarLight {
 	let (highlight, top, bottom, edge) = if dark {
-		(18, 10, 10, 55)
+		(18, 0, 12, 55)
 	} else {
-		(75, 45, 5, 22)
+		(75, 45, 0, 22)
 	};
 	BarLight {
 		highlight: toward(bar, WHITE, highlight),

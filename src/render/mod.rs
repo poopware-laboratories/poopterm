@@ -4,6 +4,8 @@ pub(crate) mod background;
 pub(crate) mod bevel;
 #[cfg(test)]
 mod bevel_look_tests;
+#[cfg(test)]
+pub(crate) mod bevel_scene_tests;
 pub(crate) mod blend;
 pub(crate) mod boxdraw;
 pub(crate) mod cell_joins;

@@ -25,6 +25,8 @@ mod facts_tests;
 pub(crate) mod mtl;
 pub(crate) mod quads;
 #[cfg(test)]
+mod quads_bevel_tests;
+#[cfg(test)]
 mod quads_chrome_tests;
 #[cfg(test)]
 mod quads_icon_tests;
