@@ -111,9 +111,17 @@ def prepare(root, today, messages):
     package = tomllib.loads(manifest)['package']
     old = package['version']
     new = next_version(old, today)
-    codename = package['metadata']['poopterm']['codename']
+    metadata = package['metadata']['poopterm']
+    codename = metadata['codename']
     if old.rsplit('.', 1)[0] != new.rsplit('.', 1)[0]:
         previous = codename
+        # A name chosen ahead (next-codename) is used for one new month, then removed.
+        chosen = metadata.get('next-codename')
+        if chosen is not None:
+            if not chosen.strip():
+                raise ValueError('next-codename is blank')
+            codename = chosen.strip()
+            manifest = re.sub(r'(?m)^next-codename\s*=.*\n?', '', manifest, count=1)
         while codename == previous:
             codename = f"{secrets.choice(['Cosmic', 'Disco', 'Turbo', 'Velvet', 'Lunar', 'Electric'])} {secrets.choice(['Beetle', 'Moth', 'Gecko', 'Wombat', 'Otter', 'Fly'])}"
     manifest, count = re.subn(r'(?m)^(version\s*=\s*)"' + re.escape(old) + r'"',
