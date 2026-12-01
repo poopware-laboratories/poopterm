@@ -11,6 +11,7 @@ impl Term {
 	pub(super) fn set_protection(&mut self, mode: u16) {
 		if matches!(mode, 0..=2) {
 			self.protected = mode == 1;
+			self.iso_guard = false;
 			self.update_active_extra();
 		}
 	}

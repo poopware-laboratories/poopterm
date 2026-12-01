@@ -334,6 +334,7 @@ impl Term {
 			's' if self.lr_margin_mode => self.set_lr_margins(p(0, 1), p(1, self.cols as u16)),
 			's' => self.save_cursor(),
 			'u' => self.restore_cursor(),
+			'J' if self.iso_guard && raw0 <= 2 => self.guarded_erase_display(raw0),
 			'J' => match raw0 {
 				0 => {
 					let from = self.idx(self.cx, self.cy);
@@ -347,6 +348,7 @@ impl Term {
 				3 => self.clear_scrollback(),
 				_ => {}
 			},
+			'K' if self.iso_guard => self.guarded_erase_line(raw0),
 			'K' => self.erase_line(raw0),
 			'@' | 'P' if self.has_lr_margins() => self.edit_characters(p(0, 1), action == '@'),
 			'@' => {
@@ -365,6 +367,7 @@ impl Term {
 				self.grid[self.cy].copy_within(x + count..cols, x);
 				self.clear_row(self.cy, cols - count, cols);
 			}
+			'X' if self.iso_guard => self.guarded_erase_chars(p(0, 1).min(self.cols - self.cx)),
 			'X' => {
 				let count = p(0, 1).min(self.cols - self.cx);
 				self.clear_row(self.cy, self.cx, self.cx + count);
@@ -510,6 +513,7 @@ impl Term {
 		self.charsets = [false; 2];
 		self.active_charset = 0;
 		self.protected = false;
+		self.iso_guard = false;
 		self.reset_style();
 		self.update_active_extra();
 		self.saved_cursor = None;
