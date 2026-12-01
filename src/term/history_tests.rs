@@ -64,16 +64,17 @@ fn history_stays_aligned_with_line_numbers_while_evicting() {
 }
 
 #[test]
-fn narrowing_then_widening_pads_old_history_to_the_new_width() {
+fn narrowing_then_widening_rewraps_history_and_pads_it_to_the_width() {
 	let mut t = terminal(6, 1);
 	feed(&mut t, b"abcdef\r\n");
 	t.resize(3, 1);
 	t.resize(5, 1);
+	assert_eq!(lines(&t), ["abcde", "f"]);
 	let mut frame = Frame::default();
 	t.scroll_view(1);
 	t.snapshot(&mut frame);
 	let shown: String = frame.row(0).iter().map(|cell| cell.ch).collect();
-	assert_eq!(shown, "abc  ");
+	assert_eq!(shown, "f    ");
 }
 
 #[test]
@@ -204,11 +205,11 @@ fn a_wide_character_at_the_end_of_a_row_keeps_its_spacer() {
 }
 
 #[test]
-fn narrowing_truncates_history_to_the_new_width() {
+fn narrowing_rewraps_history_to_the_new_width() {
 	let mut t = terminal(8, 1);
 	feed(&mut t, b"abcdefgh\r\nab\r\n");
 	t.resize(4, 1);
-	assert_eq!(lines(&t), ["abcd", "ab"]);
+	assert_eq!(lines(&t), ["abcd", "efgh", "ab"]);
 	assert!((0..t.scrollback.len()).all(|row| t.row_cells(row).is_some_and(|c| c.len() <= 4)));
 }
 

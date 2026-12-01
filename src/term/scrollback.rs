@@ -99,10 +99,12 @@ impl Scrollback {
 		self.lines.drain(..count.min(self.lines.len()));
 	}
 
-	/// Shortens rows longer than `cols`, after the terminal narrows.
+	/// Shortens rows longer than `cols`, after the terminal narrows without
+	/// reflowing; cut rows no longer continue on the next.
 	pub(crate) fn truncate_cols(&mut self, cols: usize) {
 		for line in &mut self.lines {
 			line.len = line.len.min(cols as u32);
+			line.wrapped = false;
 		}
 	}
 

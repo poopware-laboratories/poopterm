@@ -224,6 +224,10 @@ impl Grid {
 	/// Resizes to `cols` × `rows`, keeping the top-left content.
 	pub(crate) fn resize(&mut self, cols: usize, rows: usize, blank: Cell) {
 		self.normalize();
+		// Cut rows no longer continue on the next.
+		if cols != self.cols {
+			self.wrapped.fill(false);
+		}
 		self.rows.truncate(rows);
 		for row in &mut self.rows {
 			row.resize(cols, blank);

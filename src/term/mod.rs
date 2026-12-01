@@ -94,6 +94,11 @@ mod pty_harness_tests;
 mod recolor;
 #[cfg(test)]
 mod recolor_tests;
+mod reflow;
+#[cfg(test)]
+mod reflow_resize_tests;
+#[cfg(test)]
+mod reflow_tests;
 #[cfg(test)]
 mod report_tests;
 mod resize;

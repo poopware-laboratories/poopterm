@@ -433,6 +433,11 @@ impl App {
 		}
 		// Also reached after font, wallpaper and settings changes.
 		self.canvas.invalidate();
+		// pr-check: window glue: a new size reflows the lines a selection points into
+		if (w.max(1), h.max(1)) != (self.width, self.height) {
+			self.selection = None;
+		}
+		// pr-check: end window glue
 		self.width = w.max(1);
 		self.height = h.max(1);
 		// pr-check: window glue: the system's insets as the real window reports them

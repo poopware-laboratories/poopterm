@@ -241,6 +241,17 @@ impl ShellIntegration {
 		(row >= primary).then(|| secondary.copied().unwrap_or(primary))
 	}
 
+	/// Moves every remembered absolute row through `map`, after a reflow
+	/// renumbered the lines.
+	pub fn remap_rows(&mut self, map: impl Fn(usize) -> usize) {
+		for marker in &mut self.markers {
+			marker.row = map(marker.row);
+		}
+		for row in &mut self.secondary {
+			*row = map(*row);
+		}
+	}
+
 	/// Records a mark at absolute `row`, leaving the phase alone.
 	pub fn set_mark(&mut self, row: usize, col: usize) {
 		let phase = self.phase;
