@@ -23,10 +23,11 @@ sha256sums=('SKIP')
 
 prepare() {
 	cd "$pkgname"
-	# The nightly toolchain lives in $srcdir, so building changes nothing in $HOME.
+	# The tag's pinned nightly (rust-toolchain.toml) lives in $srcdir, so
+	# building changes nothing in $HOME.
 	export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo"
-	rustup toolchain install nightly --profile minimal
-	rustup run nightly cargo fetch --locked
+	rustup toolchain install --profile minimal
+	cargo fetch --locked
 }
 
 build() {
@@ -34,7 +35,7 @@ build() {
 	export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo"
 	# makepkg.conf's RUSTFLAGS replace .cargo/config.toml; build.sh adds its
 	# x86-64-v2 level back.
-	rustup run nightly sh scripts/build.sh --release --frozen
+	sh scripts/build.sh --release --frozen
 }
 
 check() {

@@ -28,13 +28,19 @@ cargo test --profile fast               # near release speed, rebuilds in second
 cargo test --release -- --ignored --nocapture parser_throughput   # parser benchmark
 ```
 
-- Toolchain: **nightly** (pinned by `rust-toolchain.toml`) for `portable_simd`.
+- Toolchain: a dated **nightly** (`nightly-YYYY-MM-DD`, pinned by
+  `rust-toolchain.toml`) for `portable_simd`. CI, the packages and the
+  Homebrew formula all build with it. Move the date in a pull request of its
+  own (`build(toolchain): move to nightly-…`); CI's Rust caches start over
+  with each new pin.
 - Formatting: hard tabs, width 100 (`rustfmt.toml`). Always run `cargo fmt`.
 - Linux build deps: `pkg-config libx11-dev libxkbcommon-dev libwayland-dev`.
 - CI (`.github/workflows/ci.yml`) runs fmt, test and clippy (including
-  clippy for FreeBSD) on Linux and macOS, a release build on macOS and in the
-  Debian, Fedora and Arch package jobs, and the tests and a debug build in a
-  FreeBSD VM and on Alpine (musl). All must pass.
+  clippy for FreeBSD) on Linux; test, clippy and the iOS app (a fat LTO
+  release build) in one macOS job, since the free plan runs few macOS jobs
+  at a time; release builds in the Debian, Fedora and Arch package jobs; and
+  the tests and a debug build in a FreeBSD VM and on Alpine (musl). All must
+  pass: the ruleset requires `CI passed`, which waits for every job.
 - **Platform-gated code** (`#[cfg(target_os = ...)]`) is not compiled on your
   host. Before committing such changes, check the other targets too:
   `rustup target add aarch64-apple-darwin x86_64-unknown-freebsd`, then

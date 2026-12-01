@@ -15,8 +15,9 @@ By taking part you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Getting set up
 
 1. Install Rust with [rustup](https://rustup.rs). The repository pins a
-   **nightly** toolchain in `rust-toolchain.toml` (needed for
-   `portable_simd`); rustup picks it up automatically.
+   dated **nightly** toolchain in `rust-toolchain.toml` (needed for
+   `portable_simd`); `rustup toolchain install` in the checkout installs
+   it, and rustup picks it up from then on.
 2. Install the platform build dependencies:
    - Linux: `pkg-config libx11-dev libxkbcommon-dev libwayland-dev`
      (Debian/Ubuntu names; see the README for Fedora and others).

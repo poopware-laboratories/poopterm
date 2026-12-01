@@ -12,8 +12,10 @@ class Poopterm < Formula
   def install
     ENV["RUSTUP_HOME"] = (buildpath/".rustup").to_s
     ENV["CARGO_HOME"] = (buildpath/".cargo").to_s
-    system "rustup", "toolchain", "install", "nightly", "--profile", "minimal"
-    system "rustup", "run", "nightly", "cargo", "build", "--release", "--locked"
+    # The nightly the tag pins.
+    toolchain = (buildpath/"rust-toolchain.toml").read[/^channel = "([^"]+)"/, 1]
+    system "rustup", "toolchain", "install", toolchain, "--profile", "minimal"
+    system "rustup", "run", toolchain, "cargo", "build", "--release", "--locked"
     unless OS.mac?
       bin.install "target/release/poopterm"
       (share/"doc/poopterm").install "THIRD_PARTY_NOTICES"
