@@ -59,6 +59,9 @@ impl Term {
 			b'>' => self.application_keypad = false,
 			b'6' => self.back_index(),
 			b'9' => self.forward_index(),
+			// SPA and EPA: start and end an ISO guarded area.
+			b'V' => self.start_guarded_area(),
+			b'W' => self.end_guarded_area(),
 			b'7' => self.save_cursor(),
 			b'8' => self.restore_cursor(),
 			_ => {}
