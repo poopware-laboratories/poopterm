@@ -21,7 +21,8 @@ Poopterm handles real-world output at 67–280 MB/s end to end (126 MB/s
 overall, images included) on a low-power laptop CPU, within 10% of what
 the kernel's PTY itself delivers on 13 of 17 workloads; see
 [performance](docs/performance.md). It runs on Linux, macOS and FreeBSD,
-and on [iPhone and iPad](#iphone-and-ipad) as a sideloaded app.
+on [Linux phones](#linux-phones-and-tablets), and on
+[iPhone and iPad](#iphone-and-ipad) as a sideloaded app.
 Terminal compatibility is growing and is not yet a complete xterm
 implementation; see [protocols and compatibility](docs/protocols.md).
 
@@ -136,6 +137,17 @@ that the release workflow built them from the tagged commit:
 ```sh
 gh attestation verify poopterm_26.11.0-1_amd64.deb --repo poopware-laboratories/poopterm
 ```
+
+## Linux phones and tablets
+
+On postmarketOS, Mobian, Droidian and other mobile Linux systems (Phosh,
+Plasma Mobile, Sxmo, on Wayland), the same build that runs on a desktop
+switches to a phone UI when the screen is phone-sized or touched without a
+mouse: tap the terminal to raise the on-screen keyboard (squeekboard or
+Maliit), and use the key bar above it for Esc, Ctrl, Tab and the arrows.
+A finger dragging scrolls, and a tap clicks. `touch_ui = "on"` or `"off"`
+in the [config file](docs/configuration.md#config-file) forces it either way.
+Build it from source on the device, or cross-compile for `aarch64`.
 
 ## iPhone and iPad
 

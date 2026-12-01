@@ -30,6 +30,7 @@ mod mouse_tabs;
 mod notifications;
 mod output;
 mod panes;
+mod phone;
 mod present_bands;
 #[cfg(test)]
 mod present_bands_property_tests;
@@ -219,6 +220,8 @@ pub(crate) struct App {
 	settings_scroll: usize,
 	/// The keys above a phone's on-screen keyboard, and whether Ctrl holds.
 	key_bar: crate::ui::key_bar::KeyBar,
+	/// The touch UI: whether it shows, and the on-screen keyboard asked for.
+	phone: crate::ui::touch_ui::Phone,
 	held_button: Option<MouseButtonCode>,
 	/// `TERM` and terminfo path for new shells.
 	term_env: crate::terminfo::TermEnv,
@@ -367,8 +370,7 @@ impl App {
 	/// system's (home indicator, keyboard) and the key bar above the
 	/// keyboard while it shows.
 	pub(super) fn bottom_inset(&self) -> usize {
-		let ios = cfg!(target_os = "ios");
-		crate::ui::key_bar::bottom_with_bar(ios, self.safe.1, self.home, self.scale())
+		crate::ui::key_bar::bottom_with_bar(self.key_bar_shown(), self.safe.1, self.scale())
 	}
 
 	/// The grid's place in the window with the current chrome and settings.
@@ -560,6 +562,14 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		settings_touches: Default::default(),
 		settings_scroll: 0,
 		key_bar: Default::default(),
+		phone: crate::ui::touch_ui::Phone {
+			setting: preferences.touch_ui,
+			device: crate::ui::touch_ui::Device {
+				phone_os: cfg!(target_os = "ios"),
+				..Default::default()
+			},
+			asked: false,
+		},
 		held_button: None,
 		term_env,
 		scroll: ScrollAccumulator::default(),

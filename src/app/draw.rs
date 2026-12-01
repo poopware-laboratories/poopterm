@@ -209,11 +209,11 @@ impl App {
 		self.draw_key_bar(p, scale, ui);
 	}
 
-	/// The keys above a phone's on-screen keyboard, while it is up (iOS):
+	/// The keys above a phone's on-screen keyboard, while it is up:
 	/// Ctrl lit while it holds.
 	pub(super) fn draw_key_bar(&mut self, p: &mut impl Pen, scale: usize, ui: UiFont) {
-		use crate::ui::key_bar::{KEYS, key_rects, shown, strip};
-		if !shown(cfg!(target_os = "ios"), self.safe.1, self.home) {
+		use crate::ui::key_bar::{KEYS, key_rects, strip};
+		if !self.key_bar_shown() {
 			return;
 		}
 		let (x, y, w, h) = strip(p.size(), self.safe.1, self.sides, scale);
