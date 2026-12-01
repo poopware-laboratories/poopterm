@@ -25,6 +25,9 @@ const uint SOLID = 0u;
 const uint COVERAGE = 1u;
 const uint COLOR = 2u;
 const uint IMAGE = 3u;
+// A solid color at the alpha of its top byte: a translucent window's
+// background, drawn over a cleared target.
+const uint TRANSLUCENT = 4u;
 
 layout(location = 0) flat in uint index;
 
@@ -37,6 +40,10 @@ void main() {
 	vec3 ink = unpackUnorm4x8(quad.source.w).zyx;
 	if (kind == SOLID) {
 		color = vec4(ink, 1.0);
+		return;
+	}
+	if (kind == TRANSLUCENT) {
+		color = vec4(ink, unpackUnorm4x8(quad.source.w).w);
 		return;
 	}
 	ivec2 pixel = ivec2(gl_FragCoord.xy) - quad.rect.xy;

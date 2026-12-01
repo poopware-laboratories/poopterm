@@ -28,6 +28,9 @@ constant uint SOLID = 0u;
 constant uint COVERAGE = 1u;
 constant uint COLOR = 2u;
 constant uint IMAGE = 3u;
+// A solid color at the alpha of its top byte: a translucent window's
+// background.
+constant uint TRANSLUCENT = 4u;
 
 struct Placed {
 	float4 position [[position]];
@@ -73,6 +76,9 @@ fragment float4 quad_fragment(
 	float3 ink = unpack_unorm4x8_to_float(quad.source.w).zyx;
 	if (kind == SOLID) {
 		return float4(ink, 1.0);
+	}
+	if (kind == TRANSLUCENT) {
+		return float4(ink, unpack_unorm4x8_to_float(quad.source.w).w);
 	}
 	int2 pixel = int2(placed.position.xy) - quad.rect.xy;
 	if (kind == IMAGE) {

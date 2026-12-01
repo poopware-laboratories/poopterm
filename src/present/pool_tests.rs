@@ -253,3 +253,24 @@ fn a_buffer_that_could_not_be_made_is_forgotten_and_its_id_never_reused() {
 	assert!(!pool.released(2));
 	assert_eq!(pool.next(), Pick::Reuse { id: 2, age: 1 });
 }
+
+#[test]
+fn retiring_destroys_free_buffers_now_and_held_ones_once_released_keeping_the_size() {
+	let mut pool = Pool::new(SIZE);
+	show(&mut pool);
+	show(&mut pool);
+	pool.released(1);
+	// Buffer 1 is free, 2 still shown.
+	assert_eq!(pool.retire(), [1]);
+	assert_eq!(pool.size(), SIZE);
+	assert_eq!(pool.live(), 1);
+	// None is reused: a new one is made, and the held one goes once let go.
+	assert_eq!(pool.next(), Pick::Make { id: 3 });
+	pool.presented(3);
+	assert!(pool.released(2));
+	assert_eq!(pool.live(), 1);
+	// Retiring nothing is nothing.
+	let mut empty = Pool::new(SIZE);
+	assert_eq!(empty.retire(), Vec::<u64>::new());
+	assert_eq!(empty.next(), Pick::Make { id: 1 });
+}

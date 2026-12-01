@@ -1,5 +1,7 @@
 //! What the X server's connection setup says about putting our pixels in a
-//! window, and how many rows of them fit in one `PutImage` request.
+//! window, how many rows of them fit in one `PutImage` request, and the
+//! pixels a window of a depth shows.
+use crate::render::translucency::premultiply;
 
 /// The bytes before the vendor string, in a successful setup.
 const HEADER: usize = 40;
@@ -51,4 +53,15 @@ pub(crate) fn put_rows(
 			.map(|start| (start, (start + per).min(height)))
 			.collect()
 	})
+}
+
+/// Copies `pixels` of a frame into `out`, as many as the shorter holds, as
+/// a window of `depth` shows them: a 32-bit visual takes alpha, so
+/// premultiplied (`render::translucency`); others ignore the top byte.
+pub(crate) fn shown_pixels(depth: u8, pixels: &[u32], out: &mut [u32]) {
+	if depth == 32 {
+		return premultiply(pixels, out);
+	}
+	let len = pixels.len().min(out.len());
+	out[..len].copy_from_slice(&pixels[..len]);
 }

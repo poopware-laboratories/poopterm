@@ -26,8 +26,9 @@ const STORAGE_BUFFER: i32 = 7;
 const WHOLE_SIZE: u64 = !0;
 /// `VK_PIPELINE_BIND_POINT_GRAPHICS`.
 const GRAPHICS: i32 = 0;
-/// `VK_ATTACHMENT_LOAD_OP_LOAD` and `VK_ATTACHMENT_STORE_OP_STORE`.
+/// `VK_ATTACHMENT_LOAD_OP_LOAD`, `_CLEAR` and `VK_ATTACHMENT_STORE_OP_STORE`.
 const LOAD: i32 = 0;
+const CLEAR: i32 = 1;
 const STORE: i32 = 0;
 /// `VK_SHADER_STAGE_VERTEX_BIT`, which reads the push constants.
 const VERTEX: u32 = 0x1;
@@ -37,7 +38,9 @@ const VERTICES: u32 = 6;
 
 /// A draw of the `runs` of quads in `quads` over `target`, with glyphs
 /// from `atlas`, through `set`, each run with the image of its texture set
-/// bound.
+/// bound; with `clear`, over a target cleared to transparent first, as a
+/// translucent window's frame is, whose background would otherwise build
+/// up over what the image last held.
 #[derive(Clone, Copy)]
 pub(crate) struct Draw<'d> {
 	pub set: &'d Rc<QuadSet>,
@@ -45,6 +48,7 @@ pub(crate) struct Draw<'d> {
 	pub runs: &'d [(Range<u32>, Rc<TextureSet>)],
 	pub atlas: &'d Rc<Image>,
 	pub target: &'d Rc<Image>,
+	pub clear: bool,
 }
 
 impl Recording<'_> {
@@ -58,6 +62,7 @@ impl Recording<'_> {
 			runs,
 			atlas,
 			target,
+			clear,
 		} = draw;
 		let pipeline = &set.pipeline;
 		let devices = [
@@ -104,7 +109,7 @@ impl Recording<'_> {
 			resolve_mode: 0,
 			resolve_image_view: RawImageView::NULL,
 			resolve_image_layout: 0,
-			load_op: LOAD,
+			load_op: if clear { CLEAR } else { LOAD },
 			store_op: STORE,
 			clear_value: [0; 4],
 		};

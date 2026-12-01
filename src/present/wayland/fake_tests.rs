@@ -21,7 +21,7 @@ pub(super) const DISPLAY: Proxy = 1 as Proxy;
 /// The display's own queue, which ours must never be.
 pub(super) const DEFAULT_QUEUE: usize = 0;
 pub(super) const XRGB8888: u32 = 1;
-const ARGB8888: u32 = 0;
+pub(super) const ARGB8888: u32 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -43,6 +43,8 @@ pub(super) struct Object {
 	memory: Option<(OwnedFd, i32)>,
 	/// A buffer's pool, offset, width, height and stride.
 	pub shape: Option<(usize, [i32; 4])>,
+	/// A buffer's pixel format.
+	pub format: Option<u32>,
 	/// A buffer the compositor shows and has not released.
 	pub held: bool,
 	/// A surface's pending buffer and damage: opcode and rectangle.
@@ -54,6 +56,8 @@ pub(super) struct Object {
 #[derive(Clone, Debug)]
 pub(super) struct Commit {
 	pub buffer: usize,
+	/// The buffer's pixel format.
+	pub format: u32,
 	pub size: [usize; 2],
 	/// Row by row, without the stride's padding.
 	pub pixels: Vec<u32>,
@@ -188,6 +192,7 @@ impl Wayland {
 				dispatcher: None,
 				memory: None,
 				shape: None,
+				format: None,
 				held: false,
 				attached: None,
 				damage: Vec::new(),
@@ -500,8 +505,9 @@ impl Wayland {
 			self.broke(format!("buffer of format {format}, which was not offered"));
 		}
 		let buffer = self.make(Kind::Buffer, version, queue);
-		self.objects.get_mut(&buffer).expect("made").shape =
-			Some((pool, [offset, width, height, stride]));
+		let made = self.objects.get_mut(&buffer).expect("made");
+		made.shape = Some((pool, [offset, width, height, stride]));
+		made.format = Some(format);
 		Some(buffer)
 	}
 
@@ -527,7 +533,7 @@ impl Wayland {
 		let Some(target) = self.objects.get(&buffer).filter(|object| object.live) else {
 			return self.broke(format!("committed dead buffer {buffer:#x}"));
 		};
-		let (held, shape) = (target.held, target.shape);
+		let (held, shape, format) = (target.held, target.shape, target.format);
 		if held {
 			self.broke(format!(
 				"committed buffer {buffer:#x}, which the compositor holds"
@@ -563,6 +569,7 @@ impl Wayland {
 		let size = [width as usize, height as usize];
 		self.commits.push(Commit {
 			buffer,
+			format: format.expect("a buffer's format"),
 			size,
 			pixels,
 			damage,

@@ -20,7 +20,8 @@ use crate::{
 use std::{num::NonZeroUsize, rc::Rc, sync::Arc};
 
 const SIZE: (usize, usize) = (40, 24);
-const BG: u32 = 0xff10_2030;
+/// Opaque: a frame color's top byte says how clear it is.
+const BG: u32 = 0x0010_2030;
 /// The colors of the image's quarters: left to right, top to bottom.
 const QUARTERS: [u32; 4] = [0xffff_0000, 0xff00_00ff, 0xff00_ff00, 0xffff_ffff];
 

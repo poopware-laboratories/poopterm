@@ -9,6 +9,7 @@ use crate::render::{
 	damage::GridDamage,
 	painter::Painter,
 	pen::Pen,
+	translucency::copy_opaque,
 };
 
 impl App {
@@ -92,12 +93,21 @@ impl App {
 		height: usize,
 		left: usize,
 	) {
-		let (border, edge, bg) = (self.border, self.theme.border, self.theme.bg);
+		let (border, edge, bg) = (self.border, self.theme.border, self.window_background());
 		let Some(paper) = self.wallpaper.as_mut() else {
 			return fill(p, (y, height), left, border, (edge, bg));
 		};
 		let image = paper.inside(p.size(), border, bg, self.wallpaper_strength);
 		wallpaper(p, (y, height), left, border, edge, image);
+	}
+}
+
+impl App {
+	/// The theme's background as drawn: at the window's opacity where the
+	/// renderer shows alpha, and opaque elsewhere.
+	pub(super) fn window_background(&self) -> u32 {
+		let opacity = self.preferences.opacity;
+		crate::render::translucency::background(self.theme.bg, opacity, self.shows_alpha)
 	}
 }
 
@@ -128,7 +138,7 @@ pub(super) fn present(
 		Some(bands) if buffer.age() == 1 => {
 			for &(start, end) in bands {
 				let range = (start * width).min(len)..(end * width).min(len);
-				buffer[range.clone()].copy_from_slice(&pixels[range]);
+				copy_opaque(&pixels[range.clone()], &mut buffer[range]);
 			}
 			let rects: Vec<softbuffer::Rect> = bands
 				.iter()
@@ -148,7 +158,7 @@ pub(super) fn present(
 			}
 		}
 		_ => {
-			buffer[..len].copy_from_slice(&pixels[..len]);
+			copy_opaque(&pixels[..len], &mut buffer[..len]);
 			let _ = buffer.present();
 		}
 	}

@@ -11,8 +11,19 @@ const SIZE: [u32; 2] = [8, 6];
 
 /// A presenter on a fresh compositor whose surface is `version`.
 fn presenter(version: u32) -> Presenter {
+	presenter_on(version, |_| {})
+}
+
+/// [`presenter`] on a compositor `setup` changed first.
+pub(super) fn presenter_on(
+	version: u32,
+	setup: impl FnOnce(&mut fake_tests::Wayland),
+) -> Presenter {
 	install();
-	let surface = with(|wayland| wayland.surface(version));
+	let surface = with(|wayland| {
+		setup(wayland);
+		wayland.surface(version)
+	});
 	// SAFETY: the fake's display and surface live as long as the thread.
 	unsafe { Presenter::new(client(), DISPLAY, surface, SIZE) }.expect("a presenter")
 }

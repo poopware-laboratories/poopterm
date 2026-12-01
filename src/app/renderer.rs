@@ -86,7 +86,8 @@ impl Software {
 	// pr-check: window glue: shows frames only in a real window
 	pub(super) fn new(window: Arc<Window>) -> Result<Self, String> {
 		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-		if let Some(presenter) = wayland::open_for(&window) {
+		if let Some(mut presenter) = wayland::open_for(&window) {
+			presenter.show_alpha();
 			let sink = Sink::Wayland(Box::new(presenter));
 			return Ok(Self { sink, window });
 		}
@@ -133,6 +134,16 @@ impl Software {
 			// The presenter makes buffers at the size of each frame.
 			#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 			Sink::Wayland(_) => {}
+		}
+	}
+
+	/// Whether the window system shows its frames' alpha: through our
+	/// presenter's ARGB buffers, never through softbuffer's.
+	pub(super) fn shows_alpha(&self) -> bool {
+		match &self.sink {
+			Sink::Softbuffer { .. } => false,
+			#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+			Sink::Wayland(presenter) => presenter.translucent(),
 		}
 	}
 
@@ -192,6 +203,16 @@ impl Renderer {
 		));
 		let failure = gpu_failure.map(|(_, error)| error.as_str());
 		Ok((selected.value, started(selected.backend, failure, gpu_here)))
+	}
+
+	/// Whether the window system shows the frames' alpha, so the background
+	/// is drawn at the window's opacity.
+	pub(super) fn shows_alpha(&self) -> bool {
+		match self {
+			Self::Software(software) => software.shows_alpha(),
+			#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+			Self::Gpu(gpu) => gpu.translucent(),
+		}
 	}
 
 	/// The GPU time of a recent frame, when the GPU draws and times them.

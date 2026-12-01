@@ -353,3 +353,35 @@ fn a_glyph_is_uploaded_once_and_again_after_a_failed_frame() {
 	assert_eq!(uploads(), 1);
 	close(window);
 }
+
+#[test]
+fn a_pre_multiplied_swapchain_makes_the_window_translucent_and_clears_its_frames() {
+	use crate::render::translucency::PER_PIXEL;
+	let mut window = open(showing(), false).unwrap();
+	// Nothing known before the first swapchain.
+	assert!(!window.translucent());
+	let mut frame = pen(SIZE);
+	assert_eq!(window.draw(&mut frame, SIZE), Ok(Drawn::Shown));
+	// Mesa's Wayland surface takes pre-multiplied alpha, which only a
+	// window drawing its opacity per pixel asks for.
+	assert_eq!(window.translucent(), PER_PIXEL);
+	assert_eq!(frame.clear, PER_PIXEL);
+	close(window);
+}
+
+#[test]
+fn an_opaque_only_surface_keeps_the_window_opaque_and_its_frames_loaded() {
+	let mut window = open(showing(), false).unwrap();
+	with(|driver| {
+		driver.surface_capabilities = Some(Capabilities {
+			alpha: super::swapchain_plan::OPAQUE,
+			..mesa_wayland()
+		})
+	});
+	let mut frame = pen(SIZE);
+	frame.clear = true;
+	assert_eq!(window.draw(&mut frame, SIZE), Ok(Drawn::Shown));
+	assert!(!window.translucent());
+	assert!(!frame.clear, "loaded over what the image holds, as ever");
+	close(window);
+}

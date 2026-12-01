@@ -156,7 +156,8 @@ fn a_mesa_wayland_surface_plans_mailbox_bgra_at_the_windows_size() {
 		extent: [1280, 720],
 		images: 4,
 		transform: 1,
-		alpha: OPAQUE,
+		// A window drawn per pixel takes the pre-multiplied alpha offered.
+		alpha: PRE_MULTIPLIED,
 	};
 	assert_eq!(made, Ok(expected));
 	let driver = finish();
@@ -193,7 +194,8 @@ fn what_the_driver_reports_reaches_the_plan() {
 		extent: [800, 600],
 		images: 2,
 		transform: 1,
-		alpha: OPAQUE,
+		// A window drawn per pixel takes the pre-multiplied alpha offered.
+		alpha: PRE_MULTIPLIED,
 	};
 	assert_eq!(made, expected);
 	finish();

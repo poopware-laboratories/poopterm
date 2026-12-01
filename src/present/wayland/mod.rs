@@ -17,6 +17,8 @@ mod fake_tests;
 pub(crate) mod outside_tests;
 pub(crate) mod presenter;
 #[cfg(test)]
+mod presenter_alpha_tests;
+#[cfg(test)]
 mod presenter_edge_tests;
 #[cfg(test)]
 mod presenter_globals_tests;

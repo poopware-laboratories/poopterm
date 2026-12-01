@@ -347,7 +347,8 @@ fn what_a_surface_reports_plans_a_swapchain_the_driver_takes() {
 		extent: [800, 600],
 		usage: USAGE,
 		transform: 1,
-		alpha: OPAQUE,
+		// A window drawn per pixel takes the pre-multiplied alpha offered.
+		alpha: PRE_MULTIPLIED,
 		mode: FIFO,
 		clipped: true,
 		old: RawSwapchain::NULL,

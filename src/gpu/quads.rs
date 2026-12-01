@@ -65,6 +65,14 @@ pub(crate) struct QuadPen {
 	pub uploads: Vec<Upload>,
 	/// False when the atlas could not hold a glyph, which the frame lacks.
 	pub complete: bool,
+	/// Whether the target is cleared to transparent before the quads are
+	/// drawn: so for a window whose background is translucent, which would
+	/// otherwise build up over what the target held.
+	#[cfg_attr(
+		target_vendor = "apple",
+		allow(dead_code, reason = "Metal windows fade whole, never per pixel")
+	)]
+	pub clear: bool,
 	/// Pixel rows changed since the last frame shown, when known: the
 	/// window takes them as it presents.
 	pub changed: Option<Vec<(usize, usize)>>,
@@ -87,6 +95,7 @@ impl QuadPen {
 			images: Vec::new(),
 			uploads: Vec::new(),
 			complete: true,
+			clear: false,
 			changed: None,
 			wanted: Wanted::default(),
 			atlas: Atlas::new(side, pages),

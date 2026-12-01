@@ -5,13 +5,14 @@
 //! dispatches their events; we do, before each frame.
 use super::{
 	client::{Argument, Client, Proxy, Queue},
-	events::{Listener, XRGB8888},
+	events::{ARGB8888, Listener, XRGB8888},
 };
 use crate::present::memory::Memory;
 use crate::present::{
 	copy::{History, Rows},
 	pool::{Pick, Pool},
 };
+use crate::render::translucency::premultiply;
 use std::{io, os::fd::AsRawFd, ptr};
 
 // Request opcodes, from wayland.xml.
@@ -66,6 +67,9 @@ pub(crate) struct Presenter {
 	buffers: Vec<Buffer>,
 	pool: Pool,
 	history: History,
+	/// Whether frames go in ARGB8888 buffers, premultiplied, so the
+	/// window's translucent background shows what is behind it.
+	alpha: bool,
 	/// Dropped after `Drop` destroyed every proxy that writes to it.
 	listener: Listener,
 }
@@ -98,6 +102,7 @@ impl Presenter {
 			buffers: Vec::new(),
 			pool: Pool::new(size),
 			history: History::new(),
+			alpha: false,
 			listener: Listener::new(),
 		};
 		presenter.bind_shm()?;
@@ -179,6 +184,25 @@ impl Presenter {
 		}
 	}
 
+	/// Shows frames with their alpha from now on, in ARGB8888 buffers, if
+	/// the compositor offers it, as it must: whether it does. Buffers made
+	/// before are not used again.
+	pub(crate) fn show_alpha(&mut self) -> bool {
+		if !self.alpha && self.listener.events().argb {
+			self.alpha = true;
+			for id in self.pool.retire() {
+				self.destroy(id);
+			}
+			self.history.clear();
+		}
+		self.alpha
+	}
+
+	/// Whether frames are shown with their alpha.
+	pub(crate) fn translucent(&self) -> bool {
+		self.alpha
+	}
+
 	/// Shows `pixels`, rows of `size[0]` pixels, `size[1]` of them: the
 	/// whole frame, or only `bands` of pixel rows changed since the last.
 	pub(crate) fn present(
@@ -227,7 +251,10 @@ impl Presenter {
 		let end = target.len().min(pixels.len());
 		for (start, stop) in all_rows(self.history.copy(age, height), height) {
 			let range = (start * width).min(end)..(stop * width).min(end);
-			target[range.clone()].copy_from_slice(&pixels[range]);
+			match self.alpha {
+				true => premultiply(&pixels[range.clone()], &mut target[range]),
+				false => target[range.clone()].copy_from_slice(&pixels[range]),
+			}
 		}
 		let proxy = buffer.proxy;
 		self.show(proxy, width, &all_rows(self.history.damage(height), height));
@@ -285,7 +312,7 @@ impl Presenter {
 		if pool.is_null() {
 			return Err(Error::Lost);
 		}
-		let format = Argument::uint(XRGB8888);
+		let format = Argument::uint(if self.alpha { ARGB8888 } else { XRGB8888 });
 		let shape = [int(0), int(width), int(height), int(width * 4)];
 		let mut arguments = [
 			Argument::NEW,

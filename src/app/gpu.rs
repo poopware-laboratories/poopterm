@@ -276,6 +276,16 @@ impl<W> Gpu<W> {
 		&self.window
 	}
 
+	/// Whether the window system shows the frames' alpha, so a translucent
+	/// background shows through: never on macOS, which fades the whole
+	/// window instead.
+	pub(super) fn translucent(&self) -> bool {
+		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+		return self.gpu.translucent();
+		#[cfg(target_vendor = "apple")]
+		false
+	}
+
 	/// Whether the pen holds the last frame's grid rows.
 	pub(super) fn keeps_rows(&self) -> bool {
 		self.pen.keeps_rows()

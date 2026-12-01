@@ -3,6 +3,7 @@
 //! the background color or the wallpaper's pixel inside it, and nothing
 //! else changes.
 use super::{fill, wallpaper};
+use crate::render::translucency::{CLEAR, mark};
 use crate::{
 	gpu::quads::{Fill, QuadPen},
 	graphics::{Bitmap, Rect},
@@ -271,4 +272,144 @@ fn fill_inside_without_a_wallpaper_paints_the_color_in_the_rect_only() {
 			assert_eq!(pixels[y * size.0 + x], want, "({x}, {y})");
 		}
 	}
+}
+
+/// [`paper`] at `alpha`, as `Wallpaper::bitmap` makes it for a translucent
+/// window: every pixel at the background's alpha.
+fn translucent_paper(size: (usize, usize), border: usize, alpha: u8) -> Arc<Bitmap> {
+	let opaque = paper(size, border);
+	let pixels = (opaque.pixels.iter())
+		.map(|&pixel| pixel & 0xff_ffff | u32::from(alpha) << 24)
+		.collect();
+	Arc::new(Bitmap::new(opaque.width, opaque.height, pixels))
+}
+
+#[test]
+fn a_translucent_wallpaper_replaces_what_the_inside_held_at_its_alpha() {
+	let (size, border) = ((20, 12), 2);
+	let image = translucent_paper(size, border, 0x99);
+	// Over old opaque text and over an older translucent frame alike.
+	for before in [BEFORE, mark(0x77_7777, 0x40)] {
+		let mut pixels = vec![before; size.0 * size.1];
+		let painter = &mut Painter::new(&mut pixels, size.0, size.1);
+		wallpaper(painter, (0, size.1), 0, border, EDGE, &image);
+		for y in 0..size.1 {
+			for x in 0..size.0 {
+				let edge = x < border || y < border || x >= size.0 - border || y >= size.1 - border;
+				let want = match edge {
+					true => EDGE,
+					false => mark(image.pixels[(y - border) * image.width + x - border], 0x99),
+				};
+				assert_eq!(pixels[y * size.0 + x], want, "({x}, {y}) over {before:#x}");
+			}
+		}
+	}
+}
+
+#[test]
+fn the_gpu_clears_under_a_translucent_wallpaper_only() {
+	let (size, border) = ((20, 12), 2);
+	let clears = |image: &Arc<Bitmap>| {
+		let mut pen = QuadPen::new(size, (64, 1));
+		wallpaper(&mut pen, (3, 4), 5, border, EDGE, image);
+		let solid = |quad: &&crate::gpu::quads::Quad| quad.fill == Fill::Solid && quad.color == CLEAR;
+		let image_at = pen
+			.quads
+			.iter()
+			.position(|quad| matches!(quad.fill, Fill::Image(..)));
+		let cleared: Vec<_> = pen
+			.quads
+			.iter()
+			.filter(solid)
+			.map(|quad| (quad.at, quad.size))
+			.collect();
+		let clear_at = pen.quads.iter().position(|quad| solid(&quad));
+		(cleared, clear_at, image_at)
+	};
+	let (cleared, ..) = clears(&paper(size, border));
+	assert!(
+		cleared.is_empty(),
+		"an opaque wallpaper covers the inside itself"
+	);
+	let (cleared, clear_at, image_at) = clears(&translucent_paper(size, border, 0x99));
+	// The inside's part of rows 3 to 6 from column 5, before the image.
+	assert_eq!(cleared, [((5, 3), (13, 4))]);
+	assert!(clear_at < image_at, "{clear_at:?} then {image_at:?}");
+}
+
+#[test]
+fn fill_inside_clears_under_a_translucent_wallpaper_in_the_rect_only() {
+	let size = (20, 12);
+	let border = 2;
+	let image = translucent_paper(size, border, 0xcc);
+	let rect = Rect {
+		x: 5,
+		y: 3,
+		width: 4,
+		height: 6,
+	};
+	let mut pixels = vec![BEFORE; size.0 * size.1];
+	let painter = &mut Painter::new(&mut pixels, size.0, size.1);
+	super::fill_inside(painter, rect, border, (mark(INSIDE, 0xcc), Some(&image)));
+	for y in 0..size.1 {
+		for x in 0..size.0 {
+			let inside = (5..9).contains(&x) && (3..9).contains(&y);
+			let want = match inside {
+				true => mark(image.pixels[(y - border) * image.width + x - border], 0xcc),
+				false => BEFORE,
+			};
+			assert_eq!(pixels[y * size.0 + x], want, "({x}, {y})");
+		}
+	}
+	let mut pen = QuadPen::new(size, (64, 1));
+	super::fill_inside(&mut pen, rect, border, (mark(INSIDE, 0xcc), Some(&image)));
+	assert_eq!(pen.quads[0].fill, Fill::Solid);
+	assert_eq!(
+		(pen.quads[0].at, pen.quads[0].size, pen.quads[0].color),
+		((5, 3), (4, 6), CLEAR)
+	);
+	assert!(matches!(pen.quads[1].fill, Fill::Image(..)));
+}
+
+#[test]
+fn a_translucent_background_color_is_filled_as_marked() {
+	let size = (20, 12);
+	let inside = mark(INSIDE, 0x99);
+	let mut pixels = vec![BEFORE; size.0 * size.1];
+	let painter = &mut Painter::new(&mut pixels, size.0, size.1);
+	fill(painter, (0, size.1), 0, 2, (EDGE, inside));
+	assert_eq!(pixels[5 * size.0 + 5], inside);
+	assert_eq!(pixels[0], EDGE, "the border stays opaque");
+	let mut pen = QuadPen::new(size, (64, 1));
+	fill(&mut pen, (0, size.1), 0, 2, (EDGE, inside));
+	let colors: Vec<u32> = pen.quads.iter().map(|quad| quad.color).collect();
+	assert!(colors.contains(&inside), "{colors:x?}");
+	assert!(colors.iter().all(|&color| color == inside || color == EDGE));
+}
+
+#[test]
+fn an_image_over_a_translucent_background_keeps_it_clear_where_the_image_is() {
+	// A kitty or Sixel image with clear, half and opaque pixels, placed in
+	// software over the background a translucent window drew.
+	let size = (3, 1);
+	let background = mark(INSIDE, 0x99);
+	let mut pixels = vec![background; 3];
+	let painter = &mut Painter::new(&mut pixels, size.0, size.1);
+	let image = Arc::new(Bitmap::new(
+		3,
+		1,
+		vec![0x00ff_0000, 0x80ff_0000, 0xffff_0000],
+	));
+	let placement = crate::graphics::Placement::natural(image, 0, 0);
+	let all = Rect {
+		x: 0,
+		y: 0,
+		width: 3,
+		height: 1,
+	};
+	crate::render::pen::Pen::placement(painter, all, &placement, (0, 0), (1, 1));
+	assert_eq!(pixels[0], background, "a clear pixel leaves it as it was");
+	// Half red over 60%: 0x80 + 0x99 × 0x7f / 0xff = 0xcc of alpha.
+	assert_eq!(crate::render::translucency::alpha_of(pixels[1]), 0xcc);
+	assert_eq!(pixels[2], 0xff_0000, "an opaque pixel is opaque");
 }

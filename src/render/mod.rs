@@ -56,6 +56,9 @@ mod sidebar_tests;
 pub(crate) mod status_bar;
 #[cfg(test)]
 mod status_bar_tests;
+pub(crate) mod translucency;
+#[cfg(test)]
+mod translucency_tests;
 pub(crate) mod window_icons;
 #[cfg(test)]
 mod window_icons_tests;

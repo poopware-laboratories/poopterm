@@ -227,6 +227,9 @@ pub(crate) struct App {
 	canvas: canvas::Canvas,
 	/// `POOPTERM_FULL_REDRAW` set: never redraw partially (for visual checks).
 	full_redraw_only: bool,
+	/// Whether the renderer shows the frames' alpha, so the background is
+	/// drawn at the window's opacity (`render::translucency`).
+	shows_alpha: bool,
 	/// `POOPTERM_FRAME_STATS` set: frame timings, saved on exit.
 	frame_stats: Option<frame_stats::Recorder>,
 	/// How the last frames were drawn, for the Diagnostics page.
@@ -552,6 +555,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		pane_frames: Vec::new(),
 		canvas: canvas::Canvas::new(),
 		full_redraw_only: std::env::var_os("POOPTERM_FULL_REDRAW").is_some(),
+		shows_alpha: false,
 		recent_frames: Default::default(),
 		frame_stats: frame_stats::Recorder::from_env(std::env::var_os(frame_stats::VARIABLE)),
 		selection: None,

@@ -264,6 +264,16 @@ and position, and placeholder slices row by row.
   `popover`, `label`) draws into a scene that `scene::paint` replays into
   the painter, so a GPU renderer can draw the same commands (#30). Tests
   check that each piece of chrome stays inside its own region.
+- `render::translucency` draws window opacity per pixel on Linux and the
+  BSDs. A frame's colors are `0x__RRGGBB`, and their top byte, zero in every
+  color drawn, says how clear the pixel is. Only the window background is
+  marked (and the wallpaper made at its alpha, over a cleared inside), and
+  only when the renderer shows alpha. Blending text over it makes pixels
+  opaque again. Our Wayland presenter's ARGB8888 buffers and 32-bit X11
+  windows take the frame premultiplied. The GPU draws marked rectangles as
+  quad kind 4 at their alpha, over a swapchain image it clears first,
+  which pre-multiplied composite alpha shows as it is. Other alpha modes
+  keep the window opaque.
 - `render::glyphs::FontSet` owns the primary and fallback fonts and caches
   rasterized glyphs by `(char, size, presentation)` in an `FxHashMap`; the
   font is resolved only on a cache miss. The order is fixed: the primary
@@ -418,7 +428,9 @@ All encoders are pure functions with unit tests:
   evictable page cache, and only the pages in use are resident.
 - `terminfo.rs`: the bundled `xterm-poopterm` entry, and choosing `TERM`
   for spawned shells by whether that entry is installed.
-- `platform.rs`: per-platform window tweaks, such as window opacity on macOS.
+- `platform.rs`: per-platform window tweaks, such as window opacity (macOS
+  fades the whole window; Linux and the BSDs mark the window transparent and
+  draw the background translucent, see `render::translucency`).
 - `cli/`: the command line. `parse` turns arguments into a `Command`;
   `help.txt` is the help, with light markup that `render` lays out and
   colors (only on a terminal, and never under `NO_COLOR`); errors suggest

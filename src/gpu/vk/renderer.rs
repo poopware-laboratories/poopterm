@@ -277,6 +277,7 @@ impl Renderer {
 				runs: runs_ref,
 				atlas,
 				target,
+				clear: pen.clear,
 			})?;
 			Ok(recording)
 		})();

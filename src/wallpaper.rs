@@ -47,7 +47,8 @@ impl Wallpaper {
 
 	/// The wallpaper `width` by `height` (at least one pixel each), cropped
 	/// around its center to that shape and blended over `background` at
-	/// `strength` percent: opaque, and the same bitmap until one of these
+	/// `strength` percent: as opaque as the background, which a translucent
+	/// window marks (`render::translucency`), and the same bitmap until one of these
 	/// changes, so a GPU keeps its texture.
 	pub(crate) fn bitmap(
 		&mut self,
@@ -116,7 +117,7 @@ fn blend_over(pixel: [u8; 4], background: u32, strength: usize) -> u32 {
 		(background & 0xff) as usize,
 	];
 	let channel = |src: u8, dst: usize| (src as usize * alpha + dst * (255 - alpha) + 127) / 255;
-	0xff00_0000
+	u32::from(crate::render::translucency::alpha_of(background)) << 24
 		| (channel(pixel[0], bg[0]) as u32) << 16
 		| (channel(pixel[1], bg[1]) as u32) << 8
 		| channel(pixel[2], bg[2]) as u32

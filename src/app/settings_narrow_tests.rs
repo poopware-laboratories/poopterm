@@ -258,3 +258,23 @@ fn taps_on_a_window_too_small_for_its_page_never_panic() {
 		}
 	}
 }
+
+#[test]
+fn the_opacity_stepper_is_reached_only_where_opacity_can_be_set() {
+	use super::settings_view::OPACITY_ROW;
+	use crate::render::translucency::ADJUSTABLE;
+	let x = |from_right: usize| PHONE.0 - from_right;
+	let y = OPACITY_ROW + 20;
+	let at = |x| settings_target((x, y), PHONE, 1, SettingsPage::Main);
+	// macOS fades the window, Linux and the BSDs draw it per pixel.
+	let (minus, plus) = match ADJUSTABLE {
+		true => (
+			Some(SettingsTarget::Step(OPACITY_ROW, -1)),
+			Some(SettingsTarget::Step(OPACITY_ROW, 1)),
+		),
+		false => (None, None),
+	};
+	assert_eq!(at(x(176)), minus);
+	assert_eq!(at(x(60)), plus);
+	assert_eq!(at(x(127)), None, "the value between the buttons");
+}

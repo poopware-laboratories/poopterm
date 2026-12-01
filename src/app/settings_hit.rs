@@ -167,7 +167,7 @@ pub(super) fn settings_target(
 	};
 	if step != 0 {
 		let mut rows = vec![FONT_ROW, SCROLLBACK_ROW, STRENGTH_ROW];
-		if cfg!(target_os = "macos") {
+		if crate::render::translucency::ADJUSTABLE {
 			rows.push(OPACITY_ROW);
 		}
 		if let Some(row) = rows.into_iter().find(|&row| in_row(row)) {

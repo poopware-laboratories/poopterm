@@ -132,3 +132,29 @@ fn the_inside_is_the_bitmap_of_its_size_and_kept_like_it() {
 	assert_eq!(*inside, **paper.inside((6, 5), 1, NAVY, 40));
 	assert!(!Arc::ptr_eq(&inside, paper.inside((6, 5), 1, NAVY, 41)));
 }
+
+#[test]
+fn a_translucent_background_makes_the_wallpaper_as_translucent() {
+	use crate::render::translucency::mark;
+	let mut paper = wallpaper(2, &[RED, CLEAR_GREEN]);
+	// The colors as over the opaque background, at the background's alpha.
+	let bitmap = paper.bitmap(2, 1, mark(NAVY, 0x99), 100);
+	assert_eq!(bitmap.pixels, [0x99_ff0000, 0x99_000080]);
+	assert!(!bitmap.opaque, "placed over a cleared inside");
+	let half = paper.bitmap(2, 1, mark(NAVY, 0x40), 50).pixels.clone();
+	assert_eq!(half, [0x40_800040, 0x40_000080]);
+}
+
+#[test]
+fn changing_the_opacity_makes_the_bitmap_again() {
+	use crate::render::translucency::mark;
+	let mut paper = wallpaper(2, &four());
+	let opaque = paper.bitmap(2, 2, NAVY, 100).clone();
+	let translucent = paper.bitmap(2, 2, mark(NAVY, 200), 100).clone();
+	assert!(!Arc::ptr_eq(&opaque, &translucent));
+	assert!(Arc::ptr_eq(
+		&translucent,
+		paper.bitmap(2, 2, mark(NAVY, 200), 100)
+	));
+	assert!(paper.bitmap(2, 2, mark(NAVY, 255), 100).opaque);
+}
