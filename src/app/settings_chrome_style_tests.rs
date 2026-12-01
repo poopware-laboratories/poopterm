@@ -172,3 +172,47 @@ fn the_saved_style_reads_back_from_the_config_line_it_writes() {
 		);
 	}
 }
+
+/// The Layout page's controls in Tab order, on a page `SIZE` large, with
+/// what activating each one (a click at its center) does.
+fn tab_order() -> Vec<Option<SettingsTarget>> {
+	use crate::render::scene::Scene;
+	let commands = record(1, |pen, p, style| {
+		(p.width, p.height) = SIZE;
+		compose_layout_settings(&editor(), style, p, pen)
+	});
+	let mut scene = Scene::new(SIZE.0, SIZE.1);
+	scene.commands = commands;
+	let at = |(x, y): (usize, usize)| settings_target((x, y), SIZE, 1, SettingsPage::Layout);
+	super::settings_focus::focus_order(&scene, 0, |point| at(point).is_some())
+		.into_iter()
+		.map(|(x, y, w, h)| at((x + w / 2, y + h / 2)))
+		.collect()
+}
+
+#[test]
+fn the_keyboard_reaches_both_chrome_styles_last_flat_then_bevel() {
+	let order = tab_order();
+	let flat = Some(SettingsTarget::SetChromeStyle(Look::Flat));
+	let bevel = Some(SettingsTarget::SetChromeStyle(Look::Bevel));
+	let n = order.len();
+	assert!(n >= 2, "{order:?}");
+	assert_eq!(&order[n - 2..], &[flat, bevel], "{order:?}");
+	// After the window frame switch, the row just above it.
+	let frame = order
+		.iter()
+		.position(|target| *target == Some(SettingsTarget::ToggleWindowFrame));
+	assert!(frame.is_some_and(|frame| frame < n - 2), "{order:?}");
+}
+
+#[test]
+fn each_chrome_style_is_focused_once() {
+	let order = tab_order();
+	for look in [Look::Flat, Look::Bevel] {
+		let count = order
+			.iter()
+			.filter(|&&target| target == Some(SettingsTarget::SetChromeStyle(look)))
+			.count();
+		assert_eq!(count, 1, "{look:?} in {order:?}");
+	}
+}
