@@ -117,19 +117,23 @@ fn joined_and_unjoined_clusters_are_cached_per_size() {
 	assert_eq!(half, Some(5), "drawn again at the other size");
 	assert_eq!(fonts.clusters.len(), 3);
 	fonts.clear();
-	assert!(fonts.clusters.is_empty());
+	assert_eq!(fonts.clusters.len(), 0);
 	assert_eq!(fonts.cluster(KEYCAP, 16.0).and_then(middle), Some(GREEN));
 }
 
 #[test]
-fn trimming_resets_an_oversized_cluster_cache() {
+fn trimming_an_oversized_cluster_cache_keeps_the_clusters_still_drawn() {
 	let mut fonts = FontSet::new(bundled(), vec![emoji_font()]);
 	for size in 0..=super::super::MAX_CACHED_GLYPHS {
 		fonts.cluster(&['❤', '\u{200d}', '1'], 1.0 + size as f32);
 	}
-	fonts.trim();
-	assert!(fonts.clusters.is_empty());
 	fonts.cluster(KEYCAP, 16.0);
+	fonts.trim();
+	// The next frame draws the keycap again, from the older generation.
+	assert_eq!(fonts.cluster(KEYCAP, 16.0).and_then(middle), Some(GREEN));
+	fonts.trim();
+	assert_eq!(fonts.clusters.len(), 1, "only the keycap was drawn");
+	assert_eq!(fonts.cluster(KEYCAP, 16.0).and_then(middle), Some(GREEN));
 	fonts.trim();
 	assert_eq!(fonts.clusters.len(), 1, "a small cache is kept");
 }

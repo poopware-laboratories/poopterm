@@ -287,6 +287,12 @@ and position, and placeholder slices row by row.
   	symbols -- missing --> system["installed fonts that map it,<br/>ranked: monospace, regular, small"]
   	primary & bundled & symbols & system -- has it --> done
   ```
+
+  The cache (`render/glyph_cache.rs`) keeps two generations: a hit in the
+  older one moves the glyph into the current one, and the trim before each
+  frame drops the older generation once both hold more than 4,096 glyphs.
+  A screen with more distinct glyphs than that keeps what it draws instead
+  of rasterizing it again every frame (#376); a font change clears both.
 - Emoji-presentation characters, and those with VS16, prefer a font with a
   color bitmap; VS15 prefers an outline (`glyphs::Presentation`).
   `fonts::cbdt` reads `CBLC`/`CBDT` and `fonts::color` scales the PNG to the

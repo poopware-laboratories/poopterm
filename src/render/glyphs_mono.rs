@@ -20,7 +20,7 @@ impl FontSet {
 	/// finds it when the set has no mono face or the face lacks `ch`.
 	pub(crate) fn mono_glyph(&mut self, ch: char, px: f32) -> &Glyph {
 		let key = (ch, px.to_bits());
-		if !self.mono_cache.contains_key(&key) {
+		if !self.mono_cache.promote(&key) {
 			let Some(font) = self.mono.as_ref().filter(|font| has(font, ch, false)) else {
 				return self.glyph(ch, px);
 			};
@@ -32,7 +32,10 @@ impl FontSet {
 			};
 			self.mono_cache.insert(key, glyph);
 		}
-		&self.mono_cache[&key]
+		self
+			.mono_cache
+			.get(&key)
+			.expect("promoted or inserted above")
 	}
 
 	/// How far monospace text moves past `ch` at `px`, in whole pixels.
