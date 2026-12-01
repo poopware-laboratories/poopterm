@@ -34,9 +34,8 @@ impl Term {
 				(0..rows).for_each(|row| self.erase_unguarded(row, 0, cols));
 				self.clear_kitty_placements(false);
 			}
-			_ => return,
+			_ => {}
 		}
-		self.repair_wide_rows(0, rows);
 	}
 
 	/// EL around guarded characters: from the cursor (0), up to it (1), or
@@ -77,17 +76,9 @@ impl Term {
 		}
 	}
 
-	/// Whether the cell is protected; a wide character's spacer is when the
-	/// character is. Cells past the row's used end hold nothing to guard.
+	/// Whether the cell is protected. A wide character's spacer carries its
+	/// protection, so runs never split one.
 	fn guarded(&self, x: usize, y: usize) -> bool {
-		if x >= self.grid.used(y) {
-			return false;
-		}
-		let x = if x > 0 && self.grid[y][x].width == 0 {
-			x - 1
-		} else {
-			x
-		};
 		self.extras.protected(self.grid[y][x].extra)
 	}
 }

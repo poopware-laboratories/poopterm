@@ -198,3 +198,126 @@ fn the_guarded_mode_is_saved_with_the_cursor() {
 	feed(&mut t, "\x1bV\x1b7\x1b[1\"q\x1b8a\x1bW\x1b[2K");
 	assert_eq!(screen(&t)[0], "a    ");
 }
+
+#[test]
+fn guarded_characters_keep_their_marks_links_and_underline_colors() {
+	let mut t = terminal();
+	feed(
+		&mut t,
+		"\x1bV\x1b[58;5;3me\u{301}\x1b]8;;https://x\x1b\\y\x1b]8;;\x1b\\\x1b[59m\x1bWz\x1b[2K",
+	);
+	assert_eq!(screen(&t)[0], "ey   ");
+	assert_eq!(t.marks(&t.grid[0][0]), ['\u{301}']);
+	assert_eq!(t.hyperlink_uri(&t.grid[0][1]), Some("https://x"));
+	assert_eq!(
+		t.extras.underline_color(t.grid[0][0].extra),
+		Some(t.indexed_color(3))
+	);
+}
+
+#[test]
+fn unguarded_cells_lose_their_marks_and_links() {
+	let mut t = terminal();
+	feed(
+		&mut t,
+		"\x1bVa\x1bWe\u{301}\x1b]8;;https://x\x1b\\y\x1b]8;;\x1b\\\x1b[2K",
+	);
+	assert!(t.marks(&t.grid[0][1]).is_empty());
+	assert_eq!(t.hyperlink_uri(&t.grid[0][2]), None);
+}
+
+#[test]
+fn several_guarded_runs_on_one_line() {
+	let mut t = Term::new(9, 1, Theme::from_kind(ThemeKind::Poop), "/".into());
+	feed(&mut t, "a\x1bVbc\x1bWd\x1bVe\x1bWfg\x1bVh\x1bWi\x1b[2K");
+	assert_eq!(screen(&t), [" bc e  h "]);
+}
+
+#[test]
+fn unknown_modes_erase_nothing() {
+	for erase in ["\x1b[4J", "\x1b[9J", "\x1b[3K", "\x1b[9K"] {
+		let mut t = guarded();
+		feed(&mut t, erase);
+		assert_eq!(screen(&t), ["abcde", "fghij", "klmno"], "{erase:?}");
+	}
+}
+
+#[test]
+fn ed_3_still_clears_only_the_scrollback() {
+	let mut t = guarded();
+	feed(&mut t, "\x1b[3;1H\n");
+	assert!(!t.scrollback.is_empty());
+	let before = screen(&t);
+	feed(&mut t, "\x1b[3J");
+	assert!(t.scrollback.is_empty());
+	assert_eq!(screen(&t), before);
+}
+
+#[test]
+fn ech_counts_default_to_one_and_stop_at_the_line_end() {
+	for count in ["", "0", "1"] {
+		let mut t = terminal();
+		feed(&mut t, &format!("ab\x1bVc\x1bW\x1b[H\x1b[{count}X"));
+		assert_eq!(screen(&t)[0], " bc  ", "ECH {count:?}");
+	}
+	let mut t = terminal();
+	feed(&mut t, "abcd\x1bVe\x1bW\x1b[1;3H\x1b[99999X");
+	assert_eq!(screen(&t)[0], "ab  e");
+}
+
+#[test]
+fn margins_and_scroll_regions_do_not_limit_guarded_erases() {
+	let mut t = terminal();
+	feed(&mut t, "a\x1bVb\x1bWcde\x1b[?69h\x1b[3;4s\x1b[1;4H\x1b[2K");
+	assert_eq!(screen(&t)[0], " b   ", "EL");
+	let mut t = guarded();
+	feed(&mut t, "\x1b[2;2r\x1b[2;3H\x1b[J");
+	assert_eq!(screen(&t), ["abcde", "fgh  ", "  m  "], "ED");
+}
+
+#[test]
+fn the_alternate_screen_erases_only_itself() {
+	let mut t = terminal();
+	feed(&mut t, "main\x1b[?1049h\x1bVk\x1bWx\x1b[2J");
+	assert_eq!(screen(&t)[0], "k    ");
+	feed(&mut t, "\x1b[?1049l");
+	assert_eq!(screen(&t)[0], "main ");
+}
+
+#[test]
+fn a_pending_wrap_erases_from_the_last_column() {
+	let mut t = terminal();
+	feed(&mut t, "\x1bVa\x1bWbcde");
+	assert!(t.wrap_pending);
+	feed(&mut t, "\x1b[K");
+	assert_eq!(screen(&t)[0], "abcd ");
+	assert_eq!((t.cx, t.wrap_pending), (4, false));
+	feed(&mut t, "f");
+	assert_eq!(t.grid[0][4].ch, 'f', "the next character overwrites");
+}
+
+#[test]
+fn guarded_characters_stay_guarded_as_they_scroll() {
+	let mut t = guarded();
+	feed(&mut t, "\x1b[3;1H\n\x1b[2;1H\x1b[2K");
+	assert_eq!(screen(&t)[1], "  m  ");
+}
+
+#[test]
+fn shifts_and_line_edits_ignore_the_guard_as_in_xterm() {
+	let mut t = guarded();
+	feed(&mut t, "\x1b[2;1H\x1b[3P");
+	assert_eq!(screen(&t)[1], "ij   ", "DCH");
+	let mut t = guarded();
+	feed(&mut t, "\x1b[2;1H\x1b[M");
+	assert_eq!(screen(&t)[1], "klmno", "DL");
+}
+
+#[test]
+fn deccir_reports_the_guarded_protection() {
+	let mut t = terminal();
+	feed(&mut t, "\x1bV\x1b[1$w");
+	let reply = String::from_utf8(t.responses.concat()).unwrap();
+	let fields: Vec<&str> = reply.split(';').collect();
+	assert_eq!(fields[4], "A", "Satt has the protection bit: {reply:?}");
+}
