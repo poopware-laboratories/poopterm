@@ -15,7 +15,9 @@ impl ApplicationHandler<UserEvent> for App {
 		}
 
 		// Before the window: a phone's window has no minimum size.
+		// pr-check: window glue: the outputs the real event loop knows
 		self.sense_outputs(event_loop.available_monitors());
+		// pr-check: end window glue
 		let attrs = crate::platform::identify(Window::default_attributes()).with_title("💩 poopterm");
 		// Where opacity is drawn per pixel, the window takes alpha from the
 		// start, so opacity changes apply at once.
@@ -23,11 +25,13 @@ impl ApplicationHandler<UserEvent> for App {
 		// A desktop window starts at a size; on iOS it fills the screen.
 		#[cfg(not(target_os = "ios"))]
 		let mut attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(900.0, 560.0));
+		// pr-check: window glue: assigns the minimum size a pure function computed
 		#[cfg(not(target_os = "ios"))]
 		{
 			let least = crate::ui::touch_ui::min_window_size(self.touch_ui());
 			attrs.min_inner_size = least.map(|(w, h)| winit::dpi::LogicalSize::new(w, h).into());
 		}
+		// pr-check: end window glue
 
 		// On macOS, keep the native frame so the traffic lights exist,
 		// but make the title bar transparent and hide the title text.
@@ -144,25 +148,30 @@ impl ApplicationHandler<UserEvent> for App {
 			}
 			// pr-check: end window glue
 			WindowEvent::MouseWheel { delta, .. } => self.handle_mouse_wheel(delta),
+			// pr-check: window glue: winit sends this when an input method or on-screen keyboard commits text
 			WindowEvent::Ime(Ime::Commit(text)) => self.type_committed(event_loop, &text),
+			// pr-check: end window glue
 			WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
 				if let Some(recorder) = &mut self.frame_stats {
 					recorder.stats.key(Instant::now());
 				}
 				self.handle_key(event_loop, event)
 			}
+			// pr-check: window glue: winit sends this when a mouse or touchpad moves; touches do not
 			WindowEvent::CursorMoved { position, .. } => {
-				// A mouse or touchpad: touches do not move the pointer.
 				self.with_phone(|phone| phone.device.seen.pointer = true);
 				self.handle_cursor_moved(position)
 			}
+			// pr-check: end window glue
 			WindowEvent::MouseInput { state, button, .. } => {
 				self.handle_mouse_input(event_loop, state, button)
 			}
+			// pr-check: window glue: winit sends this when a finger touches the screen
 			WindowEvent::Touch(touch) => {
 				self.with_phone(|phone| phone.device.seen.touch = true);
 				self.handle_touch(event_loop, touch)
 			}
+			// pr-check: end window glue
 			WindowEvent::Resized(size) => self.resize(size.width, size.height),
 			// pr-check: window glue: winit sends this when the window moves to another output or its scale changes
 			WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
