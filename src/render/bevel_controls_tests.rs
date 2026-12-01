@@ -4,7 +4,7 @@ use super::{
 	bevel_controls::{segmented, switch},
 	glyphs::FontSet,
 	painter::Painter,
-	scene::Scene,
+	scene::{Rect, Scene},
 };
 use crate::{
 	fonts::{BUNDLED, Font},
@@ -26,10 +26,7 @@ const COLORS: Palette = Palette {
 
 /// The switch's track and knob at `scale`, as the Settings pen places them,
 /// on a 60×40 page.
-fn switch_rects(
-	scale: usize,
-	on: bool,
-) -> ((usize, usize, usize, usize), (usize, usize, usize, usize)) {
+fn switch_rects(scale: usize, on: bool) -> (Rect, Rect) {
 	let s = scale;
 	let track = (10 * s, 10 * s, 34 * s, 20 * s);
 	let left = if on {
@@ -41,7 +38,7 @@ fn switch_rects(
 }
 
 /// The segmented track and its second segment at `scale` on a 180×40 page.
-fn segmented_rects(scale: usize) -> ((usize, usize, usize, usize), (usize, usize, usize, usize)) {
+fn segmented_rects(scale: usize) -> (Rect, Rect) {
 	let s = scale;
 	(
 		(10 * s, 6 * s, 156 * s, 28 * s),
@@ -68,7 +65,7 @@ fn switch_pixels(scale: usize, on: bool) -> (Vec<u32>, usize) {
 	(pixels, width)
 }
 
-fn assert_only_inside(pixels: &[u32], width: usize, (x, y, w, h): (usize, usize, usize, usize)) {
+fn assert_only_inside(pixels: &[u32], width: usize, (x, y, w, h): Rect) {
 	for (at, &pixel) in pixels.iter().enumerate() {
 		let (px, py) = (at % width, at / width);
 		let inside = (x..x + w).contains(&px) && (y..y + h).contains(&py);
