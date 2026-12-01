@@ -25,6 +25,8 @@ impl App {
 		// pr-check: window glue: applies the tested effects to the real window
 		if let Some(window) = &self.window {
 			if let Some(allowed) = effects.ime {
+				// squeekboard shows its terminal layout (Ctrl, Alt, arrows).
+				window.set_ime_purpose(winit::window::ImePurpose::Terminal);
 				window.set_ime_allowed(allowed);
 			}
 			if effects.free_size {

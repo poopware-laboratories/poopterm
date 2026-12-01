@@ -159,7 +159,8 @@ gets it at the first touch and a laptop's touch screen keeps the desktop UI.
 minimum size and does not ask for one at launch, so the compositor's size
 (Phosh, Plasma Mobile, Sxmo) holds, and the keyboard comes up at launch. On
 Linux and FreeBSD the keyboard is raised through the input method (Wayland's
-`text-input-v3`), which squeekboard and Maliit answer; the window allows it
+`text-input-v3`), which squeekboard and Maliit answer (as a terminal, so squeekboard shows its
+terminal layout); the window allows it
 only in the phone UI, and not while Settings is open. iOS always has the
 phone UI and ignores the key. The settings window does not change it; edit
 the file.
