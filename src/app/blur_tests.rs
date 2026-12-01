@@ -109,3 +109,21 @@ fn a_window_system_without_blur_is_asked_again_only_when_wanted() {
 	assert_eq!(run(&mut slot, false, None), 0);
 	assert_eq!(run(&mut slot, true, None), 1);
 }
+
+#[test]
+fn an_x11_id_past_32_bits_is_refused_not_cut_short() {
+	let largest = u64::from(u32::MAX);
+	let (window, display) = xlib(largest);
+	let expected = Target::X11 {
+		display: 0xd000 as _,
+		window: u32::MAX,
+	};
+	assert_eq!(target(window, display), Some(expected));
+	// Only where Xlib's `long` holds more than an X id does.
+	if std::ffi::c_ulong::BITS > 32 {
+		for id in [largest + 1, largest + 0x4a0_0007] {
+			let (window, display) = xlib(id);
+			assert_eq!(target(window, display), None, "{id:#x}");
+		}
+	}
+}

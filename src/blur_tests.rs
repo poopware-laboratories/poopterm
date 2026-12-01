@@ -123,3 +123,23 @@ fn blur_is_wanted_exactly_where_a_window_shows_what_is_behind() {
 		assert_eq!(mac_look(opacity, true).opaque, !translucent);
 	}
 }
+
+#[test]
+fn a_configs_blur_and_opacity_together_decide() {
+	for (config, expected) in [
+		("", false),
+		("blur = true", false),
+		("opacity = 80", false),
+		("blur = true\nopacity = 80", true),
+		("blur = false\nopacity = 80", false),
+		("blur = true\nopacity = 100", false),
+		// Clamped to the lowest opacity offered, which is translucent.
+		("blur = true\nopacity = 10", true),
+		// An unreadable opacity falls back to opaque.
+		("blur = true\nopacity = clear", false),
+	] {
+		let preferences = crate::config::Preferences::parse(config);
+		let asked = wanted(preferences.blur, preferences.opacity);
+		assert_eq!(asked, expected, "{config:?}");
+	}
+}
