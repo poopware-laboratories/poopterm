@@ -857,3 +857,15 @@ fn a_tab_holding_no_panes_at_all_is_treated_as_plain() {
 	let sidebar = sidebar(&input(&layout, &state, &theme));
 	assert!(sidebar.rows[0].tab.panes.is_none());
 }
+
+#[test]
+fn only_the_active_row_is_marked_active() {
+	let theme = theme();
+	for rail in [false, true] {
+		let layout = layout(4, 0, rail, true);
+		let state = state(&layout, 4, 2, hover(0));
+		let model = sidebar(&input(&layout, &state, &theme));
+		let active: Vec<_> = model.rows.iter().map(|row| row.tab.active).collect();
+		assert_eq!(active, [false, false, true, false], "rail {rail}");
+	}
+}

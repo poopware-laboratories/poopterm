@@ -271,6 +271,7 @@ pub(crate) fn header_tab<'a>(
 		},
 		progress,
 		close,
+		active,
 	}
 }
 

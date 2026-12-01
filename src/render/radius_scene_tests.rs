@@ -72,6 +72,7 @@ fn tab(width: usize, close: Option<bool>) -> HeaderTab<'static> {
 		panes: None,
 		progress: None,
 		close,
+		active: false,
 	}
 }
 

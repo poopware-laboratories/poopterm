@@ -116,7 +116,7 @@ fn draw_rail_tab(p: &mut Scene, fonts: &mut FontSet, style: Style, row: &Sidebar
 fn rail_bevel(p: &mut Scene, style: Style, rect: Rect, (tab, fill): (&HeaderTab, u32)) -> u32 {
 	let (scale, colors) = (style.scale, style.colors);
 	let radius = Corner::Tab.radius(scale);
-	match finish(colors, tab.shape, fill) {
+	match finish(colors, tab.active, fill) {
 		Finish::Glossy(base) => {
 			glossy(p, rect, radius, (base, edge_of(base)), scale);
 			ink_on(base)

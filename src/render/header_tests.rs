@@ -41,6 +41,7 @@ fn tab(x: usize, width: usize, title: &str) -> HeaderTab<'_> {
 		panes: None,
 		progress: None,
 		close: None,
+		active: false,
 	}
 }
 

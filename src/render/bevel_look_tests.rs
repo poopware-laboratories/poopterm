@@ -88,6 +88,7 @@ fn tab(x: usize, width: usize, fill: Option<u32>, shape: TabShape) -> HeaderTab<
 		panes: None,
 		progress: None,
 		close: None,
+		active: shape == TabShape::Joined,
 	}
 }
 
@@ -201,20 +202,32 @@ fn a_progress_bar_runs_along_the_pill_not_the_body() {
 #[test]
 fn active_tabs_gloss_and_others_rise() {
 	let accent = Finish::Glossy(gloss_base(COLORS.bar, COLORS.accent));
-	assert_eq!(finish(COLORS, TabShape::Joined, COLORS.raised), accent);
-	assert_eq!(finish(COLORS, TabShape::Row, COLORS.raised), accent);
-	// A tab tinted by its program glosses in its own color.
+	assert_eq!(finish(COLORS, true, COLORS.raised), accent);
+	// A tab tinted by its program glosses in its own color, in the header
+	// and the sidebar alike.
 	let tint = 0xc04020;
 	assert_eq!(
-		finish(COLORS, TabShape::Joined, tint),
+		finish(COLORS, true, tint),
 		Finish::Glossy(gloss_base(COLORS.bar, tint))
 	);
-	assert_eq!(
-		finish(COLORS, TabShape::Floating, COLORS.hover),
-		Finish::Raised
-	);
-	assert_eq!(finish(COLORS, TabShape::Row, COLORS.hover), Finish::Raised);
-	assert_eq!(finish(COLORS, TabShape::Row, tint), Finish::Raised);
+	assert_eq!(finish(COLORS, false, COLORS.hover), Finish::Raised);
+	assert_eq!(finish(COLORS, false, tint), Finish::Raised);
+}
+
+#[test]
+fn only_the_active_flag_makes_a_tab_glossy_whatever_its_fill() {
+	// An inactive tab whose tint happens to match the terminal's color is
+	// still only raised.
+	assert_eq!(finish(COLORS, false, COLORS.raised), Finish::Raised);
+}
+
+#[test]
+fn an_active_sidebar_row_in_its_own_tint_glosses_in_that_tint() {
+	let tint = 0x20a040;
+	let mut row = sidebar(false, true);
+	row.rows[0].tab.fill = Some(tint);
+	let drawn = draw(|p, f| draw_sidebar(p, f, &row));
+	assert_eq!(drawn.at(80, 10), edge_of(gloss_base(COLORS.bar, tint)));
 }
 
 #[test]
@@ -319,7 +332,10 @@ fn sidebar(rail: bool, active: bool) -> Sidebar<'static> {
 		rows: vec![SidebarRow {
 			number: 1,
 			rect: (6, 10, 148, 32),
-			tab: tab(6, 148, Some(fill), TabShape::Row),
+			tab: HeaderTab {
+				active,
+				..tab(6, 148, Some(fill), TabShape::Row)
+			},
 		}],
 		buttons: Vec::new(),
 	}

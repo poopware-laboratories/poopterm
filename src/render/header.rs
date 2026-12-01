@@ -85,6 +85,8 @@ pub(crate) struct HeaderTab<'a> {
 	pub progress: Option<(Option<u8>, u32)>,
 	/// `Some(hovered)` when the close button shows.
 	pub close: Option<bool>,
+	/// Whether this is the window's active tab.
+	pub active: bool,
 }
 
 /// What every part of the chrome is drawn with.
@@ -413,11 +415,10 @@ pub(crate) enum Finish {
 	Glossy(u32),
 }
 
-/// How the bevelled look finishes a tab whose model gave it `fill` in
-/// `shape`: the active tab, joined or a row in the terminal's own color, or
-/// in its own tint, is glossy; any other fill is raised.
-pub(crate) fn finish(colors: HeaderColors, shape: TabShape, fill: u32) -> Finish {
-	let active = shape == TabShape::Joined || (shape == TabShape::Row && fill == colors.raised);
+/// How the bevelled look finishes a tab with `fill`: glossy when `active`,
+/// in the accent or, for a tab tinted by its program, in its tint; raised
+/// otherwise.
+pub(crate) fn finish(colors: HeaderColors, active: bool, fill: u32) -> Finish {
 	if !active {
 		return Finish::Raised;
 	}
@@ -450,7 +451,7 @@ fn draw_bevel_tab(p: &mut Scene, fonts: &mut FontSet, style: Style, rect: Rect, 
 	let (scale, colors) = (style.scale, style.colors);
 	let surface = bevel_surface(rect, tab.shape, scale);
 	let radius = Corner::Tab.radius(scale);
-	let finish = tab.fill.map(|fill| finish(colors, tab.shape, fill));
+	let finish = tab.fill.map(|fill| finish(colors, tab.active, fill));
 	match (finish, tab.fill) {
 		(Some(Finish::Glossy(base)), _) => glossy(p, surface, radius, (base, edge_of(base)), scale),
 		(Some(Finish::Raised), Some(fill)) => {

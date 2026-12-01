@@ -55,6 +55,7 @@ fn row(number: usize, rect: Rect) -> SidebarRow<'static> {
 			panes: None,
 			progress: None,
 			close: None,
+			active: false,
 		},
 	}
 }

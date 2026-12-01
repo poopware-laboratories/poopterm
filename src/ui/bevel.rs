@@ -29,10 +29,6 @@ impl Look {
 	}
 
 	/// The name [`Self::named`] reads back.
-	#[cfg_attr(
-		not(test),
-		expect(dead_code, reason = "saved by the Settings switch still to come")
-	)]
 	pub(crate) const fn name(self) -> &'static str {
 		match self {
 			Self::Flat => "flat",

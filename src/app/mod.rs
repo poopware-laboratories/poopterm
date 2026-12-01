@@ -36,6 +36,8 @@ mod settings;
 #[cfg(test)]
 mod settings_about_tests;
 #[cfg(test)]
+mod settings_chrome_style_tests;
+#[cfg(test)]
 mod settings_clipboard_tests;
 mod settings_diagnostics;
 #[cfg(test)]

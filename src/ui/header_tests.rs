@@ -683,3 +683,28 @@ fn the_panes_icon_is_readable_on_the_tab_it_sits_on_in_every_theme() {
 		}
 	}
 }
+
+#[test]
+fn only_the_active_tab_is_marked_active() {
+	let (layout, theme) = (layout(3, 1, true), theme());
+	let tabs = [info("one"), info("two"), info("three")];
+	let over_first = ((layout.tab_x(0) + 20) as f64, 20.0);
+	let header = build(&layout, &tabs, 1, over_first, &theme);
+	let active: Vec<_> = header.tabs.iter().map(|tab| tab.active).collect();
+	assert_eq!(
+		active,
+		[false, true, false],
+		"hovering does not make a tab active"
+	);
+}
+
+#[test]
+fn a_scrolled_strip_marks_the_active_tab_by_its_index_not_its_place() {
+	let (layout, tabs) = scrolled(1);
+	let theme = theme();
+	let active = layout.first_visible + 1;
+	let header = build(&layout, &tabs, active, AWAY, &theme);
+	let marked: Vec<_> = header.tabs.iter().map(|tab| tab.active).collect();
+	assert_eq!(marked.iter().filter(|&&active| active).count(), 1);
+	assert!(header.tabs[1].active, "{marked:?}");
+}

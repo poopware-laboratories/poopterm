@@ -37,6 +37,8 @@ pub(super) enum SettingsTarget {
 	ToggleTabs,
 	/// The Layout page's tab position: `true` for the side.
 	SetVerticalTabs(bool),
+	/// The Layout page's chrome style.
+	SetChromeStyle(crate::ui::bevel::Look),
 	ToggleCompactTabs,
 	ToggleNewTabButton,
 	ToggleSettingsButton,
@@ -124,6 +126,11 @@ pub(super) fn settings_target(
 			&& let Some(side) = segment_at(width, VERTICAL_TABS_ROW, s, (x, y), 2)
 		{
 			return Some(SettingsTarget::SetVerticalTabs(side == 1));
+		}
+		if page == SettingsPage::Layout
+			&& let Some(index) = segment_at(width, CHROME_STYLE_ROW, s, (x, y), 2)
+		{
+			return Some(SettingsTarget::SetChromeStyle(CHROME_STYLES[index]));
 		}
 		let on_switch = |row: usize| {
 			let (sx, sy, sw, sh) = switch_hit(width, row, s);
