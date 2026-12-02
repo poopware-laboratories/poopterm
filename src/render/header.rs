@@ -117,33 +117,25 @@ pub(crate) struct Header<'a> {
 pub(crate) enum TabShape {
 	/// Fills the whole rectangle: a row of the tab sidebar.
 	Row,
-	/// Fills an inset of its body when lit: a tab at rest or hovered.
+	/// A pill filled when lit: active or hovered.
 	Floating,
-	/// Rounded on top, outlined by the separator and open at the bottom,
-	/// so it runs into the terminal below: the active tab.
-	Joined,
 }
 
-/// A tab's height in the header, before scaling.
-const TAB_HEIGHT: usize = 32;
+/// The height of every tab and button in the header, before scaling.
+pub(crate) const ITEM_HEIGHT: usize = 26;
 
-/// The body of a tab `width` wide at `x`: the bottom of a header at `y`,
-/// its separator included, which the active tab covers.
+/// The body of a tab `width` wide at `x` in a header at `y`, `height`
+/// tall: a pill centered on the header's middle row, as its buttons are,
+/// with an odd spare row below it.
 pub(crate) fn body(x: usize, width: usize, (y, height): (usize, usize), scale: usize) -> Rect {
-	let tall = (TAB_HEIGHT * scale).min(height);
-	(x, y + height - tall, width, tall)
+	let tall = (ITEM_HEIGHT * scale).min(height);
+	(x, y + (height - tall) / 2, width, tall)
 }
 
-/// The fill of a hovered tab inside its body `rect`: 3 pixels in from its
-/// top and 4 from its bottom, so it floats clear of the separator.
-pub(crate) fn inset((x, y, width, height): Rect, scale: usize) -> Rect {
-	(x, y + 3 * scale, width, height.saturating_sub(7 * scale))
-}
-
-/// The fill of a hovered tab `width` wide at `x`, inside a header at `y`.
+/// What a lit tab `width` wide at `x` fills: its whole body.
 #[cfg(test)]
 pub(crate) fn pill(x: usize, width: usize, bounds: (usize, usize), scale: usize) -> Rect {
-	inset(body(x, width, bounds, scale), scale)
+	body(x, width, bounds, scale)
 }
 
 /// The close button of a tab `width` wide at `x`, inside a header at `y`:
@@ -191,21 +183,6 @@ fn draw_panes(p: &mut Scene, (x, y, w, h): Rect, scale: usize, (color, ground): 
 	let middle = x + 6 * scale;
 	p.rect(middle, iy, scale, ih, color);
 	p.rect(middle, y + h / 2, w - 7 * scale, scale, color);
-}
-
-/// Draws the active tab's surface `rect` in `fill`: rounded on top and
-/// square at the bottom, outlined in `line` on its top and sides.
-fn joined(p: &mut Scene, (x, y, width, height): Rect, scale: usize, (fill, line): (u32, u32)) {
-	let radius = Corner::Tab.radius(scale);
-	let (outer_x, outer_y) = (x.saturating_sub(scale), y.saturating_sub(scale));
-	let (outer_w, outer_h) = (width + (x - outer_x) * 2, height + (y - outer_y));
-	let square = height.saturating_sub(radius);
-	p.round_rect(outer_x, outer_y, outer_w, outer_h, radius + scale, line);
-	// The outline's own bottom corners start `scale` rows above the fill's.
-	let patch = square.saturating_sub(scale);
-	p.rect(outer_x, y + patch, outer_w, height - patch, line);
-	p.round_rect(x, y, width, height, radius, fill);
-	p.rect(x, y + square, width, height - square, fill);
 }
 
 pub(crate) fn draw_header(p: &mut Scene, fonts: &mut FontSet, header: &Header) {
@@ -264,11 +241,7 @@ pub(crate) fn draw_tab(
 		let control = Corner::Control.radius(scale);
 		match tab.shape {
 			TabShape::Row => p.round_rect(x, y, width, height, control, fill),
-			TabShape::Floating => {
-				let (x, y, width, height) = inset(rect, scale);
-				p.round_rect(x, y, width, height, control, fill);
-			}
-			TabShape::Joined => joined(p, rect, scale, (fill, colors.separator)),
+			TabShape::Floating => p.round_rect(x, y, width, height, control, fill),
 		}
 	}
 	let mut left = x + 12 * scale;
@@ -309,12 +282,7 @@ pub(crate) fn draw_tab(
 		centered_text(p, fonts, "×", center, px, colors.fg);
 	}
 	if let Some(progress) = tab.progress {
-		let track = if tab.shape == TabShape::Floating {
-			inset(rect, scale)
-		} else {
-			rect
-		};
-		draw_progress(p, scale, track, surface, progress);
+		draw_progress(p, scale, rect, surface, progress);
 	}
 }
 
@@ -438,16 +406,6 @@ pub(crate) fn finish(colors: HeaderColors, active: bool, fill: u32) -> Finish {
 	Finish::Glossy(gloss_base(colors.bar, tint))
 }
 
-/// Where the bevelled look draws a tab's surface in its body `rect`: a
-/// pill floating clear of the bar's edges in the header, the whole row in
-/// the sidebar.
-pub(crate) fn bevel_surface(rect: Rect, shape: TabShape, scale: usize) -> Rect {
-	match shape {
-		TabShape::Row => rect,
-		TabShape::Floating | TabShape::Joined => inset(rect, scale),
-	}
-}
-
 /// The outline of a glossy face over `base`.
 pub(crate) fn edge_of(base: u32) -> u32 {
 	blend(base, 0x000000, 110)
@@ -457,7 +415,7 @@ pub(crate) fn edge_of(base: u32) -> u32 {
 /// title, marks and close button in a color that reads on it.
 fn draw_bevel_tab(p: &mut Scene, fonts: &mut FontSet, style: Style, rect: Rect, tab: &HeaderTab) {
 	let (scale, colors) = (style.scale, style.colors);
-	let surface = bevel_surface(rect, tab.shape, scale);
+	let surface = rect;
 	let radius = Corner::Tab.radius(scale);
 	let finish = tab.fill.map(|fill| finish(colors, tab.active, fill));
 	match (finish, tab.fill) {

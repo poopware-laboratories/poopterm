@@ -5,8 +5,8 @@ use super::{
 	bevel::{glossy, ramp, relief, shadow},
 	glyphs::FontSet,
 	header::{
-		Edge, Finish, Header, HeaderButton, HeaderColors, HeaderTab, Icon, Rect, Style, TabShape,
-		bevel_surface, body, draw_bar, draw_header, edge_of, finish, inset,
+		Edge, Finish, Header, HeaderButton, HeaderColors, HeaderTab, Icon, Rect, Style, TabShape, body,
+		draw_bar, draw_header, edge_of, finish,
 	},
 	label::Label,
 	painter::{ButtonStyle, Painter},
@@ -88,7 +88,7 @@ fn tab(x: usize, width: usize, fill: Option<u32>, shape: TabShape) -> HeaderTab<
 		panes: None,
 		progress: None,
 		close: None,
-		active: shape == TabShape::Joined,
+		active: false,
 	}
 }
 
@@ -151,9 +151,12 @@ fn draw_bar_with_its_edge_above_puts_the_dark_line_first() {
 
 #[test]
 fn the_active_tab_is_glossy_in_the_accent_with_white_text() {
-	let active = tab(60, 160, Some(COLORS.raised), TabShape::Joined);
+	let active = HeaderTab {
+		active: true,
+		..tab(60, 160, Some(COLORS.raised), TabShape::Floating)
+	};
 	let drawn = draw(|p, f| draw_header(p, f, &header(COLORS, vec![active], Vec::new())));
-	let (x, y, w, h) = inset(body(60, 160, (0, 40), 1), 1);
+	let (x, y, w, h) = body(60, 160, (0, 40), 1);
 	let middle = drawn.at(x + w - 20, y + h / 2);
 	assert!(
 		middle & 0xff > ((middle >> 16) & 0xff) + 0x30,
@@ -172,7 +175,7 @@ fn the_active_tab_is_glossy_in_the_accent_with_white_text() {
 fn a_hovered_tab_is_raised_with_a_light_top_and_dark_outline() {
 	let hovered = tab(60, 160, Some(COLORS.hover), TabShape::Floating);
 	let drawn = draw(|p, f| draw_header(p, f, &header(COLORS, vec![hovered], Vec::new())));
-	let (x, y, w, h) = inset(body(60, 160, (0, 40), 1), 1);
+	let (x, y, w, h) = body(60, 160, (0, 40), 1);
 	let lit = raised(COLORS.hover, true);
 	let column = x + w - 10;
 	assert_eq!(drawn.at(column, y), lit.edge);
@@ -186,16 +189,19 @@ fn a_tab_at_rest_draws_no_surface() {
 	let quiet = tab(60, 160, None, TabShape::Floating);
 	let with = draw(|p, f| draw_header(p, f, &header(COLORS, vec![quiet], Vec::new())));
 	let without = draw(|p, f| draw_header(p, f, &header(COLORS, Vec::new(), Vec::new())));
-	let (x, y, _, _) = inset(body(60, 160, (0, 40), 1), 1);
+	let (x, y, _, _) = body(60, 160, (0, 40), 1);
 	assert_eq!(with.at(x + 150, y + 2), without.at(x + 150, y + 2));
 }
 
 #[test]
 fn a_progress_bar_runs_along_the_pill_not_the_body() {
-	let mut busy = tab(60, 160, Some(COLORS.raised), TabShape::Joined);
+	let mut busy = HeaderTab {
+		active: true,
+		..tab(60, 160, Some(COLORS.raised), TabShape::Floating)
+	};
 	busy.progress = Some((Some(100), 0x00ff00));
 	let drawn = draw(|p, f| draw_header(p, f, &header(COLORS, vec![busy], Vec::new())));
-	let (_, y, _, h) = inset(body(60, 160, (0, 40), 1), 1);
+	let (_, y, _, h) = body(60, 160, (0, 40), 1);
 	assert_eq!(drawn.at(100, y + h - 3), 0x00ff00);
 }
 
@@ -228,14 +234,6 @@ fn an_active_sidebar_row_in_its_own_tint_glosses_in_that_tint() {
 	row.rows[0].tab.fill = Some(tint);
 	let drawn = draw(|p, f| draw_sidebar(p, f, &row));
 	assert_eq!(drawn.at(80, 10), edge_of(gloss_base(COLORS.bar, tint)));
-}
-
-#[test]
-fn header_tabs_float_in_their_inset_and_rows_fill_their_rect() {
-	let rect = (10, 8, 100, 32);
-	assert_eq!(bevel_surface(rect, TabShape::Row, 1), rect);
-	assert_eq!(bevel_surface(rect, TabShape::Joined, 2), inset(rect, 2));
-	assert_eq!(bevel_surface(rect, TabShape::Floating, 1), inset(rect, 1));
 }
 
 fn button(icon: Icon, (hovered, pressed): (bool, bool)) -> HeaderButton {

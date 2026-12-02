@@ -156,8 +156,8 @@ mod tests {
 	fn the_default_linux_layout_sits_below_the_tab_bar() {
 		let expected = Layout {
 			margin: 0,
-			top: 40,
-			padding_top: 40,
+			top: 36,
+			padding_top: 36,
 			status_height: 26,
 			left: 0,
 			right: 0,
@@ -175,7 +175,7 @@ mod tests {
 		let layout = layout(&chrome(2.0, false), 2, &prefs, 0);
 		assert_eq!(layout.margin, 12);
 		assert_eq!(layout.status_height, 52);
-		assert_eq!(layout.top, 80 + 12);
+		assert_eq!(layout.top, 72 + 12);
 	}
 
 	#[test]
@@ -268,15 +268,15 @@ mod tests {
 	#[test]
 	fn cells_fill_the_space_left_inside_the_chrome() {
 		let layout = linux(&unpadded());
-		// 80 * 10 by 40 + 24 * 20 + 26.
-		assert_eq!(layout.grid_size((800, 546), (10, 20)), (80, 24));
+		// 80 * 10 by 36 + 24 * 20 + 26.
+		assert_eq!(layout.grid_size((800, 542), (10, 20)), (80, 24));
 		assert_eq!(
-			layout.grid_size((799, 545), (10, 20)),
+			layout.grid_size((799, 541), (10, 20)),
 			(79, 23),
 			"a pixel short"
 		);
 		assert_eq!(
-			layout.grid_size((809, 565), (10, 20)),
+			layout.grid_size((809, 561), (10, 20)),
 			(80, 24),
 			"a pixel under the next"
 		);
@@ -289,7 +289,7 @@ mod tests {
 		assert_eq!(layout.grid_size((0, 0), (0, 0)), (2, 2));
 		assert_eq!(
 			layout.grid_size((800, 550), (0, 0)),
-			(800, 484),
+			(800, 488),
 			"no division by zero"
 		);
 	}
@@ -371,7 +371,7 @@ mod tests {
 			..unpadded()
 		};
 		let tabs = linux(&prefs);
-		assert_eq!(tabs.top, 40 + 3);
+		assert_eq!(tabs.top, 36 + 3);
 		assert_eq!(tabs.padding_top, tabs.top);
 		let scaled = layout(&chrome(2.0, false), 2, &prefs, 0);
 		assert_eq!(scaled.padding_top, scaled.top);
@@ -413,7 +413,7 @@ mod tests {
 					assert_eq!(layout.margin, padding * scale, "{factor}");
 					assert_eq!(layout.left, sidebar + padding * scale, "{factor}");
 					let bar = if prefs.show_tabs && !prefs.vertical_tabs {
-						40
+						36
 					} else {
 						0
 					};
@@ -430,6 +430,6 @@ mod tests {
 		// 180 + 80 * 10 across, 24 * 20 + 26 down.
 		assert_eq!(layout.window_size((80, 24), (10, 20)), (980, 506));
 		let horizontal = linux(&unpadded());
-		assert_eq!(horizontal.window_size((80, 24), (10, 20)), (800, 546));
+		assert_eq!(horizontal.window_size((80, 24), (10, 20)), (800, 542));
 	}
 }

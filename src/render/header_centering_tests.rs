@@ -1,7 +1,7 @@
 //! Pixel tests that header text and icons sit on the middle of their
 //! boxes by their visible ink: capitals for titles, the mark for icons.
 use super::{
-	header::{HeaderTab, Icon, Rect, TabShape, body, close_rect},
+	header::{HeaderButton, HeaderTab, Icon, Rect, TabShape, body, close_rect},
 	header_tests::{COLORS, Drawn, WIDTH, button, draw, header},
 	label::Label,
 };
@@ -139,4 +139,32 @@ fn text_stays_inside_the_image_when_the_band_is_tiny() {
 		(0..WIDTH).all(|x| drawn.at(x, 99) == 0),
 		"nothing at the bottom"
 	);
+}
+
+/// The doubled middle row of `ink`, so odd heights stay exact.
+fn ink_middle((_, top, _, height): Rect) -> usize {
+	2 * top + height
+}
+
+#[test]
+fn the_plus_mark_and_title_capitals_share_one_center_row() {
+	for scale in [1, 2] {
+		let bounds = (4, 36 * scale);
+		let (x, y, w, h) = body(260, 26 * scale, bounds, scale);
+		let plus = HeaderButton {
+			rect: (x, y, w, h),
+			..button(Icon::Plus, false, true)
+		};
+		let mut bar = header(scale, vec![tab("HH", None)], vec![plus]);
+		(bar.y, bar.height) = bounds;
+		let drawn = draw(&bar);
+		let (_, ty, _, th) = body(10, 200, bounds, scale);
+		let caps = ink(&drawn, (10, ty, 150, th));
+		let mark = ink(&drawn, (x, y, w, h));
+		let (caps, mark) = (ink_middle(caps), ink_middle(mark));
+		assert!(
+			caps.abs_diff(mark) <= 1,
+			"caps {caps} mark {mark} at {scale}x"
+		);
+	}
 }

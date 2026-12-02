@@ -282,7 +282,7 @@ fn the_new_tab_and_menu_buttons_follow_the_layout() {
 	assert_eq!(icons, [Icon::Plus, Icon::Menu]);
 	let plus = header.buttons[0].rect;
 	assert_eq!((plus.0, plus.2), (shown.plus_x, shown.plus_w));
-	assert_eq!((plus.1, plus.3), (6, 32), "centered in the header");
+	assert_eq!((plus.1, plus.3), (9, 26), "centered in the header");
 	assert_eq!(header.buttons[1].rect.0, shown.settings_x);
 	assert!(
 		header
@@ -469,7 +469,7 @@ fn a_header_lower_in_the_window_takes_its_buttons_and_hover_along() {
 	};
 	let above = at(30.0);
 	assert_eq!((above.y, above.height), (40, 44));
-	assert_eq!(above.buttons[0].rect.1, 40 + 6);
+	assert_eq!(above.buttons[0].rect.1, 40 + 9);
 	assert_eq!(above.tabs[1].fill, None, "the pointer is above the header");
 	assert_eq!(at(70.0).tabs[1].fill, Some(header_colors(&theme).hover));
 	let (cx, cy, size, _) = close_rect(layout.tab_x(1), layout.tab_width(1), (40, 44), 1);
@@ -527,7 +527,7 @@ fn buttons_are_centered_in_a_taller_header_at_twice_the_scale() {
 		..input(&layout, &tabs, &theme)
 	});
 	let plus = header.buttons[0].rect;
-	assert_eq!((plus.1, plus.3), (12, 64));
+	assert_eq!((plus.1, plus.3), (18, 52));
 	assert_eq!(header.scale, 2);
 }
 
