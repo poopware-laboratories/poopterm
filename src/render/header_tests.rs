@@ -4,7 +4,7 @@ use super::{
 	glyphs::FontSet,
 	header::{
 		Badge, Header, HeaderButton, HeaderColors, HeaderTab, Icon, Rect, TabShape, body, close_rect,
-		draw_header, inset, panes_rect, pill,
+		draw_header, panes_rect, pill,
 	},
 	label::Label,
 };
@@ -111,13 +111,12 @@ fn the_bar_fills_the_header_above_a_separator() {
 }
 
 #[test]
-fn a_lit_tab_fills_an_inset_of_its_body() {
+fn a_lit_tab_fills_its_whole_body_as_a_rounded_pill() {
 	let mut raised = tab(20, 160, "");
 	raised.fill = Some(COLORS.raised);
 	let drawn = draw(&header(1, vec![raised], Vec::new()));
-	assert_eq!(body(20, 160, (4, 44), 1), (20, 16, 160, 32));
 	let (x, y, w, h) = pill(20, 160, (4, 44), 1);
-	assert_eq!((x, y, w, h), (20, 19, 160, 25));
+	assert_eq!((x, y, w, h), (20, 13, 160, 26));
 	assert_eq!(drawn.at(x + w / 2, y), COLORS.raised);
 	assert_eq!(drawn.at(x + w / 2, y + h - 1), COLORS.raised);
 	assert_eq!(drawn.at(x + w / 2, y - 1), COLORS.bar);
@@ -125,61 +124,6 @@ fn a_lit_tab_fills_an_inset_of_its_body() {
 	// Rounded: the corner pixel stays the bar's.
 	assert_eq!(drawn.at(x, y), COLORS.bar);
 	assert_eq!(drawn.at(x + w - 1, y + h - 1), COLORS.bar);
-}
-
-#[test]
-fn the_active_tab_opens_into_the_terminal_below() {
-	let mut active = tab(20, 160, "");
-	active.fill = Some(COLORS.raised);
-	active.shape = TabShape::Joined;
-	let drawn = draw(&header(1, vec![active], Vec::new()));
-	// It covers the separator under it and nowhere else.
-	assert_eq!(drawn.at(100, 47), COLORS.raised);
-	assert_eq!(drawn.at(10, 47), COLORS.separator);
-	assert_eq!(drawn.at(200, 47), COLORS.separator);
-	// The separator outlines its sides and top, one pixel out.
-	assert_eq!(drawn.at(19, 32), COLORS.separator);
-	assert_eq!(drawn.at(180, 32), COLORS.separator);
-	assert_eq!(drawn.at(100, 15), COLORS.separator);
-	assert_eq!(
-		(drawn.at(100, 16), drawn.at(18, 32)),
-		(COLORS.raised, COLORS.bar)
-	);
-	// Square at the bottom, rounded on top.
-	assert_eq!(
-		(drawn.at(20, 47), drawn.at(179, 47)),
-		(COLORS.raised, COLORS.raised)
-	);
-	assert_ne!(drawn.at(20, 16), COLORS.raised);
-	assert_ne!(drawn.at(179, 16), COLORS.raised);
-}
-
-#[test]
-fn the_joined_tab_doubles_at_twice_the_scale() {
-	let mut active = tab(20, 300, "");
-	active.fill = Some(COLORS.raised);
-	active.shape = TabShape::Joined;
-	let drawn = draw(&header(2, vec![active], Vec::new()));
-	let (x, y, w, h) = body(20, 300, (4, 88), 2);
-	assert_eq!((x, y, w, h), (20, 28, 300, 64));
-	assert_eq!(
-		drawn.at(170, y - 2),
-		COLORS.separator,
-		"a two-pixel outline"
-	);
-	assert_eq!(drawn.at(170, y - 3), COLORS.bar);
-	assert_eq!(drawn.at(170, y + h - 1), COLORS.raised);
-	// Three pixels in from the corner: inside an 8-pixel arc, outside a 16.
-	assert_ne!(drawn.at(x + 3, y + 3), COLORS.raised);
-}
-
-#[test]
-fn a_joined_tab_without_fill_draws_nothing_of_its_own() {
-	let mut bare = tab(20, 160, "");
-	bare.shape = TabShape::Joined;
-	let drawn = draw(&header(1, vec![bare], Vec::new()));
-	assert_eq!(drawn.at(100, 47), COLORS.separator);
-	assert_eq!(drawn.at(19, 32), COLORS.bar);
 }
 
 #[test]
@@ -207,7 +151,7 @@ fn titles_start_after_the_padding_and_never_reach_the_close_button() {
 #[test]
 fn the_close_button_shows_only_when_asked_and_lights_up_when_hovered() {
 	let rect = close_rect(10, 160, (4, 44), 1);
-	assert_eq!(rect, (10 + 160 - 24, 23, 18, 18));
+	assert_eq!(rect, (10 + 160 - 24, 17, 18, 18));
 	let mut shown = tab(10, 160, "");
 	shown.close = Some(false);
 	let drawn = draw(&header(1, vec![shown], Vec::new()));
@@ -230,7 +174,7 @@ fn a_dot_badge_comes_before_the_title_which_moves_right() {
 	dotted.badge = Some(Badge::Dot(0x00ff00));
 	let drawn = draw(&header(1, vec![dotted], Vec::new()));
 	// A 6-pixel dot 12 pixels in, centered on the tab's body.
-	assert_eq!(drawn.at(22 + 3, 16 + 16), 0x00ff00);
+	assert_eq!(drawn.at(22 + 3, 13 + 13), 0x00ff00);
 	assert!(!drawn.any((40, 4, 170, 44), 0x00ff00));
 	assert!(!drawn.inked((10, 10, 26, 32)), "the title overlaps the dot");
 	assert!(drawn.inked((36, 10, 30, 32)));
@@ -372,13 +316,13 @@ fn arrows_are_centered_and_dim_when_disabled() {
 
 #[test]
 fn every_size_doubles_at_twice_the_scale() {
-	assert_eq!(pill(20, 300, (8, 88), 2), (20, 38, 300, 50));
-	assert_eq!(close_rect(20, 300, (8, 88), 2), (20 + 300 - 48, 46, 36, 36));
+	assert_eq!(pill(20, 300, (8, 88), 2), (20, 26, 300, 52));
+	assert_eq!(close_rect(20, 300, (8, 88), 2), (20 + 300 - 48, 34, 36, 36));
 	let mut raised = tab(20, 300, "");
 	raised.fill = Some(COLORS.raised);
 	let drawn = draw(&header(2, vec![raised], Vec::new()));
-	assert_eq!(drawn.at(170, 4 + 30), COLORS.raised);
-	assert_eq!(drawn.at(170, 4 + 29), COLORS.bar);
+	assert_eq!(drawn.at(170, 4 + 18), COLORS.raised);
+	assert_eq!(drawn.at(170, 4 + 17), COLORS.bar);
 	assert_eq!(drawn.at(0, 4 + 86), COLORS.separator);
 	assert_eq!(drawn.at(0, 4 + 85), COLORS.bar);
 	// The dot doubles too: 12 pixels 24 in (solid in the 10 inside, blended
@@ -393,7 +337,7 @@ fn every_size_doubles_at_twice_the_scale() {
 	let span = |values: Vec<usize>| (*values.iter().min().unwrap(), *values.iter().max().unwrap());
 	assert_eq!(span(green.iter().map(|&(x, _)| x).collect()), (45, 54));
 	let rows = span(green.iter().map(|&(_, y)| y).collect());
-	assert_eq!(rows, (4 + 51, 4 + 60), "centered on the tab's body");
+	assert_eq!(rows, (4 + 39, 4 + 48), "centered on the tab's body");
 	assert!(!drawn.inked((20, 4, 52, 88)) && drawn.inked((72, 4, 40, 88)));
 }
 
@@ -684,35 +628,12 @@ fn a_body_never_grows_taller_than_its_header() {
 	// A header shorter than a tab leaves the tab its whole height.
 	assert_eq!(body(10, 100, (4, 20), 1), (10, 4, 100, 20));
 	assert_eq!(body(10, 100, (4, 0), 1), (10, 4, 100, 0));
-	assert_eq!(body(10, 100, (4, 40), 1), (10, 12, 100, 32));
-}
-
-#[test]
-fn the_body_hugs_the_headers_bottom_edge_at_every_scale() {
-	for scale in 1..=4 {
-		let (y, height) = (7, 40 * scale);
-		let (_, top, _, tall) = body(0, 50, (y, height), scale);
-		assert_eq!(top + tall, y + height, "{scale}x");
-		assert_eq!(tall, 32 * scale, "{scale}x");
-	}
-}
-
-#[test]
-fn the_floating_fill_clears_the_separator_and_the_top_edge() {
-	for scale in 1..=3 {
-		let rect = body(0, 90, (0, 40 * scale), scale);
-		let (_, y, _, h) = inset(rect, scale);
-		assert_eq!(y - rect.1, 3 * scale, "{scale}x top");
-		assert_eq!(rect.1 + rect.3 - (y + h), 4 * scale, "{scale}x bottom");
-	}
-}
-
-#[test]
-fn the_floating_fill_of_a_tiny_body_saturates_instead_of_wrapping() {
-	let (_, _, _, h) = inset((0, 0, 50, 5), 1);
-	assert_eq!(h, 0);
-	let (_, y, _, h) = inset((0, 10, 50, 0), 2);
-	assert_eq!((y, h), (16, 0));
+	assert_eq!(body(10, 100, (4, 40), 1), (10, 11, 100, 26));
+	assert_eq!(
+		body(10, 100, (4, 26), 1),
+		(10, 4, 100, 26),
+		"exactly one tab tall"
+	);
 }
 
 #[test]
@@ -720,13 +641,13 @@ fn a_hovered_tab_floats_clear_of_the_separator() {
 	let mut hovered = tab(20, 160, "");
 	hovered.fill = Some(COLORS.hover);
 	let drawn = draw(&header(1, vec![hovered], Vec::new()));
-	// The separator row and the one above stay the bar's.
+	// Rows 13 to 38 of a header from 4 to 47; the separator stays.
 	assert_eq!(drawn.at(100, 47), COLORS.separator);
 	assert_eq!(drawn.at(100, 46), COLORS.bar);
-	assert_eq!(drawn.at(100, 43), COLORS.hover);
-	assert_eq!(drawn.at(100, 44), COLORS.bar);
-	assert_eq!(drawn.at(100, 18), COLORS.bar);
-	assert_eq!(drawn.at(100, 19), COLORS.hover);
+	assert_eq!(drawn.at(100, 38), COLORS.hover);
+	assert_eq!(drawn.at(100, 39), COLORS.bar);
+	assert_eq!(drawn.at(100, 12), COLORS.bar);
+	assert_eq!(drawn.at(100, 13), COLORS.hover);
 }
 
 #[test]
@@ -741,33 +662,10 @@ fn a_sidebar_row_fills_its_whole_rectangle() {
 }
 
 #[test]
-fn the_joined_tab_outlines_only_its_top_and_sides() {
-	let mut active = tab(20, 160, "");
-	active.fill = Some(COLORS.raised);
-	active.shape = TabShape::Joined;
-	let drawn = draw(&header(1, vec![active], Vec::new()));
-	let (x, y, w, h) = body(20, 160, (4, 44), 1);
-	for row in y + 12..y + h {
-		assert_eq!(drawn.at(x - 1, row), COLORS.separator, "left, row {row}");
-		assert_eq!(drawn.at(x + w, row), COLORS.separator, "right, row {row}");
-	}
-	assert_eq!(
-		drawn.at(x - 2, y + 20),
-		COLORS.bar,
-		"one pixel of outline only"
-	);
-	assert_eq!(
-		drawn.at(x + w + 1, y + 20),
-		COLORS.bar,
-		"one pixel of outline only"
-	);
-}
-
-#[test]
-fn progress_runs_along_the_bottom_of_a_joined_tab() {
+fn progress_runs_along_the_bottom_of_the_active_pill() {
 	let mut busy = tab(10, 224, "");
 	busy.fill = Some(COLORS.raised);
-	busy.shape = TabShape::Joined;
+	busy.shape = TabShape::Floating;
 	busy.progress = Some((Some(50), 0x0000ff));
 	let drawn = draw(&header(1, vec![busy], Vec::new()));
 	let (x, y, _, h) = body(10, 224, (4, 44), 1);

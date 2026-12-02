@@ -4,7 +4,8 @@ use crate::{
 	render::{
 		blend::blend,
 		header::{
-			Badge, Header, HeaderButton, HeaderColors, HeaderTab, Icon, Rect, TabShape, close_rect,
+			Badge, Header, HeaderButton, HeaderColors, HeaderTab, ITEM_HEIGHT, Icon, Rect, TabShape,
+			close_rect,
 		},
 		label::Label,
 		window_icons::WindowIcon,
@@ -48,8 +49,10 @@ pub(crate) struct HeaderInput<'a> {
 	pub theme: &'a Theme,
 }
 
-/// A button's height, before scaling.
-const BUTTON_HEIGHT: usize = 32;
+/// A window button's height, before scaling: the hit area
+/// [`crate::ui::window_controls`] finds, centered on the same row as the
+/// tabs and the other buttons.
+const WINDOW_BUTTON_HEIGHT: usize = 32;
 /// A divider's height, before scaling.
 const DIVIDER_HEIGHT: usize = 20;
 
@@ -83,7 +86,7 @@ pub(crate) fn header<'a>(input: &HeaderInput<'a>) -> Header<'a> {
 			.then(|| contains(close_rect(x, width, input.bounds, scale), input.cursor));
 		header_tab(tab, &palette, (x, width), (active, hovered), close)
 	});
-	let height = BUTTON_HEIGHT * scale;
+	let height = (ITEM_HEIGHT * scale).min(input.bounds.1);
 	let top = input.bounds.0 + input.bounds.1.saturating_sub(height) / 2;
 	let button = |x, width, icon, enabled| {
 		let rect = (x, top, width, height);
@@ -152,9 +155,9 @@ pub(crate) fn add_window_buttons(
 	for &(kind, x) in &controls.buttons {
 		let rect = (
 			x,
-			middle(BUTTON_HEIGHT),
+			middle(WINDOW_BUTTON_HEIGHT),
 			controls.width,
-			BUTTON_HEIGHT * scale,
+			WINDOW_BUTTON_HEIGHT * scale,
 		);
 		let icon = match kind {
 			WindowButton::Minimize => WindowIcon::Minimize,
@@ -264,11 +267,7 @@ pub(crate) fn header_tab<'a>(
 		fill,
 		badge,
 		panes: (tab.panes > 1).then_some(if active { accent } else { dim }),
-		shape: if active {
-			TabShape::Joined
-		} else {
-			TabShape::Floating
-		},
+		shape: TabShape::Floating,
 		progress,
 		close,
 		active,

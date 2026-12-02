@@ -59,6 +59,8 @@ mod frame_tests;
 #[cfg(test)]
 mod grid_pixel_tests;
 pub(crate) mod header;
+#[cfg(test)]
+mod header_line_tests;
 pub(crate) mod header_target;
 #[cfg(test)]
 mod header_target_property_tests;
