@@ -396,9 +396,11 @@ x = 8.
 - **Minimalist pass** (design approved 2026-12-01):
   - [x] Chrome text centered on its capitals, icons on their own ink
     (`render::optical`).
-  - [ ] Tab bar: 36 pixels, every tab and button 26 tall on one center
-    line; equal-width tabs, a quiet pill for the active one, the close
-    button only on the active and hovered tab.
+  - [x] Tab bar: 36 pixels, every tab and button 26 tall on one center
+    line, a quiet pill for the active tab.
+  - [ ] Tab widths: equal-width tabs (120 to 200), the new tab button
+    right after the last one, the close button only on the active and
+    hovered tab.
   - [ ] Settings: one label size, 48-pixel rows, 28-pixel controls,
     centered stepper values, no repeated headings; changes apply and save
     at once, without Save and Done.
