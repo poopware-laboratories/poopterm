@@ -130,6 +130,36 @@ fn text_is_centered_down_the_bar() {
 }
 
 #[test]
+fn capitals_sit_on_the_middle_of_the_bar_below_its_separator() {
+	for (top, height) in [(40, 26), (40, 25), (30, 31)] {
+		let mut shown = bar("HH", "HH");
+		shown.rect = (0, top, WIDTH, height);
+		let drawn = draw(&shown);
+		for color in [LEFT, RIGHT] {
+			let (_, ink_top, _, ink_height) = drawn.ink(ALL, color).unwrap();
+			// The separator takes the bar's first row.
+			let above = ink_top - (top + 1);
+			let below = (top + height) - (ink_top + ink_height);
+			assert!(
+				below.abs_diff(above) <= 1,
+				"{above} above, {below} below in {height}"
+			);
+		}
+	}
+}
+
+#[test]
+fn both_ends_share_a_baseline_whatever_their_letters() {
+	let drawn = draw(&bar("Hgyp", "xx"));
+	let left = drawn.ink(ALL, LEFT).unwrap();
+	let right = drawn.ink(ALL, RIGHT).unwrap();
+	assert!(left.3 > right.3, "descenders reach lower");
+	let caps = draw(&bar("HH", "HH")).ink(ALL, LEFT).unwrap();
+	assert_eq!(right.1 + right.3, caps.1 + caps.3, "x stands where H does");
+	assert_eq!(left.1, caps.1, "H tops agree");
+}
+
+#[test]
 fn a_long_left_text_stops_short_of_the_right_one() {
 	let long = "a very long working directory name ".repeat(4);
 	let drawn = draw(&bar(&long, "80 × 24  ·  poop"));

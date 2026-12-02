@@ -4,7 +4,7 @@ use super::{
 	blend::blend,
 	glyphs::FontSet,
 	header::{HeaderColors, Rect, Style, pressed_fill},
-	popover::{Field, Popover, PopoverButton, PopoverRow, draw_popover},
+	popover::{Field, PADDING, Popover, PopoverButton, PopoverRow, draw_popover},
 };
 use crate::{
 	fonts::{BUNDLED, Font},
@@ -244,6 +244,43 @@ fn rows_show_their_text_and_the_selected_one_is_raised() {
 			"row {index}: {ink:?}"
 		);
 	}
+}
+
+#[test]
+fn row_capitals_sit_on_the_middle_of_their_row() {
+	let mut popover = popover("", None);
+	popover.rows = vec![
+		row(0, "HH", false),
+		row(1, "HH", true),
+		row(2, "Hgyp", false),
+	];
+	let drawn = draw(&popover);
+	for index in 0..2 {
+		let rect = (28, 66 + 32 * index, 284, 32);
+		let ink = drawn.ink(rect, COLORS.fg).expect("row text");
+		let (above, below) = (ink.1 - rect.1, (rect.1 + 32) - (ink.1 + ink.3));
+		assert!(
+			below == above || below == above + 1,
+			"row {index}: {above} {below}"
+		);
+	}
+	let caps = drawn.ink(row(0, "", false).rect, COLORS.fg).unwrap();
+	let mixed = drawn.ink(row(2, "", false).rect, COLORS.fg).unwrap();
+	assert_eq!(
+		mixed.1 - 64,
+		caps.1,
+		"descenders leave the capitals where they were"
+	);
+}
+
+#[test]
+fn field_text_capitals_sit_on_the_middle_of_the_field() {
+	let drawn = draw(&popover("HH", None));
+	// The first letter alone: the caret, fg too, stands after the text.
+	let letter = (FIELD.0 + PADDING, FIELD.1, 6, FIELD.3);
+	let ink = drawn.ink(letter, COLORS.fg).expect("field text");
+	let (above, below) = (ink.1 - FIELD.1, (FIELD.1 + FIELD.3) - (ink.1 + ink.3));
+	assert!(below.abs_diff(above) <= 1, "{above} above, {below} below");
 }
 
 #[test]
