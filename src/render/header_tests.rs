@@ -62,7 +62,7 @@ pub(super) fn header<'a>(
 	}
 }
 
-pub(super) struct Drawn(Vec<u32>);
+pub(super) struct Drawn(pub(super) Vec<u32>);
 
 impl Drawn {
 	pub(super) fn at(&self, x: usize, y: usize) -> u32 {
@@ -187,21 +187,6 @@ fn a_tab_without_fill_shows_the_bar() {
 	let drawn = draw(&header(1, vec![tab(20, 160, "")], Vec::new()));
 	assert!(!drawn.any((0, 4, WIDTH, 43), COLORS.raised));
 	assert_eq!(drawn.at(100, 25), COLORS.bar);
-}
-
-#[test]
-fn titles_are_centered_vertically_in_the_tab_body() {
-	// "Hg" reaches from the cap height to the descender.
-	for scale in [1, 2] {
-		let drawn = draw(&header(scale, vec![tab(10, 180, "Hg")], Vec::new()));
-		let (_, y, _, height) = body(10, 180, (4, 44 * scale), scale);
-		let (top, bottom) = drawn.ink_rows((10, y, 180, height));
-		let (above, below) = (top - y, y + height - 1 - bottom);
-		assert!(
-			above.abs_diff(below) <= 3 * scale,
-			"{above} above, {below} below at {scale}x"
-		);
-	}
 }
 
 #[test]

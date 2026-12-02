@@ -5,6 +5,7 @@ use super::{
 	blend::blend,
 	glyphs::FontSet,
 	label::{Label, draw_label},
+	optical::{centered_top, label_top, text_ink},
 	scene::Scene,
 	window_icons::{self, WindowIcon},
 };
@@ -271,8 +272,7 @@ pub(crate) fn draw_tab(
 		}
 	}
 	let mut left = x + 12 * scale;
-	let (line_height, ascent) = line(fonts, px);
-	let top = y + height.saturating_sub(line_height) / 2;
+	let (top, ascent) = label_top(fonts, px, (y, height));
 	match tab.badge {
 		Some(Badge::Dot(color)) => {
 			let size = 6 * scale;
@@ -391,7 +391,7 @@ pub(crate) fn line(fonts: &FontSet, px: f32) -> (usize, i32) {
 	})
 }
 
-/// Draws `text` with its advance and line centered on `(x, y)`.
+/// Draws `text` with its advance and its ink centered on `(x, y)`.
 pub(crate) fn centered_text(
 	p: &mut Scene,
 	fonts: &mut FontSet,
@@ -401,9 +401,17 @@ pub(crate) fn centered_text(
 	color: u32,
 ) {
 	let width = text_width(text, |ch| fonts.advance(ch, px));
-	let (height, ascent) = line(fonts, px);
-	let (left, top) = (x.saturating_sub(width / 2), y.saturating_sub(height / 2));
-	p.text(fonts, left, top, text, px, ascent, color);
+	let ascent = line(fonts, px).1;
+	let top = centered_top((y, 0), ascent, text_ink(fonts, text, px));
+	p.text(
+		fonts,
+		x.saturating_sub(width / 2),
+		top,
+		text,
+		px,
+		ascent,
+		color,
+	);
 }
 
 /// How a tab's fill is finished in the bevelled look.

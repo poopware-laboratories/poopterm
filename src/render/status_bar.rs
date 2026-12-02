@@ -1,7 +1,8 @@
 //! The status bar: flat, in the header's colors, with text at both ends.
 use super::{
 	glyphs::FontSet,
-	header::{Edge, Rect, Style, draw_bar, line},
+	header::{Edge, Rect, Style, draw_bar},
+	optical::label_top,
 	scene::Scene,
 };
 use crate::ui::{
@@ -27,8 +28,9 @@ pub(crate) fn draw_status_bar(p: &mut Scene, fonts: &mut FontSet, bar: &StatusBa
 		p.rect(x, y, width, height, colors.bar);
 		p.rect(x, y, width, scale, colors.separator);
 	}
-	let (line_height, ascent) = line(fonts, px);
-	let top = y + height.saturating_sub(line_height) / 2;
+	// Centered below the edge along the top, which is one row per scale.
+	let band = (y + scale, height.saturating_sub(scale));
+	let (top, ascent) = label_top(fonts, px, band);
 	let (padding, gap) = (12 * scale, 24 * scale);
 	let mut advance = |ch| fonts.advance(ch, px);
 	let room = width.saturating_sub(2 * padding);

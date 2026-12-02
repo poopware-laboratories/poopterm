@@ -26,6 +26,8 @@ pub(crate) mod grid;
 pub(crate) mod grid_case_tests;
 pub(crate) mod header;
 #[cfg(test)]
+mod header_centering_tests;
+#[cfg(test)]
 mod header_tests;
 #[cfg(test)]
 mod header_window_tests;
@@ -34,6 +36,9 @@ pub(crate) mod label;
 #[cfg(test)]
 mod label_tests;
 mod multicell;
+pub(crate) mod optical;
+#[cfg(test)]
+mod optical_tests;
 pub(crate) mod padding;
 pub(crate) mod painter;
 mod pane_view;

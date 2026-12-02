@@ -5,6 +5,7 @@ use super::{
 	blend::blend,
 	glyphs::FontSet,
 	header::{Rect, Style, centered_text, edge_of, line, pressed_fill},
+	optical::label_top,
 	scene::Scene,
 };
 use crate::ui::{
@@ -62,7 +63,7 @@ impl Popover<'_> {
 }
 
 /// Inside a field or row, the room left of the text.
-const PADDING: usize = 12;
+pub(super) const PADDING: usize = 12;
 
 pub(crate) fn draw_popover(p: &mut Scene, fonts: &mut FontSet, popover: &Popover) {
 	let (x, y, width, height) = popover.rect;
@@ -236,8 +237,7 @@ fn text_line(
 	text: &str,
 	color: u32,
 ) {
-	let (line_height, ascent) = line(fonts, style.px);
-	let top = y + height.saturating_sub(line_height) / 2;
+	let (top, ascent) = label_top(fonts, style.px, (y, height));
 	p.text(fonts, x, top, text, style.px, ascent, color);
 }
 
