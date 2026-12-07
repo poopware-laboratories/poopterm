@@ -51,8 +51,14 @@ impl Term {
 	/// Erases the characters in columns `from..to` of row `y` that are not
 	/// protected. Cells past the row's used end are blank already.
 	fn erase_unprotected(&mut self, y: usize, from: usize, to: usize) {
+		self.erase_characters(y, from, to, true);
+	}
+
+	/// Erases the characters in columns `from..to` of row `y`, keeping their
+	/// colors and attributes, and sparing protected ones if `spare`.
+	pub(super) fn erase_characters(&mut self, y: usize, from: usize, to: usize, spare: bool) {
 		let to = to.min(self.grid.used(y));
-		let erasable = |term: &Self, x: usize| !term.extras.protected(term.grid[y][x].extra);
+		let erasable = |term: &Self, x: usize| !(spare && term.extras.protected(term.grid[y][x].extra));
 		for x in from..to {
 			if self.has_multicells && erasable(self, x) {
 				self.erase_multicell(x, y);
@@ -60,7 +66,7 @@ impl Term {
 		}
 		for x in from..to {
 			let extra = self.grid[y][x].extra;
-			if self.extras.protected(extra) {
+			if !erasable(self, x) {
 				continue;
 			}
 			// The underline color is part of the look, so it stays.

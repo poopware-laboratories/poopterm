@@ -118,9 +118,22 @@ with `font_path` or `POOPTERM_FONT`.
   DECSCA switches back to DEC protection, which only DECSED and DECSEL
   respect. As in xterm, DECSED and DECSEL also spare characters SPA
   protected. DECSC saves which protection is in force; DECSTR and RIS end it.
+- **Rectangles:** DECFRA (`CSI Pc ; Pt ; Pl ; Pb ; Pr $ x`) fills a
+  rectangle with a printable Latin-1 character (0 or none means a space) in
+  the current colors and attributes; DECERA (`CSI Pt ; Pl ; Pb ; Pr $ z`)
+  erases one like ED; DECSERA (`CSI Pt ; Pl ; Pb ; Pr $ {`) erases only its
+  characters, sparing those DECSCA protected (after SPA, as in xterm, none);
+  DECCRA (`CSI Pts ; Pls ; Pbs ; Prs ; Pps ; Ptd ; Pld ; Ppd $ v`) copies
+  one as it was, even onto itself, with its colors and attributes (scaled
+  text arrives as plain characters; there is one page, so page numbers do
+  not matter). Missing or 0 corners mean the screen's edges, values past
+  it its last row or column. The margins only matter in origin mode, which
+  counts corners from them and keeps rectangles inside them. DECSACE
+  (`CSI Ps * x`) is stored and reported for DECCARA and DECRARA. Primary
+  DA lists rectangular editing (28).
 - **Queries:** DECRQSS (`DCS $ q`) reports SGR, margins, cursor style,
-  conformance level and page size; XTGETTCAP (`DCS + q`) answers from
-  poopterm's terminfo entry; XTWINOPS reports sizes in cells and pixels
+  conformance level, page size and DECSACE; XTGETTCAP (`DCS + q`) answers
+  from poopterm's terminfo entry; XTWINOPS reports sizes in cells and pixels
   (`CSI 14/16/18/19 t`). The cursor position (`CSI 6 n`, and DECXCPR
   `CSI ? 6 n` with its page) counts from the margins in origin mode.
   `?12` and the DECSCUSR styles track whether the cursor should blink

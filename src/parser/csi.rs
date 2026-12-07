@@ -113,6 +113,12 @@ impl Term {
 					}
 				}
 				(b"\"", 'q') => self.set_protection(params.get(0).map_or(0, |p| p[0])),
+				// DECFRA, DECERA, DECSERA and DECCRA edit a rectangle; DECSACE
+				// says how DECCARA and DECRARA read theirs.
+				(b"$", 'x') => self.fill_rectangle(params),
+				(b"$", 'z' | '{') => self.erase_rectangle(params, action == '{'),
+				(b"$", 'v') => self.copy_rectangle(params),
+				(b"*", 'x') => self.select_attribute_extent(params.get(0).map_or(0, |p| p[0])),
 				(b"#", '{') => self.push_sgr(params),
 				(b"#", '}') => self.pop_sgr(),
 				// DECRQPSR: the cursor information or tab stop report.
@@ -461,7 +467,7 @@ impl Term {
 /// Primary DA: a VT525 (65) with Sixel graphics (4), selective erase (6),
 /// horizontal scrolling (21) and ANSI color (22), the extensions
 /// implemented in full.
-const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;21;22c";
+const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;21;22;28c";
 
 /// The crate version encoded as `major * 10000 + minor * 100 + patch`.
 fn version_number() -> u32 {
