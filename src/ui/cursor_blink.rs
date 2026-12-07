@@ -46,6 +46,20 @@ impl CursorBlink {
 	}
 }
 
+impl CursorBlink {
+	/// At `now`, with `deadline` the change last scheduled: whether that
+	/// change is due (draw again), and when to wake for the next one.
+	pub(crate) fn tick(
+		&self,
+		deadline: Option<Instant>,
+		now: Instant,
+		blinking: bool,
+	) -> (bool, Option<Instant>) {
+		let due = deadline.is_some_and(|deadline| now >= deadline);
+		(due, self.next_change(now, blinking))
+	}
+}
+
 /// Whether the cursor blinks: the program asked for it, the window has
 /// focus, and the user has not asked for less motion.
 pub(crate) fn blinks(requested: bool, focused: bool, reduce_motion: bool) -> bool {

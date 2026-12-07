@@ -148,3 +148,42 @@ fn unfocused_or_steady_cursors_are_never_taken_out() {
 	hide_when_off(&mut idle, &blink, start + IDLE + HALF, true);
 	assert!(idle.cursor.is_some(), "idle cursors stay shown");
 }
+
+#[test]
+fn ticks_redraw_when_the_scheduled_change_is_due() {
+	let start = Instant::now();
+	let blink = CursorBlink::new(start);
+	assert_eq!(blink.tick(None, start, true), (false, Some(at(start, 500))));
+	let deadline = Some(at(start, 500));
+	assert_eq!(
+		blink.tick(deadline, at(start, 499), true),
+		(false, Some(at(start, 500)))
+	);
+	assert_eq!(
+		blink.tick(deadline, at(start, 500), true),
+		(true, Some(at(start, 1000)))
+	);
+	assert_eq!(
+		blink.tick(deadline, at(start, 730), true),
+		(true, Some(at(start, 1000))),
+		"late wakes still redraw"
+	);
+}
+
+#[test]
+fn ticks_redraw_once_more_when_blinking_stops() {
+	let start = Instant::now();
+	let blink = CursorBlink::new(start);
+	// The cursor was hidden when focus left: draw it shown, then sleep.
+	assert_eq!(
+		blink.tick(Some(at(start, 1000)), at(start, 1000), false),
+		(true, None)
+	);
+	assert_eq!(blink.tick(None, at(start, 1100), false), (false, None));
+	// Idle: the last change shows the cursor, then nothing more.
+	assert_eq!(
+		blink.tick(Some(start + IDLE), start + IDLE, true),
+		(true, None)
+	);
+	assert_eq!(blink.tick(None, start + IDLE + HALF, true), (false, None));
+}

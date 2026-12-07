@@ -205,10 +205,11 @@ impl ApplicationHandler<UserEvent> for App {
 			let term = self.active_term();
 			crate::ui::cursor_blink::blinks(term.cursor_blink, self.focused, term.reduce_motion)
 		};
-		if self.blink_deadline.is_some_and(|deadline| now >= deadline) {
+		let due;
+		(due, self.blink_deadline) = self.cursor_blink.tick(self.blink_deadline, now, blinking);
+		if due {
 			self.schedule_redraw();
 		}
-		self.blink_deadline = self.cursor_blink.next_change(now, blinking);
 		for session in self.all_sessions() {
 			let mut term = session.term();
 			expired |= term.finish_sync_if_expired(now);
