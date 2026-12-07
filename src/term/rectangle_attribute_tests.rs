@@ -550,3 +550,10 @@ fn attribute_changes_on_empty_rows_count_only_in_the_rectangle_extent() {
 	assert!((1..3).all(|x| t.grid[0][x].attrs & UNDERLINE != 0));
 	assert_eq!(t.grid.used(1), 0);
 }
+
+#[test]
+fn decrara_streams_also_run_through_whole_rows_in_origin_mode() {
+	// esctest DECRARA_StreamTests respectsOriginMode.
+	let op = "\x1b[?69h\x1b[2;3r\x1b[2;4s\x1b[?6h\x1b[1;3;2;1;4$t\x1b[?6l\x1b[?69l\x1b[r";
+	assert_eq!(underlined(op), [".....", "...##", "##...", "....."]);
+}
