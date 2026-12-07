@@ -8,6 +8,8 @@ pub(crate) mod commit;
 	expect(dead_code, reason = "only iOS reads hardware key presses")
 )]
 pub(crate) mod hardware_keys;
+#[cfg(test)]
+mod key_bytes_tests;
 pub(crate) mod keyboard_modes;
 #[cfg(test)]
 mod keyboard_modes_tests;

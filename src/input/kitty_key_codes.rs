@@ -123,34 +123,14 @@ const KP_BEGIN: u32 = 57427;
 
 /// Keys with only a `CSI number u` form, in the private use area.
 fn functional_number(key: NamedKey) -> Option<u32> {
-	const F13: u32 = 57376;
+	const FIRST: u32 = 57376;
+	use NamedKey::*;
 	const FUNCTION: [NamedKey; 23] = [
-		NamedKey::F13,
-		NamedKey::F14,
-		NamedKey::F15,
-		NamedKey::F16,
-		NamedKey::F17,
-		NamedKey::F18,
-		NamedKey::F19,
-		NamedKey::F20,
-		NamedKey::F21,
-		NamedKey::F22,
-		NamedKey::F23,
-		NamedKey::F24,
-		NamedKey::F25,
-		NamedKey::F26,
-		NamedKey::F27,
-		NamedKey::F28,
-		NamedKey::F29,
-		NamedKey::F30,
-		NamedKey::F31,
-		NamedKey::F32,
-		NamedKey::F33,
-		NamedKey::F34,
-		NamedKey::F35,
+		F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31,
+		F32, F33, F34, F35,
 	];
 	if let Some(index) = FUNCTION.iter().position(|&f| f == key) {
-		return Some(F13 + index as u32);
+		return Some(FIRST + index as u32);
 	}
 	Some(match key {
 		NamedKey::PrintScreen => 57361,

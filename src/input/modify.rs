@@ -33,7 +33,7 @@ impl Default for KeyOptions {
 pub(crate) const CURSOR_KEYS: usize = 1;
 pub(crate) const FUNCTION_KEYS: usize = 2;
 pub(crate) const KEYPAD_KEYS: usize = 3;
-const OTHER_KEYS: usize = 4;
+pub(crate) const OTHER_KEYS: usize = 4;
 
 const SHIFT: u8 = 1;
 const ALT: u8 = 2;

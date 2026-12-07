@@ -1,10 +1,9 @@
 //! Keyboard events: application shortcuts, overlays, then PTY input.
 use super::*;
 use crate::input::{
-	keypad::encode_keypad,
-	keys::{KeyModes, encode_key},
+	keys::KeyModes,
 	kitty_key_codes::{Place, base_of},
-	kitty_keys::{Encoded, Kind, KittyKey, encode as encode_kitty},
+	kitty_keys::{Kind, KittyKey, key_bytes},
 	shortcuts::ShortcutAction,
 };
 use crate::ui::overlays::{palette_matches, selected_command, stays_open, step_selection};
@@ -70,7 +69,7 @@ impl App {
 			kind: Kind::Release,
 			text: None,
 		};
-		if let Encoded::Bytes(bytes) = encode_kitty(flags, &released) {
+		if let Some(bytes) = key_bytes(flags, &released, self.key_modes()) {
 			self.write_input(&bytes);
 		}
 		// pr-check: end window glue
@@ -337,16 +336,8 @@ impl App {
 			return;
 		}
 		let flags = self.active_term().keyboard_flags.current();
-		match encode_kitty(flags, &event.kitty(self.mods)) {
-			Encoded::Bytes(bytes) => return self.send_key_bytes(&bytes),
-			Encoded::Nothing => return,
-			Encoded::Legacy => {}
-		}
 		let modes = self.key_modes();
-		let keypad = (event.place == Place::Numpad)
-			.then(|| encode_keypad(&event.key, self.mods, modes))
-			.flatten();
-		if let Some(bytes) = keypad.or_else(|| encode_key(&event.key, self.mods, modes)) {
+		if let Some(bytes) = key_bytes(flags, &event.kitty(self.mods), modes) {
 			self.send_key_bytes(&bytes);
 		}
 	}

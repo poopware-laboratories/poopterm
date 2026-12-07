@@ -2,7 +2,8 @@
 //! set: which keys become escape codes, and the code each one sends,
 //! `CSI code:shifted:base ; modifiers:event ; text u`. Keys the flags leave
 //! alone go to the legacy encoder.
-use super::keys::Modifiers;
+use super::keypad::encode_keypad;
+use super::keys::{KeyModes, Modifiers, encode_key};
 use super::kitty_key_codes::{Class, Code, Place, keypad_text, named_code, single_char};
 use winit::keyboard::{Key, NamedKey};
 
@@ -77,8 +78,14 @@ pub(crate) fn encode(flags: u8, event: &KittyKey) -> Encoded {
 		return legacy(kind);
 	}
 	// Presses of cursor and function keys keep their legacy forms, which
-	// already carry modifiers.
-	if code.class == Class::LegacyForm && kind == Kind::Press {
+	// already carry modifiers,
+	// except modified F3, whose legacy `CSI 1 ; m R` reads as a cursor
+	// position report: the protocol sends it as `CSI 13 ; m ~`.
+	let f3 = *event.key == Key::Named(NamedKey::F3);
+	if code.class == Class::LegacyForm
+		&& kind == Kind::Press
+		&& !(f3 && modifier_bits(event, code.class, kind) != 0)
+	{
 		return Encoded::Legacy;
 	}
 	Encoded::Bytes(sequence(flags, event, code, kind))
@@ -219,4 +226,24 @@ fn associated_text(text: Option<&str>) -> Option<String> {
 		.map(|ch| (ch as u32).to_string())
 		.collect();
 	(!points.is_empty()).then(|| points.join(":"))
+}
+
+/// What a key event sends under `flags`: the kitty encoding, or the keypad
+/// and legacy encodings for keys the flags leave alone; `None` for nothing.
+/// VT52 mode knows no `CSI`, so it turns the protocol off; the legacy
+/// encoder's disambiguation follows the flags.
+pub(crate) fn key_bytes(flags: u8, event: &KittyKey, modes: KeyModes) -> Option<Vec<u8>> {
+	let flags = if modes.vt52 { 0 } else { flags };
+	let modes = KeyModes {
+		kitty: flags & (DISAMBIGUATE | ALL_KEYS) != 0,
+		..modes
+	};
+	match encode(flags, event) {
+		Encoded::Bytes(bytes) => Some(bytes),
+		Encoded::Nothing => None,
+		Encoded::Legacy => (event.place == Place::Numpad)
+			.then(|| encode_keypad(event.key, event.mods, modes))
+			.flatten()
+			.or_else(|| encode_key(event.key, event.mods, modes)),
+	}
 }
