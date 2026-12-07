@@ -369,9 +369,7 @@ impl super::Term {
 	/// program if it asked.
 	pub(crate) fn notification_event(&mut self, token: u64, event: Event) {
 		if let Some(reply) = self.notifications.event(token, event) {
-			self
-				.responses
-				.push(format!("\x1b]99;{reply}\x1b\\").into_bytes());
+			self.reply(format!("\x1b]99;{reply}\x1b\\").into_bytes());
 		}
 	}
 }

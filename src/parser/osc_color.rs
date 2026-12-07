@@ -50,9 +50,7 @@ impl Term {
 
 	pub(super) fn osc_reply(&mut self, body: String, bell: bool) {
 		let end = if bell { "\x07" } else { "\x1b\\" };
-		self
-			.responses
-			.push(format!("\x1b]{body}{end}").into_bytes());
+		self.reply(format!("\x1b]{body}{end}").into_bytes());
 	}
 
 	/// OSC 4 (`special` false) and OSC 5 pairs of a number and a color or `?`.

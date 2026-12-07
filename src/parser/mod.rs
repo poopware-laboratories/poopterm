@@ -136,7 +136,7 @@ impl Handler for Term {
 		if let Some(transmission) = self.kitty_receiver.end(complete)
 			&& let Some(reply) = self.apply_kitty(transmission)
 		{
-			self.responses.push(reply);
+			self.reply(reply);
 		}
 	}
 }
@@ -219,18 +219,14 @@ impl Term {
 					self.private_mode(mode)
 				};
 				let status = modes::mode_status(state, modes::permanently_reset(mode, true));
-				self
-					.responses
-					.push(format!("\x1b[?{mode};{status}$y").into_bytes());
+				self.reply(format!("\x1b[?{mode};{status}$y").into_bytes());
 			}
 			return;
 		}
 		if intermediates == b"$" && action == 'p' {
 			let mode = params.get(0).map_or(0, |p| p[0]);
 			let status = modes::mode_status(self.ansi_mode(mode), modes::permanently_reset(mode, false));
-			self
-				.responses
-				.push(format!("\x1b[{mode};{status}$y").into_bytes());
+			self.reply(format!("\x1b[{mode};{status}$y").into_bytes());
 			return;
 		}
 		if intermediates == b"?"
