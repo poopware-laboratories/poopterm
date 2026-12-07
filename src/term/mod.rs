@@ -27,6 +27,8 @@ mod column_mode_tests;
 #[cfg(test)]
 mod eight_bit_controls_tests;
 #[cfg(test)]
+mod frame_line_size_tests;
+#[cfg(test)]
 mod fuzz_tests;
 pub(crate) mod line_size;
 pub(crate) mod vt52;

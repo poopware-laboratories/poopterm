@@ -3,6 +3,7 @@ use super::{
 	blend::blend,
 	boxdraw::{self, Drawn},
 	cell_joins::{Join, join, may_join},
+	double_line::{double_columns, double_view, draw_drawn_half, rows_above},
 	fit::{fit_left, fit_scale},
 	glyphs::{FontSet, Presentation, Shape, joins},
 	multicell::draw_multicell,
@@ -12,7 +13,7 @@ use super::{
 };
 use crate::{
 	graphics::{Placement, Rect, kitty::PLACEHOLDER},
-	term::{Cell, CursorShape, Frame, NO_EXTRA, attr},
+	term::{Cell, CursorShape, Frame, LineSize, NO_EXTRA, attr},
 	ui::selection::{CellPoint, Selection},
 };
 
@@ -131,7 +132,14 @@ fn draw_placeholders(p: &mut impl Pen, view: &GridView, row: usize) {
 fn draw_row(p: &mut impl Pen, fonts: &mut FontSet, view: &GridView, row: usize, layer: Layer) {
 	let frame = view.frame;
 	let absolute_row = frame.first_row + row;
-	let cells = frame.row(row);
+	let size = frame.line_size(row);
+	let double;
+	let (view, cells) = if size == LineSize::Single {
+		(view, frame.row(row))
+	} else {
+		double = double_view(view, size);
+		(&double, &frame.row(row)[..double_columns(frame.cols)])
+	};
 	let may_join = layer != Layer::Backgrounds && may_join(cells);
 	// Right to left, so a wide glyph is drawn after the cell it spills into.
 	for (col, cell) in cells.iter().enumerate().rev() {
@@ -197,6 +205,7 @@ fn draw_row(p: &mut impl Pen, fonts: &mut FontSet, view: &GridView, row: usize, 
 			(fg, bg),
 			layer,
 			(&joined, cells),
+			size,
 		);
 		if is_cursor && !solid_block && layer != Layer::Backgrounds {
 			draw_cursor(p, view, cell, (col, row));
@@ -242,6 +251,7 @@ fn draw_cell(
 	(fg, bg): (u32, u32),
 	layer: Layer,
 	(joined, cells): (&Join, &[Cell]),
+	size: LineSize,
 ) {
 	let (cw, ch) = view.cell;
 	let line = view.scale.max(1);
@@ -317,13 +327,25 @@ fn draw_cell(
 	} else {
 		Shape::Char(cell.ch, presentation)
 	};
+	let half = rows_above(size);
 	if boxdraw::covers(cell.ch) {
-		draw_drawn(p, fonts, cell.ch, (x0, y0), (span, ch), fg);
+		match half {
+			Some(above) => draw_drawn_half(p, fonts, cell.ch, (x0, y0), (span, ch), above, fg),
+			None => draw_drawn(p, fonts, cell.ch, (x0, y0), (span, ch), fg),
+		}
 	} else {
 		let glyph = fonts.shaped(shape, view.px);
 		let m = &glyph.metrics;
-		if m.xmin >= 0 && m.xmin + m.width as i32 <= span as i32 && m.height <= ch + 1 {
-			let origin = (x0 as i32 + m.xmin, glyph_top(glyph, y0, view.ascent));
+		// DECDHL glyphs are two rows tall and clipped to this one.
+		let tall = half.is_some();
+		if m.xmin >= 0 && m.xmin + m.width as i32 <= span as i32 && (tall || m.height <= ch + 1) {
+			let left = if size == LineSize::DoubleWidth {
+				// Centered in a cell twice its width.
+				(span as i32 - m.width as i32) / 2
+			} else {
+				m.xmin
+			};
+			let origin = (x0 as i32 + left, glyph_top(glyph, y0, view.ascent));
 			let clip = (x0 as i32, top, (x0 + span) as i32, bottom);
 			p.glyph(glyph, Ink::Text(shape, view.px), origin, clip, italic, fg);
 		} else {
