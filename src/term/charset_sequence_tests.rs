@@ -159,3 +159,63 @@ fn decstr_forgets_saved_sets_with_the_saved_cursor() {
 	feed(&mut t, "\x1b(0\x1b7\x1b[!p\x1b8");
 	assert_eq!(t.charsets, crate::term::Charsets::default());
 }
+
+#[test]
+fn rep_repeats_the_character_as_shown() {
+	assert_eq!(shown("\x1b(0q\x1b[3b"), "────");
+	// A single shift covers the first; REP repeats what it showed.
+	assert_eq!(shown("\x1b*0\x1bNq\x1b[2bq"), "───q");
+}
+
+#[test]
+fn insert_mode_inserts_translated_characters() {
+	assert_eq!(shown("abc\r\x1b[4h\x1b(0qx\x1b(B\x1b[4l"), "─│abc");
+}
+
+#[test]
+fn margins_take_translated_characters_one_by_one() {
+	let mut t = terminal();
+	feed(
+		&mut t,
+		"\x1b[?69h\x1b[3;5s\x1b[1;3H\x1b(0qqqqq\x1b(B\x1b[?69l",
+	);
+	let row: String = (2..5).map(|x| t.grid[0][x].ch).collect();
+	assert_eq!(row, "───");
+	assert_eq!(t.grid[1][2].ch, '─', "the rest wrapped inside the margins");
+}
+
+#[test]
+fn strings_and_queries_between_a_shift_and_its_character_keep_it() {
+	assert_eq!(shown("\x1b*0\x1bN\x1b]2;title\x07q"), "─");
+	assert_eq!(shown("\x1b*0\x1bN\x1b[6n\x1b[mq"), "─");
+}
+
+#[test]
+fn text_past_ascii_is_never_translated() {
+	assert_eq!(shown("\x1b(0é猫\u{2500}q"), "é猫──");
+	assert_eq!(shown("\x1b(>éa"), "éα");
+}
+
+#[test]
+fn the_8_bit_shifts_alone_are_not_text() {
+	let mut t = terminal();
+	feed(&mut t, "\u{8e}\u{8f}");
+	assert_eq!((t.cx, t.charsets.single_shift), (0, Some(3)));
+}
+
+#[test]
+fn line_drawing_through_g1_and_so_is_unchanged() {
+	// What curses and dialog send with smacs and rmacs.
+	assert_eq!(shown("\x1b)0\x0elqqk\x0f ok"), "┌──┐ ok");
+}
+
+#[test]
+fn ls2_and_ls3_hold_across_lines_until_another_shift() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b*0\x1bnq\r\nq\x1b[2;3Hq\x0fq");
+	assert_eq!(t.grid[0][0].ch, '─');
+	assert_eq!(
+		(t.grid[1][0].ch, t.grid[1][2].ch, t.grid[1][3].ch),
+		('─', '─', 'q')
+	);
+}

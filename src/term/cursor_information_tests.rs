@@ -292,3 +292,31 @@ fn a_restored_single_shift_maps_the_next_character() {
 	ask(&mut t, "!");
 	assert_eq!(t.grid[0][0].ch, '¡', "a 96-character G2");
 }
+
+#[test]
+fn cursor_information_reports_sizes_as_bits_per_set() {
+	let mut t = terminal();
+	for (designation, sizes) in [("\x1b-A", 'B'), ("\x1b.A", 'D'), ("\x1b/A", 'H')] {
+		ask(&mut t, &format!("\x1b[!p{designation}"));
+		let reported = report(&mut t);
+		assert_eq!(
+			reported.split(';').nth(8),
+			Some(&*sizes.to_string()),
+			"{designation:?}"
+		);
+	}
+	ask(&mut t, "\x1b-A\x1b.A");
+	assert_eq!(
+		report(&mut t).split(';').nth(8),
+		Some("N"),
+		"G1, G2 and G3 together"
+	);
+}
+
+#[test]
+fn a_size_flag_on_a_94_character_set_restores_as_ascii() {
+	let mut t = terminal();
+	// `A` with the G0 bit would be Latin-1 in G0, which has no 96 form.
+	restore(&mut t, "1;1;1;@;@;@;0;2;A;0BBB");
+	assert_eq!(t.charsets.sets[0], crate::term::Charset::Ascii);
+}
