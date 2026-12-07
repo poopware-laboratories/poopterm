@@ -207,3 +207,46 @@ fn frames_carry_cursor_and_selection_colors() {
 	assert_eq!(frame.colors.selection_foreground, Setting::Dynamic);
 	assert_eq!(frame.colors.selection_background, Setting::Default);
 }
+
+#[test]
+fn osc_colors_take_cie_specifications() {
+	let mut t = Term::new(4, 1, Theme::from_kind(ThemeKind::Poop), "/".into());
+	Parser::new().advance(&mut t, b"\x1b]4;1;CIELab:53.2408/80.0925/67.2032\x07\x1b]10;cieluv:100/0/0\x07\x1b]11;CIEXYZ:0/0/0\x07");
+	assert_eq!(t.indexed_color(1), 0xff_00_00);
+	assert_eq!((t.default_fg, t.default_bg), (0xff_ff_ff, 0));
+	Parser::new().advance(&mut t, b"\x1b]4;1;TekHVC:1/1/1\x07");
+	assert_eq!(
+		t.indexed_color(1),
+		0xff_00_00,
+		"TekHVC is not supported: unchanged"
+	);
+}
+
+#[test]
+fn colors_set_from_cie_specifications_are_reported_as_rgb() {
+	let mut t = terminal();
+	Parser::new().advance(
+		&mut t,
+		b"\x1b]4;3;CIELab:100/0/0\x07\x1b]4;3;?\x07\x1b]12;CIExyY:0.3/0/1\x07\x1b]12;?\x07",
+	);
+	let replies: Vec<String> = t
+		.responses
+		.drain(..)
+		.map(|reply| String::from_utf8(reply).unwrap())
+		.collect();
+	assert_eq!(
+		replies,
+		[
+			"\x1b]4;3;rgb:ffff/ffff/ffff\x07",
+			"\x1b]12;rgb:0000/0000/0000\x07"
+		]
+	);
+}
+
+#[test]
+fn a_malformed_cie_specification_changes_nothing() {
+	let mut t = terminal();
+	let before = t.indexed_color(5);
+	Parser::new().advance(&mut t, b"\x1b]4;5;CIELab:50/0\x07\x1b]4;5;CIELab:x/0/0\x07");
+	assert_eq!(t.indexed_color(5), before);
+}

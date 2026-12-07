@@ -73,7 +73,10 @@ with `font_path` or `POOPTERM_FONT`.
   5/6, 10–19 and their resets, kitty's OSC 21, and the color stack
   (XTPUSHCOLORS, XTPOPCOLORS, XTREPORTCOLORS). XTPUSHSGR and XTPOPSGR save
   and restore the rendition, all of it or the attributes chosen, ten levels
-  deep.
+  deep. Specifications are XParseColor's: `rgb:`, `rgbi:`, `#…`, X11
+  names, and the CIE spaces `CIEXYZ:`, `CIEuvY:`, `CIExyY:`, `CIELab:` and
+  `CIELuv:`, converted to sRGB under a D65 white point (TekHVC is not
+  supported).
 - **Notifications:** OSC 9, OSC 777 and kitty's OSC 99 (with buttons,
   icons, closing and activation reports) become desktop notifications,
   through D-Bus on Linux and FreeBSD and `osascript` on macOS, rate limited
