@@ -28,10 +28,10 @@ mod column_mode_tests;
 mod eight_bit_controls_tests;
 #[cfg(test)]
 mod fuzz_tests;
+pub(crate) mod line_size;
 pub(crate) mod vt52;
 #[cfg(test)]
 mod vt52_tests;
-pub(crate) mod line_size;
 pub(crate) use colors::STACK_DEPTH;
 #[cfg(test)]
 mod conemu_tests;
