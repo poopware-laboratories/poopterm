@@ -241,3 +241,18 @@ fn history_scrolled_off_the_page_is_not_read() {
 		[deccksr(1, u32::from(b'T'))]
 	);
 }
+
+#[test]
+fn a_full_reset_keeps_the_setting() {
+	// The setting comes from the config, not from the program: RIS must
+	// not bring back the build's default.
+	for setting in [
+		ScreenChecksums::Off,
+		ScreenChecksums::Alternate,
+		ScreenChecksums::On,
+	] {
+		let mut term = terminal(1, 1, setting);
+		replies(&mut term, "\x1bc");
+		assert_eq!(term.screen_checksums, setting);
+	}
+}

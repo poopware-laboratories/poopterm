@@ -28,7 +28,8 @@ impl Term {
 		if intermediates == b" " {
 			match byte {
 				b'F' => self.eight_bit_controls = false,
-				b'G' => self.eight_bit_controls = true,
+				// A VT100 (level 1) has no 8-bit controls.
+				b'G' => self.eight_bit_controls = self.conformance >= 2,
 				_ => {}
 			}
 			return;
@@ -49,7 +50,7 @@ impl Term {
 			b'c' => {
 				let theme = self.theme();
 				let (cw, ch, scale) = (self.cell_width, self.cell_height, self.scale);
-				let limit = self.scrollback_limit;
+				let (limit, checksums) = (self.scrollback_limit, self.screen_checksums);
 				let contexts = std::mem::take(&mut self.contexts);
 				*self = Self::new(self.cols, self.rows, theme, self.cwd.clone());
 				self.contexts = contexts;
@@ -57,6 +58,7 @@ impl Term {
 				self.cell_height = ch;
 				self.scale = scale;
 				self.scrollback_limit = limit;
+				self.screen_checksums = checksums;
 			}
 			b'M' => self.reverse_index(),
 			// HP memory lock: the lines above the cursor stop scrolling.

@@ -51,8 +51,12 @@ impl Term {
 				};
 				format!("{} q", steady - usize::from(self.cursor_blink))
 			}
-			// A VT525 (as primary DA says) with 7-bit controls.
-			b"\"p" => format!("65;{}\"p", 1 + u8::from(self.eight_bit_controls)),
+			// The conformance level DECSCL set, and its controls.
+			b"\"p" => format!(
+				"6{};{}\"p",
+				self.conformance,
+				1 + u8::from(self.eight_bit_controls)
+			),
 			b"\"q" => format!("{}\"q", u8::from(self.protected)),
 			b"*x" => format!("{}*x", self.attribute_extent),
 			b"t" => format!("{}t", self.rows),
