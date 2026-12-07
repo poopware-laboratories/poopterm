@@ -124,3 +124,69 @@ impl Term {
 			.map_or(Color::Rgb(rgb), Color::Index)
 	}
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::theme::{Theme, ThemeKind};
+
+	fn term() -> Term {
+		Term::new(4, 2, Theme::from_kind(ThemeKind::Poop), "/".into())
+	}
+
+	fn rendition(codes: u16, fg: Option<u32>, bg: Option<u32>) -> Rendition {
+		Rendition { codes, fg, bg }
+	}
+
+	#[test]
+	fn codes_are_listed_in_sgr_order() {
+		let numbers: Vec<u16> = CODES.iter().map(|code| code.parse().unwrap()).collect();
+		assert!(numbers.windows(2).all(|pair| pair[0] < pair[1]));
+		assert_eq!(CODES.len(), 10);
+		assert!(CODES.len() <= u16::BITS as usize);
+	}
+
+	#[test]
+	fn common_keeps_only_shared_codes_and_equal_colors() {
+		let a = rendition(0b1011, Some(1), Some(2));
+		let b = rendition(0b0110, Some(1), Some(3));
+		assert_eq!(a.common(b), rendition(0b0010, Some(1), None));
+		assert_eq!(a.common(a), a);
+		let unknown = rendition(0, None, Some(2));
+		assert_eq!(a.common(unknown), rendition(0, None, Some(2)));
+		assert_eq!(unknown.common(a), rendition(0, None, Some(2)));
+	}
+
+	#[test]
+	fn colors_are_traced_to_the_first_palette_entry_holding_them() {
+		let t = term();
+		for index in [0u8, 7, 8, 15, 16, 100, 231, 255] {
+			let traced = t.color_of(t.indexed_color(index));
+			let first = (0..=255)
+				.find(|&i| t.indexed_color(i) == t.indexed_color(index))
+				.unwrap();
+			assert_eq!(traced, Color::Index(first), "{index}");
+			assert!(first <= index);
+		}
+	}
+
+	#[test]
+	fn colors_outside_the_palette_stay_direct() {
+		let t = term();
+		let outside = (0..0x100_0000)
+			.find(|&rgb| (0..=255).all(|i| t.indexed_color(i) != rgb))
+			.unwrap();
+		assert_eq!(t.color_of(outside), Color::Rgb(outside));
+	}
+
+	#[test]
+	fn renditions_undo_bold_brightening_and_inverse() {
+		let mut t = term();
+		crate::parser::Parser::new().advance(&mut t, b"\x1b[1;7;31;42mx");
+		let cell = t.grid[0][0];
+		let seen = t.rendition_of(cell);
+		assert_eq!(seen.fg, Some(t.indexed_color(1)));
+		assert_eq!(seen.bg, Some(t.indexed_color(2)));
+		assert_eq!(seen.codes, 0b10_0001, "bold and inverse");
+	}
+}

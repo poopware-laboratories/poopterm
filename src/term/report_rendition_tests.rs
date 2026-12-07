@@ -198,3 +198,85 @@ fn the_report_changes_nothing() {
 	feed(&mut t, "c");
 	assert_eq!(t.grid[0][2].ch, 'c');
 }
+
+#[test]
+fn a_palette_color_equal_to_the_default_is_left_out() {
+	// This theme's default foreground is its palette white: the report
+	// cannot tell `37` from the default, and calls it the default.
+	let t = terminal(1, 1);
+	assert_eq!(t.default_fg, t.indexed_color(7));
+	assert_eq!(report("\x1b[37m"), "0");
+}
+
+#[test]
+fn colors_the_palette_no_longer_holds_are_reported_directly() {
+	let mut t = terminal(3, 1);
+	feed(&mut t, "\x1b[38;5;200ma\x1b[m\x1b]4;200;#010203\x07");
+	let [_, r, g, b] = t.grid[0][0].fg.to_be_bytes();
+	let expected = format!("\x1b[0;38:2::{r}:{g}:{b}m");
+	assert_eq!(ask(&mut t, "\x1b[1;1;1;1#|"), [expected]);
+	feed(&mut t, "\x1b[38;5;200mb\x1b[m");
+	assert_eq!(ask(&mut t, "\x1b[1;2;1;2#|"), ["\x1b[0;38:5:200m"]);
+}
+
+#[test]
+fn single_and_double_underlines_share_no_underline() {
+	let mut t = terminal(3, 1);
+	feed(&mut t, "\x1b[4ma\x1b[21mb\x1b[m");
+	assert_eq!(ask(&mut t, "\x1b[1;1;1;2#|"), ["\x1b[0m"]);
+	assert_eq!(ask(&mut t, "\x1b[1;2;1;2#|"), ["\x1b[0;21m"]);
+}
+
+#[test]
+fn dim_text_shares_no_foreground_with_plain_text() {
+	let mut t = terminal(3, 1);
+	feed(&mut t, "\x1b[31;44ma\x1b[2mb\x1b[m");
+	assert_eq!(ask(&mut t, "\x1b[1;1;1;2#|"), ["\x1b[0;44m"]);
+}
+
+#[test]
+fn inverse_alone_reports_only_itself() {
+	assert_eq!(report("\x1b[7m"), "0;7");
+	assert_eq!(report("\x1b[1;7m"), "0;1;7");
+}
+
+#[test]
+fn the_report_reads_the_screen_not_the_scrolled_back_view() {
+	let mut t = terminal(3, 2);
+	feed(&mut t, "\x1b[5mold\r\n\x1b[m\r\nnew\r\nnow");
+	t.scroll_view(1);
+	assert_ne!(t.scroll_offset, 0);
+	assert_eq!(ask(&mut t, "\x1b[#|"), ["\x1b[0m"]);
+}
+
+#[test]
+fn the_report_reads_the_alternate_screen_while_it_shows() {
+	let mut t = terminal(3, 1);
+	feed(&mut t, "\x1b[3mabc\x1b[m\x1b[?1049h\x1b[9mxyz\x1b[m");
+	assert_eq!(ask(&mut t, "\x1b[#|"), ["\x1b[0;9m"]);
+	feed(&mut t, "\x1b[?1049l");
+	assert_eq!(ask(&mut t, "\x1b[#|"), ["\x1b[0;3m"]);
+}
+
+#[test]
+fn reports_split_across_reads_or_asked_together_come_in_order() {
+	let mut t = terminal(3, 1);
+	feed(&mut t, "\x1b[1ma\x1b[3mb\x1b[m");
+	let mut parser = Parser::new();
+	t.responses.clear();
+	for chunk in ["\x1b[1;1", ";1;1#", "|\x1b[1;2;1;2#|\x1b[1;1;1;2", "#|"] {
+		parser.advance(&mut t, chunk.as_bytes());
+	}
+	let replies: Vec<String> = t
+		.responses
+		.drain(..)
+		.map(|r| String::from_utf8(r).unwrap())
+		.collect();
+	assert_eq!(replies, ["\x1b[0;1m", "\x1b[0;1;3m", "\x1b[0;1m"]);
+}
+
+#[test]
+fn a_private_marker_makes_it_another_sequence() {
+	let mut t = terminal(3, 1);
+	assert!(ask(&mut t, "\x1b[?1;1;1;1#|\x1b[>#|").is_empty());
+}
