@@ -103,9 +103,9 @@ impl Term {
 			double,
 			has(OVERLINE),
 		];
-		// Dim blends the foreground into the background and conceal paints
-		// it over, so what it was cannot be told.
-		let fg_known = !has(DIM) && !has(CONCEAL);
+		// Dim blends the foreground into the background, so what it was
+		// cannot be told.
+		let fg_known = !has(DIM);
 		Rendition {
 			codes: flags
 				.iter()

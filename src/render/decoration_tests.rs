@@ -78,3 +78,23 @@ fn overline_and_strike_keep_the_text_color() {
 	);
 	assert_eq!(line(&pixels, 1, 18), [RED; 10]);
 }
+
+#[test]
+fn concealed_text_draws_like_text_in_its_background_color() {
+	// Concealed cells keep their colors; drawing paints them over, as
+	// cells printed in the background color would be.
+	for (concealed, painted_over) in [
+		("\x1b[8mAB", "\x1b[38;2;0;0;0mAB"),
+		("\x1b[8;4;9;53mA", "\x1b[4;9;53;38;2;0;0;0mA"),
+		("\x1b[8;31;44mA", "\x1b[34;44mA"),
+		("\x1b[2;8;32mA", "\x1b[38;2;0;0;0mA"),
+	] {
+		assert_eq!(render(concealed), render(painted_over), "{concealed:?}");
+	}
+}
+
+#[test]
+fn concealed_underlines_keep_their_own_color() {
+	let pixels = render("\x1b[8;4;58:2::255:0:0m ");
+	assert_eq!(line(&pixels, 0, 18), [RED; 10]);
+}

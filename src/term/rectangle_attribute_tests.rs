@@ -158,7 +158,7 @@ fn deccara_applies_its_attributes_in_order() {
 
 #[test]
 fn deccara_ignores_other_attributes() {
-	for code in ["2", "3", "8", "9", "21", "31", "42", "53", "65535"] {
+	for code in ["2", "3", "9", "21", "31", "42", "53", "65535"] {
 		let op = format!("\x1b[1;1;1;1;{code}$r");
 		assert_eq!(changed("\x1b[1m", &op), printed("\x1b[1m", 'a'), "{code}");
 	}
@@ -173,8 +173,8 @@ fn decrara_reverses_each_attribute() {
 		("5", "", "\x1b[5m"),
 		("7", "\x1b[7;31m", "\x1b[31m"),
 		("1;1", "\x1b[32m", "\x1b[32m"),
-		("0", "\x1b[1;5;32m", "\x1b[4;7;32m"),
-		("", "\x1b[4;7m", "\x1b[1;5m"),
+		("0", "\x1b[1;5;32m", "\x1b[4;7;8;32m"),
+		("", "\x1b[4;7m", "\x1b[1;5;8m"),
 	] {
 		let op = format!("\x1b[1;1;1;1;{op}$t");
 		assert_eq!(
@@ -187,7 +187,7 @@ fn decrara_reverses_each_attribute() {
 
 #[test]
 fn decrara_ignores_resets_and_other_attributes() {
-	for code in ["22", "24", "25", "27", "3", "8", "31"] {
+	for code in ["22", "24", "25", "27", "28", "3", "31"] {
 		let op = format!("\x1b[1;1;1;1;{code}$t");
 		assert_eq!(
 			changed("\x1b[1;4m", &op),
@@ -556,4 +556,39 @@ fn decrara_streams_also_run_through_whole_rows_in_origin_mode() {
 	// esctest DECRARA_StreamTests respectsOriginMode.
 	let op = "\x1b[?69h\x1b[2;3r\x1b[2;4s\x1b[?6h\x1b[1;3;2;1;4$t\x1b[?6l\x1b[?69l\x1b[r";
 	assert_eq!(underlined(op), [".....", "...##", "##...", "....."]);
+}
+
+#[test]
+fn deccara_conceals_and_reveals_as_xterm_does() {
+	assert_eq!(
+		changed("\x1b[31m", "\x1b[1;1;1;1;8$r"),
+		printed("\x1b[8;31m", 'a')
+	);
+	assert_eq!(
+		changed("\x1b[8;31m", "\x1b[1;1;1;1;28$r"),
+		printed("\x1b[31m", 'a')
+	);
+	assert_eq!(
+		changed("\x1b[8;4m", "\x1b[1;1;1;1;0$r"),
+		printed("", 'a'),
+		"0 reveals too"
+	);
+	assert_eq!(changed("", "\x1b[1;1;1;1;8;28$r"), printed("", 'a'));
+}
+
+#[test]
+fn decrara_reverses_concealment() {
+	assert_eq!(
+		changed("\x1b[32m", "\x1b[1;1;1;1;8$t"),
+		printed("\x1b[8;32m", 'a')
+	);
+	assert_eq!(
+		changed("\x1b[8;32m", "\x1b[1;1;1;1;8$t"),
+		printed("\x1b[32m", 'a')
+	);
+	assert_eq!(
+		changed("\x1b[8m", "\x1b[1;1;1;1;0$t"),
+		printed("\x1b[1;4;5;7m", 'a'),
+		"0 reverses all five"
+	);
 }

@@ -7,7 +7,7 @@ use super::params::ParamList;
 use crate::graphics::kitty::PLACEHOLDER;
 use crate::term::{
 	Term,
-	attr::{BLINK, DOUBLE_UNDERLINE, UNDERLINE},
+	attr::{BLINK, CONCEAL, DOUBLE_UNDERLINE, UNDERLINE},
 	style,
 };
 
@@ -15,7 +15,8 @@ const BOLD: u8 = 1;
 const UNDERLINED: u8 = 2;
 const BLINKING: u8 = 4;
 const INVERSE: u8 = 8;
-const ALL: u8 = BOLD | UNDERLINED | BLINKING | INVERSE;
+const CONCEALED: u8 = 16;
+const ALL: u8 = BOLD | UNDERLINED | BLINKING | INVERSE | CONCEALED;
 
 /// What happens to each attribute: set, then clear, then toggle.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -32,6 +33,7 @@ fn attribute(code: u16) -> Option<u8> {
 		4 => Some(UNDERLINED),
 		5 => Some(BLINKING),
 		7 => Some(INVERSE),
+		8 => Some(CONCEALED),
 		_ => None,
 	}
 }
@@ -52,8 +54,9 @@ pub(super) fn changes(codes: &[u16]) -> Change {
 					..Change::default()
 				}
 			}
-			22 | 24 | 25 | 27 => {
-				// 22 resets bold, 24 underline, 25 blink and 27 inverse.
+			22 | 24 | 25 | 27 | 28 => {
+				// 22 resets bold, 24 underline, 25 blink, 27 inverse and 28
+				// concealment.
 				let bit = attribute(if code == 22 { 1 } else { code - 20 }).unwrap_or(0);
 				(change.set, change.clear) = (change.set & !bit, change.clear | bit);
 			}
@@ -140,7 +143,8 @@ impl Term {
 		let current = has(bits & style::BOLD != 0, BOLD)
 			| has(cell.attrs & UNDERLINE != 0, UNDERLINED)
 			| has(cell.attrs & BLINK != 0, BLINKING)
-			| has(bits & style::INVERSE != 0, INVERSE);
+			| has(bits & style::INVERSE != 0, INVERSE)
+			| has(cell.attrs & CONCEAL != 0, CONCEALED);
 		let wanted = ((current | change.set) & !change.clear) ^ change.toggle;
 		if wanted == current {
 			return;
@@ -169,6 +173,9 @@ impl Term {
 		if (wanted ^ current) & BLINKING != 0 {
 			cell.attrs ^= BLINK;
 		}
+		if (wanted ^ current) & CONCEALED != 0 {
+			cell.attrs ^= CONCEAL;
+		}
 		if recolor && wanted & INVERSE != 0 {
 			std::mem::swap(&mut cell.fg, &mut cell.bg);
 		}
@@ -195,7 +202,13 @@ mod tests {
 
 	#[test]
 	fn each_code_sets_or_clears_its_attribute() {
-		for (code, bit) in [(1, BOLD), (4, UNDERLINED), (5, BLINKING), (7, INVERSE)] {
+		for (code, bit) in [
+			(1, BOLD),
+			(4, UNDERLINED),
+			(5, BLINKING),
+			(7, INVERSE),
+			(8, CONCEALED),
+		] {
 			assert_eq!(changes(&[code]), change(bit, 0, 0), "{code}");
 			assert_eq!(
 				changes(&[code + if code == 1 { 21 } else { 20 }]),
@@ -222,7 +235,7 @@ mod tests {
 
 	#[test]
 	fn other_codes_change_nothing() {
-		for code in [2, 3, 6, 8, 9, 21, 23, 26, 28, 30, 38, 58, 65535] {
+		for code in [2, 3, 6, 9, 21, 23, 26, 30, 38, 58, 65535] {
 			assert_eq!(changes(&[code]), change(0, 0, 0), "{code}");
 			assert_eq!(reversals(&[code]), change(0, 0, 0), "{code}");
 		}
@@ -239,6 +252,6 @@ mod tests {
 
 	#[test]
 	fn reversals_ignore_resets() {
-		assert_eq!(reversals(&[22, 24, 25, 27]), change(0, 0, 0));
+		assert_eq!(reversals(&[22, 24, 25, 27, 28]), change(0, 0, 0));
 	}
 }

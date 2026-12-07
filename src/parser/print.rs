@@ -262,8 +262,9 @@ impl Term {
 	}
 
 	/// A blank cell carrying the current colors and attributes, with bold
-	/// brightening, reverse video, dim and conceal already applied, and
-	/// their [`style`] bits in its extra.
+	/// brightening, reverse video and dim already applied, and their
+	/// [`style`] bits in its extra. Concealed text keeps its colors; drawing
+	/// hides it.
 	#[inline]
 	pub(crate) fn styled_cell(&mut self) -> Cell {
 		let mut fg = self.fg;
@@ -285,9 +286,6 @@ impl Term {
 		}
 		if self.attrs & attr::DIM != 0 {
 			fg = crate::render::blend::blend(bg, fg, 160);
-		}
-		if self.attrs & attr::CONCEAL != 0 {
-			fg = bg;
 		}
 		Cell {
 			attrs: self.attrs,

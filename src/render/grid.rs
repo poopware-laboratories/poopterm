@@ -135,6 +135,18 @@ fn draw_row(p: &mut impl Pen, fonts: &mut FontSet, view: &GridView, row: usize, 
 	let may_join = layer != Layer::Backgrounds && may_join(cells);
 	// Right to left, so a wide glyph is drawn after the cell it spills into.
 	for (col, cell) in cells.iter().enumerate().rev() {
+		// Concealed text is drawn in its background color, cursor and
+		// selection included, as if it had been printed that way.
+		let concealed;
+		let cell = if cell.attrs & attr::CONCEAL != 0 {
+			concealed = Cell {
+				fg: cell.bg,
+				..*cell
+			};
+			&concealed
+		} else {
+			cell
+		};
 		let point = CellPoint {
 			row: absolute_row,
 			col,
