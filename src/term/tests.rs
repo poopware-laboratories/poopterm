@@ -853,6 +853,10 @@ fn batched_printing_matches_per_character_printing() {
 		// and DECFI, SL and SR.
 		b"\x1b[2@\x1b[P\x1b[L\x1b[2M",
 		b"\x1b[2'}\x1b['~\x1b6\x1b9\x1b[ @\x1b[2 A",
+		// Rectangles: fill, erase, selective erase and copy.
+		b"\x1b[88;2;2;4;6$x",
+		b"\x1b[1;3;2;9$z\x1b[2;1;3;4${",
+		b"\x1b[1;1;3;5;1;2;4;1$v",
 		b"\x1b[1\x18x",
 		b"\x1b]0;title\x1a",
 		b"\x1b[1<2mz",

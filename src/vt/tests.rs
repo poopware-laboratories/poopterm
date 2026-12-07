@@ -276,6 +276,7 @@ fn fragment(rng: &mut Rng, out: &mut Vec<u8>) {
 		b"\x1b[1\"q\x1b[?2J\x1b[?1K",
 		b"\x1bV\x1bW\x1b[2J\x1b[K\x1b[3X",
 		b"\x1b[1;2;3$|",
+		b"\x1b[88;1;2;3;4$x\x1b[$z\x1b[2;2${\x1b[1;1;2;2;1;3;3;1$v\x1b[2*x",
 		b"\x1b[?$p",
 		b"\x1b]0;title\x07",
 		b"\x1b]8;;http://x\x1b\\",

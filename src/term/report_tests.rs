@@ -21,13 +21,14 @@ fn ask(term: &mut Term, bytes: &str) -> Vec<String> {
 
 #[test]
 fn primary_device_attributes_claim_only_what_is_implemented() {
-	// A VT525 with Sixel graphics (4), horizontal scrolling (21) and ANSI
-	// color (22). Selective erase (6), rectangles (28) and the rest are not
-	// claimed until they exist.
+	// A VT525 with Sixel graphics (4), selective erase (6), horizontal
+	// scrolling (21), ANSI color (22) and rectangular editing (28). National
+	// replacement characters (9) and the rest are not claimed until they
+	// exist.
 	let mut t = terminal();
 	assert_eq!(
 		ask(&mut t, "\x1b[c\x1b[0c"),
-		["\x1b[?65;4;6;21;22c", "\x1b[?65;4;6;21;22c"]
+		["\x1b[?65;4;6;21;22;28c", "\x1b[?65;4;6;21;22;28c"]
 	);
 }
 

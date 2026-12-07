@@ -96,6 +96,8 @@ mod pty_harness_tests;
 mod recolor;
 #[cfg(test)]
 mod recolor_tests;
+#[cfg(test)]
+mod rectangle_tests;
 mod reflow;
 #[cfg(test)]
 mod reflow_property_tests;
@@ -380,6 +382,9 @@ pub(crate) struct Term {
 	/// SPA set the protection last, so ED, EL and ECH spare protected
 	/// characters too (ISO guarded areas); DECSCA turns it off.
 	pub(crate) iso_guard: bool,
+	/// DECSACE: DECCARA and DECRARA read their rectangle as a rectangle
+	/// rather than as a stream of characters.
+	pub(crate) rectangular_extent: bool,
 	/// `extra` id applied to printed cells: the active hyperlink and
 	/// underline color.
 	pub(crate) active_extra: u16,
@@ -602,6 +607,7 @@ impl Term {
 			underline_color: None,
 			protected: false,
 			iso_guard: false,
+			rectangular_extent: false,
 			active_extra: extras::NONE,
 			extras: Arc::default(),
 			hyperlinks: vec![String::new()],
