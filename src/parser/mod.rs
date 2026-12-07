@@ -41,6 +41,7 @@ pub(crate) mod sgr_stack;
 #[cfg(test)]
 mod sgr_tests;
 pub(crate) mod title_modes;
+mod vt52;
 mod window_ops;
 
 use crate::{
@@ -70,7 +71,10 @@ impl Parser {
 
 impl Handler for Term {
 	#[inline(always)]
-	fn print_ascii(&mut self, text: &[u8]) {
+	fn print_ascii(&mut self, mut text: &[u8]) {
+		if self.vt52.address != crate::term::vt52::Address::None {
+			text = &text[self.take_vt52_address(text)..];
+		}
 		if self.iterm.capture.is_some() {
 			// Printable ASCII is UTF-8.
 			self
@@ -80,7 +84,10 @@ impl Handler for Term {
 		self.print_ascii(text);
 	}
 	#[inline(always)]
-	fn print(&mut self, text: Text<'_>) {
+	fn print(&mut self, mut text: Text<'_>) {
+		if self.vt52.address != crate::term::vt52::Address::None {
+			text = text.split_at(self.take_vt52_address(text.as_bytes())).1;
+		}
 		if self.iterm.capture.is_some() {
 			self
 				.iterm
@@ -189,7 +196,7 @@ impl Term {
 		ignore: bool,
 		action: char,
 	) {
-		if ignore {
+		if ignore || self.vt52.on {
 			return;
 		}
 		// Most sequences have no intermediates; skip the checks below for them.
@@ -250,6 +257,13 @@ pub(crate) struct PerCharacter<'a>(pub &'a mut Term);
 #[cfg(test)]
 impl vte::Perform for PerCharacter<'_> {
 	fn print(&mut self, c: char) {
+		if self
+			.0
+			.take_vt52_address(c.encode_utf8(&mut [0; 4]).as_bytes())
+			> 0
+		{
+			return;
+		}
 		self.0.apply_print(c);
 	}
 	fn execute(&mut self, byte: u8) {

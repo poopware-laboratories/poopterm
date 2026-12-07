@@ -6,6 +6,10 @@ impl Term {
 		if ignore {
 			return;
 		}
+		if self.vt52.on {
+			self.vt52_escape(intermediates, byte);
+			return;
+		}
 		if self.charsets.designate(intermediates, byte) {
 			return;
 		}

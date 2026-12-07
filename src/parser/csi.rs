@@ -160,6 +160,8 @@ impl Term {
 					7 => self.auto_wrap = enabled,
 					45 => self.reverse_wrap = enabled,
 					42 => self.national_mode = enabled,
+					// DECANM: reset enters VT52 mode; only `ESC <` leaves it.
+					2 => self.vt52.on |= !enabled,
 					25 => self.cursor_visible = enabled,
 					12 => self.cursor_blink = enabled,
 					80 => self.sixel_scrolling = enabled,
@@ -452,6 +454,7 @@ impl Term {
 			2004 => self.bracketed_paste,
 			69 => self.lr_margin_mode,
 			42 => self.national_mode,
+			2 => !self.vt52.on,
 			_ => {
 				return self
 					.stored_modes
