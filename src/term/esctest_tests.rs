@@ -148,6 +148,10 @@ fn run(dir: &str, include: &str, log: &str) -> (Vec<String>, Vec<String>, Vec<St
 		.arg("-s")
 		.arg(format!("{dir}/esctest.py"))
 		.arg("--expected-terminal=xterm")
+		// CR, NEL and LNM go to the left margin from at or right of it, in
+		// any row, as the VT510 manual has it; without this esctest expects
+		// xterm 413's default resource, column 1 (margin options 1 and 4).
+		.arg("--xterm-margin-opts=5")
 		.arg("--no-print-logs")
 		.arg(format!("--include={include}"))
 		.arg(format!("--logfile={log}"))
