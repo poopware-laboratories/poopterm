@@ -207,6 +207,9 @@ with `font_path` or `POOPTERM_FONT`.
   DECCOLM (`?3`) works only after `?40`, as in xterm: it erases the
   screen (not with DECNCSM, `?95`), resets the margins and homes the
   cursor, and DECRQM reports the mode, but the window keeps its width.
+  `?41`, xterm's more(1) fix: a TAB right after text filled a line to
+  its last column wraps first and tabs on the next line. Without it the
+  TAB keeps the pending wrap, so the next character starts the next line.
   Double-size lines (`ESC # 3`/`4` DECDHL halves, `ESC # 6` DECDWL,
   `ESC # 5` DECSWL) hold half the columns: printing wraps, the cursor
   stops and reports at the half, and a row turning double loses its
