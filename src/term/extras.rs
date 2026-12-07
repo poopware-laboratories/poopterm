@@ -12,6 +12,18 @@ pub(crate) const NONE: u16 = 0;
 /// Combining marks kept per cell; further marks are dropped.
 pub(crate) const MAX_MARKS: usize = 8;
 
+/// Style bits: how SGR or DECCARA changed a cell's colors when it was
+/// written, so DECCARA and DECRARA can change them back.
+pub(crate) mod style {
+	/// Bold (SGR 1).
+	pub(crate) const BOLD: u8 = 1;
+	/// Bold turned the foreground from one of the eight base colors into its
+	/// bright version.
+	pub(crate) const BRIGHTENED: u8 = 2;
+	/// Inverse (SGR 7): the foreground and background are swapped.
+	pub(crate) const INVERSE: u8 = 4;
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Extra {
 	hyperlink: u16,
@@ -20,6 +32,8 @@ struct Extra {
 	underline: Option<u32>,
 	/// DECSCA: selective erase leaves the character alone.
 	protected: bool,
+	/// [`style`] bits.
+	style: u8,
 }
 
 // Entries are hashed for every combining mark printed. SipHash costs
@@ -31,7 +45,7 @@ impl Hash for Extra {
 		let mut bytes = [0u8; 8 + 4 * MAX_MARKS];
 		bytes[..2].copy_from_slice(&self.hyperlink.to_ne_bytes());
 		bytes[2] = marks.len() as u8;
-		bytes[3] = u8::from(self.multicell.is_some()) | u8::from(self.protected) << 1;
+		bytes[3] = u8::from(self.multicell.is_some()) | u8::from(self.protected) << 1 | self.style << 2;
 		// Colors are 24-bit; bit 24 tells black from none.
 		let underline = self.underline.map_or(0, |color| color | 1 << 24);
 		bytes[4..8].copy_from_slice(&underline.to_ne_bytes());
@@ -75,6 +89,9 @@ pub(crate) struct Extras {
 	/// `with_hyperlink(NONE, link)` by `link`, or `NONE` when not yet asked:
 	/// shells reopen the same few links on every prompt.
 	links: Vec<u16>,
+	/// `with_style(NONE, style)` by `style`, or `NONE` when not yet asked:
+	/// programs turn bold and inverse on and off all the time.
+	styles: [u16; 8],
 }
 
 impl Default for Extras {
@@ -89,6 +106,7 @@ impl Default for Extras {
 				mark: u32::MAX,
 			}; MEMO],
 			links: Vec::new(),
+			styles: [NONE; 8],
 		}
 	}
 }
@@ -136,6 +154,7 @@ impl Extras {
 				multicell: current.multicell.clone(),
 				underline: current.underline,
 				protected: current.protected,
+				style: current.style,
 			})?
 		};
 		self.memo[slot] = Memo {
@@ -211,6 +230,38 @@ impl Extras {
 			protected,
 			..current.clone()
 		})
+	}
+
+	/// `id`'s [`style`] bits.
+	pub(crate) fn style(&self, id: u16) -> u8 {
+		self.entries.get(id as usize).map_or(0, |extra| extra.style)
+	}
+
+	/// [`Self::with_style`]'s answer for a plain cell if it is known, found
+	/// without `&mut`.
+	#[inline]
+	pub(crate) fn remembered_style(&self, style: u8) -> Option<u16> {
+		let id = *self.styles.get(usize::from(style))?;
+		(id != NONE || style == 0).then_some(id)
+	}
+
+	/// The id for `id`'s content with [`style`] bits `style`, or `None` if
+	/// the table is full.
+	pub(crate) fn with_style(&mut self, id: u16, style: u8) -> Option<u16> {
+		let current = self.entries.get(id as usize)?;
+		if current.style == style {
+			return Some(id);
+		}
+		let result = self.intern(Extra {
+			style,
+			..current.clone()
+		})?;
+		if id == NONE
+			&& let Some(slot) = self.styles.get_mut(usize::from(style))
+		{
+			*slot = result;
+		}
+		Some(result)
 	}
 
 	/// The part of a block of scaled text `id`'s cell holds, if any.

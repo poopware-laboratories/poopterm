@@ -5,7 +5,7 @@ use super::{cluster::join_marks, narrow};
 use crate::vt::Text;
 use crate::{
 	graphics::kitty::PLACEHOLDER,
-	term::{Cell, NO_EXTRA, Term, attr},
+	term::{Cell, NO_EXTRA, Term, attr, style},
 };
 
 impl Term {
@@ -262,18 +262,26 @@ impl Term {
 	}
 
 	/// A blank cell carrying the current colors and attributes, with bold
-	/// brightening, reverse video, dim and conceal already applied.
+	/// brightening, reverse video, dim and conceal already applied, and
+	/// their [`style`] bits in its extra.
 	#[inline]
-	pub(crate) fn styled_cell(&self) -> Cell {
+	pub(crate) fn styled_cell(&mut self) -> Cell {
 		let mut fg = self.fg;
 		let mut bg = self.bg;
-		if self.bold
-			&& let Some(index) = (0..8).find(|&index| self.indexed_color(index as u8) == fg)
-		{
-			fg = self.indexed_color((index + 8) as u8);
+		let mut bits = 0;
+		if self.bold {
+			bits = style::BOLD;
+			if let Some(index) = (0..8).find(|&index| self.indexed_color(index as u8) == fg) {
+				fg = self.indexed_color((index + 8) as u8);
+				bits |= style::BRIGHTENED;
+			}
 		}
 		if self.reverse {
 			std::mem::swap(&mut fg, &mut bg);
+			bits |= style::INVERSE;
+		}
+		if bits != self.active_style {
+			self.restyle(bits);
 		}
 		if self.attrs & attr::DIM != 0 {
 			fg = crate::render::blend::blend(bg, fg, 160);
@@ -288,6 +296,14 @@ impl Term {
 			extra: self.active_extra,
 			..Cell::default()
 		}
+	}
+
+	/// Points the active extra at new style bits. Kept out of line: styles
+	/// change once per SGR at most, cells are printed far more often.
+	#[cold]
+	fn restyle(&mut self, bits: u8) {
+		self.active_style = bits;
+		self.update_active_extra();
 	}
 
 	/// Appends zero-width marks (and anything after a ZWJ) to the previous

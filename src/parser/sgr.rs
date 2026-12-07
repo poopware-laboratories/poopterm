@@ -162,16 +162,22 @@ impl Term {
 	}
 
 	/// Points [`Term::active_extra`] at the active hyperlink, underline
-	/// color and protection; with the table full, printed cells go without.
+	/// color, protection and style; with the table full, printed cells go without.
 	pub(crate) fn update_active_extra(&mut self) {
-		if self.active_hyperlink == 0 && self.underline_color.is_none() && !self.protected {
+		let plain = self.underline_color.is_none() && !self.protected && self.active_style == 0;
+		if self.active_hyperlink == 0 && plain {
 			self.active_extra = NO_EXTRA;
 			return;
 		}
-		if self.underline_color.is_none()
-			&& !self.protected
-			&& let Some(id) = self.extras.remembered_link(self.active_hyperlink)
+		let styled = self.underline_color.is_none() && !self.protected;
+		if self.active_hyperlink == 0
+			&& styled
+			&& let Some(id) = self.extras.remembered_style(self.active_style)
 		{
+			self.active_extra = id;
+			return;
+		}
+		if plain && let Some(id) = self.extras.remembered_link(self.active_hyperlink) {
 			self.active_extra = id;
 			return;
 		}
@@ -180,6 +186,7 @@ impl Term {
 			.with_hyperlink(NO_EXTRA, self.active_hyperlink)
 			.and_then(|id| extras.with_underline_color(id, self.underline_color))
 			.and_then(|id| extras.with_protection(id, self.protected))
+			.and_then(|id| extras.with_style(id, self.active_style))
 			.unwrap_or_default();
 	}
 

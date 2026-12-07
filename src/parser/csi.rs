@@ -113,11 +113,12 @@ impl Term {
 					}
 				}
 				(b"\"", 'q') => self.set_protection(params.get(0).map_or(0, |p| p[0])),
-				// DECFRA, DECERA, DECSERA and DECCRA edit a rectangle; DECSACE
-				// says how DECCARA and DECRARA read theirs.
+				// DECFRA, DECERA, DECSERA, DECCRA, DECCARA and DECRARA edit a
+				// rectangle; DECSACE says how DECCARA and DECRARA read theirs.
 				(b"$", 'x') => self.fill_rectangle(params),
 				(b"$", 'z' | '{') => self.erase_rectangle(params, action == '{'),
 				(b"$", 'v') => self.copy_rectangle(params),
+				(b"$", 'r' | 't') => self.change_rectangle_attributes(params, action == 't'),
 				(b"*", 'x') => self.select_attribute_extent(params.get(0).map_or(0, |p| p[0])),
 				(b"#", '{') => self.push_sgr(params),
 				(b"#", '}') => self.pop_sgr(),

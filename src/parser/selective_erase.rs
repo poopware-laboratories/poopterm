@@ -69,12 +69,15 @@ impl Term {
 			if !erasable(self, x) {
 				continue;
 			}
-			// The underline color is part of the look, so it stays.
-			let extra = match self.extras.underline_color(extra) {
-				None => NONE,
-				color => Arc::make_mut(&mut self.extras)
-					.with_underline_color(NONE, color)
-					.unwrap_or_default(),
+			// The underline color and style are part of the look, so they stay.
+			let extra = match (self.extras.underline_color(extra), self.extras.style(extra)) {
+				(None, 0) => NONE,
+				(color, bits) => {
+					let extras = Arc::make_mut(&mut self.extras);
+					let id = extras.with_underline_color(NONE, color);
+					id.and_then(|id| extras.with_style(id, bits))
+						.unwrap_or_default()
+				}
 			};
 			let cell = &mut self.grid.row_upto(y, to)[x];
 			(cell.ch, cell.width, cell.extra) = (' ', 1, extra);

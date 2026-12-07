@@ -97,6 +97,8 @@ mod recolor;
 #[cfg(test)]
 mod recolor_tests;
 #[cfg(test)]
+mod rectangle_attribute_tests;
+#[cfg(test)]
 mod rectangle_tests;
 mod reflow;
 #[cfg(test)]
@@ -148,7 +150,7 @@ mod window_ops_tests;
 
 use crate::theme::Theme;
 pub(crate) use colors::{Colors, Dynamic, Setting};
-pub(crate) use extras::{Extras, NONE as NO_EXTRA};
+pub(crate) use extras::{Extras, NONE as NO_EXTRA, style};
 pub(crate) use frame::Frame;
 pub(crate) use grid::Grid;
 pub(crate) use shared::{SharedTerm, TermGuard};
@@ -385,9 +387,11 @@ pub(crate) struct Term {
 	/// DECSACE: DECCARA and DECRARA read their rectangle as a rectangle
 	/// rather than as a stream of characters.
 	pub(crate) rectangular_extent: bool,
-	/// `extra` id applied to printed cells: the active hyperlink and
-	/// underline color.
+	/// `extra` id applied to printed cells: the active hyperlink, underline
+	/// color, protection and style.
 	pub(crate) active_extra: u16,
+	/// The [`extras::style`] bits `active_extra` holds.
+	pub(crate) active_style: u8,
 	/// Combining marks and hyperlinks referenced by [`Cell::extra`], shared
 	/// copy-on-write between clones.
 	pub(crate) extras: Arc<extras::Extras>,
@@ -609,6 +613,7 @@ impl Term {
 			iso_guard: false,
 			rectangular_extent: false,
 			active_extra: extras::NONE,
+			active_style: 0,
 			extras: Arc::default(),
 			hyperlinks: vec![String::new()],
 			hyperlink_ids: std::collections::HashMap::new(),

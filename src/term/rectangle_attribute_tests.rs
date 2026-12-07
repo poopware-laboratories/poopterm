@@ -1,0 +1,265 @@
+//! DECCARA (`CSI Pt ; Pl ; Pb ; Pr ; Ps $ r`) changes and DECRARA
+//! (`CSI Pt ; Pl ; Pb ; Pr ; Ps $ t`) reverses the bold, underline, blink
+//! and inverse attributes of a rectangle, or of the stream of characters
+//! between its corners (DECSACE).
+use crate::{
+	parser::Parser,
+	term::{Term, attr::*, extras::style},
+	theme::{Theme, ThemeKind},
+};
+
+fn terminal(cols: usize, rows: usize) -> Term {
+	Term::new(cols, rows, Theme::from_kind(ThemeKind::Poop), "/".into())
+}
+
+fn feed(term: &mut Term, bytes: &str) {
+	Parser::new().advance(term, bytes.as_bytes());
+}
+
+/// What a cell looks like: character, colors, attributes and style bits.
+type Look = (char, u32, u32, u8, u8);
+
+fn look(term: &Term, x: usize, y: usize) -> Look {
+	let cell = term.grid[y][x];
+	(
+		cell.ch,
+		cell.fg,
+		cell.bg,
+		cell.attrs,
+		term.extras.style(cell.extra),
+	)
+}
+
+/// How `sgr` prints `ch`.
+fn printed(sgr: &str, ch: char) -> Look {
+	let mut t = terminal(5, 4);
+	feed(&mut t, &format!("{sgr}{ch}"));
+	look(&t, 0, 0)
+}
+
+/// `before` printed `a` at the top left, then `op` applied to it.
+fn changed(before: &str, op: &str) -> Look {
+	let mut t = terminal(5, 4);
+	feed(&mut t, &format!("{before}a\x1b[m{op}"));
+	look(&t, 0, 0)
+}
+
+/// Which cells of a 5×4 screen of letters `op` underlined, as `#` and `.`.
+fn underlined(op: &str) -> Vec<String> {
+	let mut t = terminal(5, 4);
+	feed(&mut t, &format!("abcde\r\nfghij\r\nklm\r\npqrst\x1b[H{op}"));
+	(0..4)
+		.map(|y| {
+			(0..5)
+				.map(|x| {
+					if t.grid[y][x].attrs & UNDERLINE != 0 {
+						'#'
+					} else {
+						'.'
+					}
+				})
+				.collect()
+		})
+		.collect()
+}
+
+#[test]
+fn bold_and_inverse_text_carries_its_style() {
+	assert_eq!(printed("", 'a').4, 0);
+	assert_eq!(
+		printed("\x1b[1;31m", 'a').4,
+		style::BOLD | style::BRIGHTENED
+	);
+	assert_eq!(printed("\x1b[1;91m", 'a').4, style::BOLD, "already bright");
+	assert_eq!(printed("\x1b[1;38;2;1;2;3m", 'a').4, style::BOLD);
+	assert_eq!(printed("\x1b[7m", 'a').4, style::INVERSE);
+	assert_eq!(printed("\x1b[1;7m\x1b[22;27m", 'a').4, 0);
+}
+
+#[test]
+fn style_follows_restored_renditions() {
+	for restore in ["\x1b7\x1b[1;7m\x1b8", "\x1b[#{\x1b[1;7m\x1b[#}"] {
+		let mut t = terminal(5, 1);
+		feed(&mut t, &format!("\x1b[1;31m{restore}a\x1b[ma"));
+		assert_eq!(
+			t.extras.style(t.grid[0][0].extra),
+			style::BOLD | style::BRIGHTENED
+		);
+		assert_eq!(t.extras.style(t.grid[0][1].extra), 0, "{restore:?}");
+	}
+}
+
+#[test]
+fn deccara_bold_looks_like_printing_bold() {
+	for color in ["", "31", "91", "38;5;4", "38;2;9;9;9", "7;32", "7;42"] {
+		let op = "\x1b[1;1;1;1;1$r";
+		assert_eq!(
+			changed(&format!("\x1b[{color}m"), op),
+			printed(&format!("\x1b[{color};1m"), 'a'),
+			"{color}"
+		);
+	}
+}
+
+#[test]
+fn deccara_without_bold_undoes_only_its_own_brightening() {
+	for color in ["", "31", "91", "38;5;1", "38;5;9", "7;33"] {
+		let op = "\x1b[1;1;1;1;22$r";
+		assert_eq!(
+			changed(&format!("\x1b[1;{color}m"), op),
+			printed(&format!("\x1b[{color}m"), 'a'),
+			"{color}"
+		);
+	}
+}
+
+#[test]
+fn deccara_inverse_swaps_the_colors_once() {
+	let set = "\x1b[1;1;1;1;7$r";
+	assert_eq!(changed("\x1b[31;42m", set), printed("\x1b[31;42;7m", 'a'));
+	assert_eq!(changed("\x1b[31;42;7m", set), printed("\x1b[31;42;7m", 'a'));
+	let reset = "\x1b[1;1;1;1;27$r";
+	assert_eq!(changed("\x1b[31;42;7m", reset), printed("\x1b[31;42m", 'a'));
+	assert_eq!(changed("\x1b[31;42m", reset), printed("\x1b[31;42m", 'a'));
+}
+
+#[test]
+fn deccara_sets_and_resets_underline_and_blink() {
+	for (op, before, after) in [
+		("4", "", "\x1b[4m"),
+		("5", "", "\x1b[5m"),
+		("24", "\x1b[4m", ""),
+		("24", "\x1b[21m", ""),
+		("25", "\x1b[5m", ""),
+		("4;5", "\x1b[3m", "\x1b[3;4;5m"),
+	] {
+		let op = format!("\x1b[1;1;1;1;{op}$r");
+		assert_eq!(changed(before, &op), printed(after, 'a'), "{op:?}");
+	}
+}
+
+#[test]
+fn deccara_zero_and_no_attribute_reset_all_four() {
+	for op in ["\x1b[1;1;1;1;0$r", "\x1b[1;1;1;1$r", "\x1b[$r"] {
+		let before = "\x1b[1;3;4;5;7;31;42m";
+		assert_eq!(changed(before, op), printed("\x1b[3;31;42m", 'a'), "{op:?}");
+	}
+}
+
+#[test]
+fn deccara_applies_its_attributes_in_order() {
+	assert_eq!(changed("", "\x1b[1;1;1;1;1;22$r"), printed("", 'a'));
+	assert_eq!(changed("", "\x1b[1;1;1;1;22;1$r"), printed("\x1b[1m", 'a'));
+	assert_eq!(
+		changed("\x1b[4m", "\x1b[1;1;1;1;1;0;5$r"),
+		printed("\x1b[5m", 'a')
+	);
+}
+
+#[test]
+fn deccara_ignores_other_attributes() {
+	for code in ["2", "3", "8", "9", "21", "31", "42", "53", "65535"] {
+		let op = format!("\x1b[1;1;1;1;{code}$r");
+		assert_eq!(changed("\x1b[1m", &op), printed("\x1b[1m", 'a'), "{code}");
+	}
+}
+
+#[test]
+fn decrara_reverses_each_attribute() {
+	for (op, before, after) in [
+		("1", "\x1b[31m", "\x1b[1;31m"),
+		("1", "\x1b[1;31m", "\x1b[31m"),
+		("4", "\x1b[4m", ""),
+		("5", "", "\x1b[5m"),
+		("7", "\x1b[7;31m", "\x1b[31m"),
+		("1;1", "\x1b[32m", "\x1b[32m"),
+		("0", "\x1b[1;5;32m", "\x1b[4;7;32m"),
+		("", "\x1b[4;7m", "\x1b[1;5m"),
+	] {
+		let op = format!("\x1b[1;1;1;1;{op}$t");
+		assert_eq!(
+			changed(before, &op),
+			printed(after, 'a'),
+			"{op:?} on {before:?}"
+		);
+	}
+}
+
+#[test]
+fn decrara_ignores_resets_and_other_attributes() {
+	for code in ["22", "24", "25", "27", "3", "8", "31"] {
+		let op = format!("\x1b[1;1;1;1;{code}$t");
+		assert_eq!(
+			changed("\x1b[1;4m", &op),
+			printed("\x1b[1;4m", 'a'),
+			"{code}"
+		);
+	}
+}
+
+#[test]
+fn the_stream_extent_runs_from_corner_to_corner_through_whole_rows() {
+	assert_eq!(
+		underlined("\x1b[1;2;3;3;4$r"),
+		[".####", "#####", "###..", "....."]
+	);
+	assert_eq!(
+		underlined("\x1b[2;2;2;3;4$r"),
+		[".....", ".##..", ".....", "....."]
+	);
+}
+
+#[test]
+fn the_rectangle_extent_changes_only_the_rectangle() {
+	assert_eq!(
+		underlined("\x1b[2*x\x1b[1;2;3;3;4$r"),
+		[".##..", ".##..", ".##..", "....."]
+	);
+}
+
+#[test]
+fn the_stream_extent_skips_cells_never_written() {
+	// esctest DECCARA_unoccupiedCells: the third row holds only `klm`.
+	assert_eq!(
+		underlined("\x1b[3;1;3;5;4$r"),
+		[".....", ".....", "###..", "....."]
+	);
+	assert_eq!(
+		underlined("\x1b[2*x\x1b[3;1;3;5;4$r"),
+		[".....", ".....", "#####", "....."]
+	);
+}
+
+#[test]
+fn attribute_rectangles_follow_origin_mode_and_clamping() {
+	let op = "\x1b[?69h\x1b[2;3r\x1b[2;4s\x1b[?6h\x1b[2*x\x1b[1;1;9;9;4$r\x1b[?6l\x1b[?69l\x1b[r";
+	assert_eq!(underlined(op), [".....", ".###.", ".###.", "....."]);
+	assert_eq!(
+		underlined("\x1b[2*x\x1b[4;5;65535;65535;4$t"),
+		[".....", ".....", ".....", "....#"]
+	);
+}
+
+#[test]
+fn attribute_rectangles_ending_before_they_start_change_nothing() {
+	assert_eq!(underlined("\x1b[3;1;2;5;4$r\x1b[1;4;4;3;4$t"), ["....."; 4]);
+}
+
+#[test]
+fn attribute_rectangles_leave_characters_and_cursor_alone() {
+	let mut t = terminal(5, 2);
+	feed(&mut t, "abcde\r\nfg\x1b[1;1;2;5;1;4;5;7$r\x1b[1;1;2;5;0$t");
+	let text: String = (0..5).map(|x| t.grid[0][x].ch).collect();
+	assert_eq!(text, "abcde");
+	assert_eq!((t.cx, t.cy), (2, 1));
+	assert!(t.responses.is_empty());
+}
+
+#[test]
+fn selective_erase_keeps_the_style_of_what_it_erases() {
+	let mut t = terminal(5, 1);
+	feed(&mut t, "\x1b[1;7;31mabc\x1b[m\x1b[1;1;1;2${\x1b[?1K");
+	let style = t.extras.style(t.grid[0][0].extra);
+	assert_eq!(style, style::BOLD | style::BRIGHTENED | style::INVERSE);
+	assert_eq!(t.grid[0][0].ch, ' ');
+}

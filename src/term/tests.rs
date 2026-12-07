@@ -857,6 +857,7 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b[88;2;2;4;6$x",
 		b"\x1b[1;3;2;9$z\x1b[2;1;3;4${",
 		b"\x1b[1;1;3;5;1;2;4;1$v",
+		b"\x1b[1;2;3;9;1;7$r\x1b[2*x\x1b[2;1;3;4;0$t\x1b[1*x",
 		b"\x1b[1\x18x",
 		b"\x1b]0;title\x1a",
 		b"\x1b[1<2mz",
