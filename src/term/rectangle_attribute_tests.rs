@@ -402,3 +402,94 @@ fn printing_over_changed_cells_uses_the_current_rendition() {
 	let bits = style::BOLD | style::BRIGHTENED | style::INVERSE;
 	assert_eq!(t.extras.style(t.grid[0][1].extra), bits);
 }
+
+#[test]
+fn kitty_placeholders_keep_the_image_id_in_their_colors() {
+	let mut t = terminal(5, 1);
+	feed(&mut t, "\x1b[38;5;5;48;5;2m\u{10EEEE}\x1b[m");
+	let (fg, bg) = (t.grid[0][0].fg, t.grid[0][0].bg);
+	assert_eq!(fg, 5, "the id, not a color");
+	feed(&mut t, "\x1b[1;1;1;1;1;4;7$r");
+	assert_eq!((t.grid[0][0].fg, t.grid[0][0].bg), (fg, bg));
+	assert_eq!(
+		t.grid[0][0].attrs & UNDERLINE,
+		UNDERLINE,
+		"attributes still change"
+	);
+	let bits = t.extras.style(t.grid[0][0].extra);
+	assert_eq!(bits, style::BOLD | style::INVERSE, "never brightened");
+}
+
+#[test]
+fn a_full_extras_table_leaves_cells_unchanged() {
+	let mut t = terminal(5, 1);
+	feed(&mut t, "\x1b[31mab\x1b[m\x1b[1;1;1;1;7$r");
+	let before = (look(&t, 0, 0), look(&t, 1, 0));
+	let extras = std::sync::Arc::make_mut(&mut t.extras);
+	let fill = (0x1_0000..0x3_0000).filter_map(char::from_u32);
+	assert!(
+		fill
+			.map(|mark| extras.with_mark(0, mark))
+			.any(|id| id.is_none())
+	);
+	feed(&mut t, "\x1b[1;1;1;2;1;27$r\x1b[1;1;1;2;1$t");
+	assert_eq!((look(&t, 0, 0), look(&t, 1, 0)), before);
+}
+
+#[test]
+fn unbold_keeps_a_color_the_palette_no_longer_holds() {
+	// OSC 4 leaves drawn cells alone, so their bright red is no longer the
+	// palette's: nothing says which base color it came from.
+	let mut t = terminal(5, 1);
+	feed(&mut t, "\x1b[1;31ma\x1b[m");
+	let bright = t.grid[0][0].fg;
+	feed(&mut t, "\x1b]4;9;#102030\x07\x1b[1;1;1;1;22$r");
+	assert_eq!(
+		(t.grid[0][0].fg, t.extras.style(t.grid[0][0].extra)),
+		(bright, 0)
+	);
+}
+
+#[test]
+fn attribute_changes_keep_a_pending_wrap_and_the_cursor() {
+	let mut t = terminal(5, 2);
+	feed(&mut t, "abcde\x1b[1;1;1;5;4$r\x1b[1;1;1;5;7$tf");
+	assert_eq!((t.grid[1][0].ch, t.cx, t.cy), ('f', 1, 1));
+}
+
+#[test]
+fn attribute_changes_leave_images_and_scaled_text() {
+	let mut t = terminal(6, 3);
+	feed(&mut t, "\x1bPq#0;2;0;0;0~-\x1b\\\x1b[1;1;3;6;4$r");
+	assert_eq!(t.images.len(), 1);
+	let mut t = terminal(6, 3);
+	feed(&mut t, "\x1b]66;s=2;W\x07\x1b[2*x\x1b[1;1;2;2;4;7$r");
+	assert!(t.extras.multicell(t.grid[0][0].extra).is_some());
+	assert_eq!(t.grid[0][0].attrs & UNDERLINE, UNDERLINE);
+}
+
+#[test]
+fn attribute_changes_never_reach_the_scrollback() {
+	let mut t = terminal(3, 1);
+	feed(&mut t, "abc\r\ndef\x1b[$t");
+	let history = t.scrollback.len();
+	assert_eq!(history, 1);
+	let row = t.row_cells(0).unwrap();
+	assert!(row.iter().all(|cell| cell.attrs & UNDERLINE == 0));
+	assert!((0..3).all(|x| t.grid[0][x].attrs & UNDERLINE != 0));
+}
+
+#[test]
+fn reflowed_lines_keep_their_changed_style() {
+	let mut t = terminal(6, 2);
+	feed(&mut t, "abcdef\x1b[1;1;1;6;7$r");
+	t.resize(3, 4);
+	let bits = (0..2).flat_map(|y| (0..3).map(move |x| (x, y)));
+	let styles: Vec<u8> = bits
+		.map(|(x, y)| t.extras.style(t.grid[y][x].extra))
+		.collect();
+	assert!(
+		styles.iter().all(|&bits| bits == style::INVERSE),
+		"{styles:?}"
+	);
+}

@@ -4,6 +4,7 @@
 //! whether they change a rectangle or the stream of characters from one
 //! corner to the other.
 use super::params::ParamList;
+use crate::graphics::kitty::PLACEHOLDER;
 use crate::term::{
 	Term,
 	attr::{BLINK, DOUBLE_UNDERLINE, UNDERLINE},
@@ -149,11 +150,13 @@ impl Term {
 		if wanted == current {
 			return;
 		}
-		if bits & style::INVERSE != 0 {
+		// Kitty placeholders hold an image id where colors would be.
+		let recolor = cell.ch != PLACEHOLDER;
+		if recolor && bits & style::INVERSE != 0 {
 			std::mem::swap(&mut cell.fg, &mut cell.bg);
 		}
 		let mut brightened = bits & style::BRIGHTENED != 0;
-		if (wanted ^ current) & BOLD != 0 {
+		if recolor && (wanted ^ current) & BOLD != 0 {
 			let (from, to) = if wanted & BOLD != 0 { (0, 8) } else { (8, 0) };
 			let index = (from..from + 8).find(|&i| self.indexed_color(i) == cell.fg);
 			if let Some(index) = index.filter(|_| brightened == (wanted & BOLD == 0)) {
@@ -171,14 +174,18 @@ impl Term {
 		if (wanted ^ current) & BLINKING != 0 {
 			cell.attrs ^= BLINK;
 		}
-		if wanted & INVERSE != 0 {
+		if recolor && wanted & INVERSE != 0 {
 			std::mem::swap(&mut cell.fg, &mut cell.bg);
 		}
 		let bits = has(wanted & BOLD != 0, style::BOLD)
 			| has(brightened && wanted & BOLD != 0, style::BRIGHTENED)
 			| has(wanted & INVERSE != 0, style::INVERSE);
+		// With the table full the style cannot be recorded, so nothing changes.
 		let extras = std::sync::Arc::make_mut(&mut self.extras);
-		cell.extra = extras.with_style(cell.extra, bits).unwrap_or(cell.extra);
+		let Some(extra) = extras.with_style(cell.extra, bits) else {
+			return;
+		};
+		cell.extra = extra;
 		self.grid.row_upto(y, x + 1)[x] = cell;
 	}
 }
