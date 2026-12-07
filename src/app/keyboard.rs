@@ -3,8 +3,9 @@ use super::*;
 use crate::input::{
 	keys::KeyModes,
 	kitty_key_codes::{Place, base_of},
-	kitty_keys::{Kind, KittyKey, key_bytes},
+	kitty_keys::{Kind, key_bytes},
 	shortcuts::ShortcutAction,
+	typed_key::Typed,
 };
 use crate::ui::overlays::{palette_matches, selected_command, stays_open, step_selection};
 use winit::event::KeyEvent;
@@ -37,17 +38,10 @@ impl App {
 		// pr-check: window glue: winit's key presses show a blinking cursor at once
 		self.cursor_blink.restart(std::time::Instant::now());
 		// pr-check: end window glue
-		// pr-check: window glue: what winit's key event says about the key
 		let typed = Typed {
-			unshifted: unshifted(&event),
-			base: base_of(event.physical_key),
-			place: Place::of(event.location),
-			text: event.text.clone(),
-			// The on-screen keyboard's Return comes as a character.
-			key: crate::input::commit::soft_key(event.logical_key),
 			repeat: event.repeat,
+			..typed(&event)
 		};
-		// pr-check: end window glue
 		self.type_with_bar(event_loop, &typed);
 	}
 
@@ -58,21 +52,11 @@ impl App {
 			return;
 		}
 		let flags = self.active_term().keyboard_flags.current();
-		// pr-check: window glue: winit's key releases, encoded by the tested kitty encoder
-		let unshifted = unshifted(&event);
-		let released = KittyKey {
-			key: &event.logical_key,
-			unshifted: unshifted.as_ref(),
-			base: base_of(event.physical_key),
-			place: Place::of(event.location),
-			mods: self.mods,
-			kind: Kind::Release,
-			text: None,
-		};
+		let released = typed(&event);
+		let released = released.kitty(self.mods, Kind::Release);
 		if let Some(bytes) = key_bytes(flags, &released, self.key_modes()) {
 			self.write_input(&bytes);
 		}
-		// pr-check: end window glue
 	}
 
 	/// Text an input method or the on-screen keyboard committed: typed key
@@ -337,27 +321,27 @@ impl App {
 		}
 		let flags = self.active_term().keyboard_flags.current();
 		let modes = self.key_modes();
-		if let Some(bytes) = key_bytes(flags, &event.kitty(self.mods), modes) {
-			self.send_key_bytes(&bytes);
-		}
-	}
-
-	/// Sends what a key typed to the shell.
-	fn send_key_bytes(&mut self, bytes: &[u8]) {
-		self.write_input(bytes);
-		// Typing means finished work reported in this session was seen,
-		// and shows the live screen the input goes to.
-		let mut term = self.active_term();
-		if term.local_echo {
-			term.echo_input(bytes);
-		}
-		let generation = term.status.generation;
-		term.status.acknowledge();
-		let scrolled = term.scroll_to_bottom();
-		let changed = scrolled || term.status.generation != generation;
-		drop(term);
-		if changed {
-			self.request_redraw();
+		let kind = if event.repeat {
+			Kind::Repeat
+		} else {
+			Kind::Press
+		};
+		if let Some(bytes) = key_bytes(flags, &event.kitty(self.mods, kind), modes) {
+			self.write_input(&bytes);
+			// Typing means finished work reported in this session was seen,
+			// and shows the live screen the input goes to.
+			let mut term = self.active_term();
+			if term.local_echo {
+				term.echo_input(&bytes);
+			}
+			let generation = term.status.generation;
+			term.status.acknowledge();
+			let scrolled = term.scroll_to_bottom();
+			let changed = scrolled || term.status.generation != generation;
+			drop(term);
+			if changed {
+				self.request_redraw();
+			}
 		}
 	}
 
@@ -416,61 +400,25 @@ impl App {
 	}
 }
 
-/// A key typed, from the keyboard or the key bar: what `handle_typed` needs.
-pub(super) struct Typed {
-	key: Key,
-	repeat: bool,
-	/// The key without modifiers, where the platform tells it.
-	unshifted: Option<Key>,
-	/// What the key types on a US layout.
-	base: Option<char>,
-	/// Where the key is; the numeric keypad is encoded apart.
-	place: Place,
-	/// The text the key types.
-	text: Option<winit::keyboard::SmolStr>,
-}
-
-impl Typed {
-	/// A key typed by the key bar or an input method: no repeat, no layout.
-	fn plain(key: Key) -> Typed {
-		Typed {
-			key,
-			repeat: false,
-			unshifted: None,
-			base: None,
-			place: Place::Standard,
-			text: None,
-		}
-	}
-
-	/// The key as the kitty keyboard encoder sees it, with `mods` held.
-	fn kitty(&self, mods: crate::input::keys::Modifiers) -> KittyKey<'_> {
-		KittyKey {
-			key: &self.key,
-			unshifted: self.unshifted.as_ref(),
-			base: self.base,
-			place: self.place,
-			mods,
-			kind: if self.repeat {
-				Kind::Repeat
-			} else {
-				Kind::Press
-			},
-			text: self.text.as_deref(),
-		}
-	}
-}
-
-/// The key without modifiers, where winit can tell it (not on iOS).
-fn unshifted(event: &KeyEvent) -> Option<Key> {
+/// The key winit reported, with what the kitty keyboard encoder needs.
+fn typed(event: &KeyEvent) -> Typed {
+	// pr-check: window glue: reads winit's key event; iOS has no key without modifiers
 	#[cfg(not(target_os = "ios"))]
-	{
+	let unshifted = {
 		use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 		Some(event.key_without_modifiers())
-	}
+	};
 	#[cfg(target_os = "ios")]
-	{
-		let _ = event;
-		None
-	}
+	let unshifted = None;
+	let place = Place::of(event.location);
+	// The on-screen keyboard's Return comes as a character.
+	let key = crate::input::commit::soft_key(event.logical_key.clone());
+	Typed::new(
+		key,
+		unshifted,
+		base_of(event.physical_key),
+		place,
+		event.text.clone(),
+	)
+	// pr-check: end window glue
 }
