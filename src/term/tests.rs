@@ -835,6 +835,9 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b[4h",
 		b"\x1b[4l",
 		b"\x1b(0lqk\x1b(B",
+		b"\x1b*0\x1bNlqk\x1b+>\x1boabc\x0f",
+		b"\x1b-A\x0e !~\x0f\x1b(A#\x1b(B",
+		b"\x1b(%5!W]\x1b(B\xc2\x8eq",
 		"猫".as_bytes(),
 		"e\u{301}".as_bytes(),
 		"👨\u{200d}👩".as_bytes(),
@@ -1022,7 +1025,7 @@ fn soft_reset_restores_modes_but_keeps_the_screen() {
 	assert!(!t.insert_mode && !t.origin_mode && !t.application_cursor);
 	assert_eq!((t.scroll_top, t.scroll_bottom), (0, 2));
 	assert_eq!((t.fg, t.attrs, t.bold), (t.default_fg, 0, false));
-	assert!(!t.charsets[0]);
+	assert_eq!(t.charsets, crate::term::Charsets::default());
 	assert_eq!(row(&t, 0), "text  ");
 }
 

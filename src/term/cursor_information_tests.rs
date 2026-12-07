@@ -2,7 +2,7 @@
 //! DECCIR, and DECRSPS 1 (`DCS 1 $ t … ST`) restoring from it.
 use crate::{
 	parser::Parser,
-	term::{Term, attr::*},
+	term::{Charset, Term, attr::*},
 	theme::{Theme, ThemeKind},
 };
 
@@ -124,14 +124,20 @@ fn restored_character_sets_draw_the_next_text() {
 #[test]
 fn sets_this_terminal_lacks_restore_as_ascii() {
 	let mut t = terminal();
-	ask(&mut t, "\x1b(0\x1b)0");
-	// British (A) and DEC Supplemental (%5) are not DEC graphics.
-	restore(&mut t, "1;1;1;@;@;@;0;2;@;A%5BB");
-	assert_eq!(t.charsets, [false, false]);
-	// GL 2 and 3 name G2 and G3, which do not exist: GL stays.
-	ask(&mut t, "\x0e");
-	restore(&mut t, "1;1;1;@;@;@;2;2;@;BBBB");
-	assert_eq!(t.active_charset, 1);
+	ask(&mut t, "\x1b(0\x1b)0\x1b*0\x1b+0");
+	// DEC Greek, Portuguese, Latin-2 (96) and DEC Special Graphic as a
+	// 96-character set do not exist here.
+	restore(&mut t, "1;1;1;@;@;@;0;2;L;\"?%6B0");
+	assert_eq!(t.charsets.sets, [Charset::Ascii; 4]);
+	assert_eq!(report(&mut t), HOME);
+}
+
+#[test]
+fn gl_and_gr_past_g3_leave_the_shift_alone() {
+	let mut t = terminal();
+	ask(&mut t, "\x1bo\x1b|");
+	restore(&mut t, "1;1;1;@;@;@;4;9;@;BBBB");
+	assert_eq!((t.charsets.gl, t.charsets.gr), (3, 3));
 }
 
 #[test]
@@ -170,6 +176,10 @@ fn malformed_cursor_information_changes_nothing() {
 		"1;1;1;!;@;@;0;2;@;BBBB",
 		"1;1;1;@;@;\x7f;0;2;@;BBBB",
 		"1;1;1;@;@;@;x;2;@;BBBB",
+		"1;1;1;@;@;@;0;;@;BBBB",
+		"1;1;1;@;@;@;0;2;!;BBBB",
+		"1;1;1;@;@;@;0;2;@@;BBBB",
+		"1;1;1;@;@;@;0;2;@;BBB%",
 		"1;1;1;@;@;@;0;2;@;BBB",
 		"1;1;1;@;@;@;0;2;@;BBBB;extra",
 	] {
@@ -243,10 +253,42 @@ fn restoring_without_the_origin_flag_leaves_origin_mode() {
 #[test]
 fn flag_bits_this_terminal_lacks_are_ignored() {
 	let mut t = terminal();
-	// Srend 'P' (16) and Sflag 'F' (2, single shift 2; 4, single shift 3).
+	// Srend 'P' (16), and Sflag 'F': single shifts 2 and 3 at once,
+	// which cannot both wait for the same character.
 	restore(&mut t, "2;2;1;P;@;F;0;2;@;BBBB");
 	assert_eq!(report(&mut t), "2;2;1;@;@;@;0;2;@;BBBB");
 	// The known bits beside them still apply.
 	restore(&mut t, "2;2;1;Q;@;G;0;2;@;BBBB");
 	assert!(t.bold && t.origin_mode);
+}
+
+#[test]
+fn every_set_gl_gr_and_single_shift_round_trips() {
+	let mut t = terminal();
+	for (setup, expected) in [
+		("\x1b*0\x1b+>\x1bn", "1;1;1;@;@;@;2;2;@;BB0>"),
+		("\x1b(A\x1b)%5\x1bo\x1b~", "1;1;1;@;@;@;3;1;@;A%5BB"),
+		("\x1b-A\x1b/A\x1b}", "1;1;1;@;@;@;0;2;J;BABA"),
+		("\x1b.A\x1b+<\x1b|\x1bN", "1;1;1;@;@;B;0;3;D;BBA%5"),
+		("\x1bO", "1;1;1;@;@;D;0;2;@;BBBB"),
+	] {
+		ask(&mut t, &format!("\x1b[!p{setup}"));
+		let saved = report(&mut t);
+		assert_eq!(saved, expected, "{setup:?}");
+		ask(&mut t, "\x1b[!p");
+		assert_eq!(report(&mut t), HOME, "DECSTR resets them");
+		restore(&mut t, &saved);
+		assert_eq!(report(&mut t), saved);
+	}
+}
+
+#[test]
+fn a_restored_single_shift_maps_the_next_character() {
+	let mut t = terminal();
+	restore(&mut t, "1;1;1;@;@;D;0;2;@;BBB0");
+	ask(&mut t, "qq");
+	assert_eq!((t.grid[0][0].ch, t.grid[0][1].ch), ('─', 'q'));
+	restore(&mut t, "1;1;1;@;@;B;0;2;D;BBAB");
+	ask(&mut t, "!");
+	assert_eq!(t.grid[0][0].ch, '¡', "a 96-character G2");
 }

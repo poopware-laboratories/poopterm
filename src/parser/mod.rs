@@ -30,6 +30,7 @@ mod osc_text_size;
 mod params;
 mod presentation_state;
 mod print;
+pub(crate) use print::dec_graphic;
 mod rectangle;
 mod rectangle_attributes;
 mod report_rendition;

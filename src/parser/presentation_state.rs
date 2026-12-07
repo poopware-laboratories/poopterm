@@ -1,9 +1,8 @@
 //! Presentation state: DECRQPSR (`CSI Ps $ w`) answers with the cursor
 //! information report (DECCIR, `Ps` 1) or the tab stop report (DECTABSR,
 //! 2), and DECRSPS (`DCS Ps $ t … ST`) restores the state such a report
-//! describes. Only G0 and G1 exist here, so G2 and G3 are reported as ASCII
-//! and every set as a 94-character one.
-use crate::term::{Term, attr::*};
+//! describes, G0–G3, GL, GR and single shifts included.
+use crate::term::{Charset, Term, attr::*};
 
 /// Rendition bits in DECCIR's `Srend`, on top of `@`.
 const BOLD: u8 = 1;
@@ -12,8 +11,11 @@ const BLINKING: u8 = 4;
 const REVERSED: u8 = 8;
 /// DECCIR's `Satt`: DECSCA protection.
 const PROTECTED: u8 = 1;
-/// Flags in DECCIR's `Sflag`: origin mode and a pending wrap.
+/// Flags in DECCIR's `Sflag`: origin mode, a single shift (SS2, SS3)
+/// waiting for its character, and a pending wrap.
 const ORIGIN: u8 = 1;
+const SS2: u8 = 2;
+const SS3: u8 = 4;
 const WRAP: u8 = 8;
 
 impl Term {
@@ -50,12 +52,20 @@ impl Term {
 			(self.reverse, REVERSED),
 		]);
 		let protection = flags([(self.protected, PROTECTED)]);
-		let state = flags([(self.origin_mode, ORIGIN), (self.wrap_pending, WRAP)]);
-		let [g0, g1] = self
-			.charsets
-			.map(|graphics| if graphics { '0' } else { 'B' });
-		let gl = self.active_charset;
-		format!("{row};{col};1;{rendition};{protection};{state};{gl};2;@;{g0}{g1}BB")
+		let charsets = &self.charsets;
+		let state = flags([
+			(self.origin_mode, ORIGIN),
+			(charsets.single_shift == Some(2), SS2),
+			(charsets.single_shift == Some(3), SS3),
+			(self.wrap_pending, WRAP),
+		]);
+		// `Scss` has a bit per set, from G0, for those of 96 characters.
+		let sizes = flags(std::array::from_fn::<_, 4, _>(|g| {
+			(charsets.sets[g].is_wide(), 1 << g)
+		}));
+		let sets: String = charsets.sets.iter().map(|set| set.designator()).collect();
+		let (gl, gr) = (charsets.gl, charsets.gr);
+		format!("{row};{col};1;{rendition};{protection};{state};{gl};{gr};{sizes};{sets}")
 	}
 
 	/// The columns with a tab stop, from 1, separated by `/`.
@@ -88,7 +98,12 @@ impl Term {
 		if fields.len() != 10 {
 			return None;
 		}
-		let (row, col, gl) = (number(fields[0])?, number(fields[1])?, number(fields[6])?);
+		let (row, col) = (number(fields[0])?, number(fields[1])?);
+		let (gl, gr, sizes) = (
+			number(fields[6])?,
+			number(fields[7])?,
+			flag_byte(fields[8])?,
+		);
 		let (rendition, state) = (flag_byte(fields[3])?, flag_byte(fields[5])?);
 		let protection = flag_byte(fields[4])?;
 		let sets = designators(fields[9])?;
@@ -105,10 +120,24 @@ impl Term {
 		self.origin_mode = state & ORIGIN != 0;
 		self.apply_csi_dispatch(&[row, col][..], b"", false, 'H');
 		self.wrap_pending = state & WRAP != 0;
-		if gl <= 1 {
-			self.active_charset = usize::from(gl);
+		let charsets = &mut self.charsets;
+		if gl <= 3 {
+			charsets.gl = gl as u8;
 		}
-		self.charsets = [sets[0] == b"0", sets[1] == b"0"];
+		if gr <= 3 {
+			charsets.gr = gr as u8;
+		}
+		charsets.single_shift = match state & (SS2 | SS3) {
+			SS2 => Some(2),
+			SS3 => Some(3),
+			_ => None,
+		};
+		// Sets this terminal lacks restore as ASCII.
+		for (g, designator) in sets.iter().enumerate() {
+			let (&last, intermediates) = designator.split_last()?;
+			let wide = sizes & 1 << g != 0;
+			charsets.sets[g] = Charset::named(intermediates, last, wide).unwrap_or_default();
+		}
 		Some(())
 	}
 }

@@ -1,0 +1,161 @@
+//! Character sets through escape sequences: SCS into G0–G3, the locking
+//! shifts SI, SO, LS2 and LS3 into GL, LS1R–LS3R into GR, and the single
+//! shifts SS2 and SS3, in their 7-bit and 8-bit forms.
+use crate::{
+	parser::Parser,
+	term::{Charset, Term},
+	theme::{Theme, ThemeKind},
+};
+
+fn terminal() -> Term {
+	Term::new(12, 3, Theme::from_kind(ThemeKind::Poop), "/".into())
+}
+
+fn feed(term: &mut Term, bytes: &str) {
+	Parser::new().advance(term, bytes.as_bytes());
+}
+
+/// The top row after `bytes`, trailing blanks dropped.
+fn shown(bytes: &str) -> String {
+	let mut t = terminal();
+	feed(&mut t, bytes);
+	let row: String = t.grid[0]
+		.iter()
+		.filter(|cell| cell.width > 0)
+		.map(|cell| cell.ch)
+		.collect();
+	row.trim_end().to_owned()
+}
+
+#[test]
+fn g0_takes_every_set_this_terminal_has() {
+	assert_eq!(shown("\x1b(0qx\x1b(B"), "─│");
+	assert_eq!(shown("\x1b(A#1"), "£1");
+	assert_eq!(shown("\x1b(%5!W"), "¡Œ");
+	assert_eq!(shown("\x1b(<!W"), "¡Œ");
+	assert_eq!(shown("\x1b(>D{"), "Δ←");
+	assert_eq!(shown("\x1b(0q\x1b(Bq"), "─q");
+}
+
+#[test]
+fn so_and_si_switch_between_g1_and_g0() {
+	assert_eq!(shown("\x1b)>a\x0ea\x0fa"), "aαa");
+}
+
+#[test]
+fn ls2_and_ls3_lock_g2_and_g3_into_gl() {
+	assert_eq!(shown("\x1b*0\x1b+Aq#\x1bnq#\x1boq#\x0fq#"), "q#─#q£q#");
+}
+
+#[test]
+fn ss2_and_ss3_map_one_character() {
+	assert_eq!(shown("\x1b*0\x1b+>qq\x1bNqq\x1bOaa"), "qq─qαa");
+}
+
+#[test]
+fn eight_bit_single_shifts_work_like_their_escapes() {
+	assert_eq!(shown("\x1b*0\x1b+>\u{8e}qq\u{8f}aa"), "─qαa");
+}
+
+#[test]
+fn a_single_shift_covers_wide_characters_and_marks_too() {
+	// The shift belongs to the next graphic character, whatever it is.
+	assert_eq!(shown("\x1b*0\x1bN猫q"), "猫q");
+	// `e` is ␊ in DEC Special Graphic; its mark joins it, and the shift
+	// is used up.
+	assert_eq!(shown("\x1b*0\x1bNe\u{301}q"), "␊q");
+}
+
+#[test]
+fn a_later_single_shift_replaces_an_earlier_one() {
+	assert_eq!(shown("\x1b*0\x1b+>\x1bN\x1bOaa"), "αa");
+}
+
+#[test]
+fn controls_between_a_single_shift_and_its_character_keep_it() {
+	assert_eq!(shown("\x1b*0\x1bN\x08\x1b[Cq"), " ─");
+}
+
+#[test]
+fn ninety_six_character_sets_go_into_g1_to_g3() {
+	assert_eq!(shown("\x1b-A\x0e!A`\x0f!"), "¡Áà!");
+	assert_eq!(shown("\x1b.A\x1bN!"), "¡");
+	assert_eq!(shown("\x1b/A\x1bo~"), "þ");
+}
+
+#[test]
+fn a_96_character_set_shows_space_as_no_break_space() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b-A\x0e a");
+	assert_eq!((t.grid[0][0].ch, t.grid[0][1].ch), ('\u{a0}', 'á'));
+}
+
+#[test]
+fn gr_shifts_are_kept_and_change_no_text() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b-A\x1b~é!");
+	assert_eq!(t.charsets.gr, 1);
+	assert_eq!((t.grid[0][0].ch, t.grid[0][1].ch), ('é', '!'));
+	feed(&mut t, "\x1b}");
+	assert_eq!(t.charsets.gr, 2);
+	feed(&mut t, "\x1b|");
+	assert_eq!(t.charsets.gr, 3);
+}
+
+#[test]
+fn unknown_designations_keep_the_set_and_print_nothing() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b(0\x1b(\"?\x1b(K\x1b.Bq");
+	assert_eq!(t.charsets.sets[0], Charset::DecSpecial);
+	assert_eq!(t.charsets.sets[2], Charset::Ascii);
+	assert_eq!(t.grid[0][0].ch, '─');
+	assert_eq!(t.cx, 1);
+}
+
+#[test]
+fn shifts_keep_a_pending_wrap() {
+	let mut t = terminal();
+	feed(&mut t, &"x".repeat(12));
+	assert!(t.wrap_pending);
+	feed(&mut t, "\x1bn\x1bo\x1b~\x1b}\x1b|\x1bN\x1bO\x0e\x0f");
+	assert!(t.wrap_pending);
+	feed(&mut t, "y");
+	assert_eq!((t.cy, t.grid[1][0].ch), (1, 'y'));
+}
+
+#[test]
+fn decsc_and_decrc_keep_sets_shifts_and_a_waiting_single_shift() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b*0\x1b+>\x1bo\x1b|\x1bN\x1b7");
+	let saved = t.charsets;
+	feed(&mut t, "\x1b*B\x1b+B\x0f\x1b}\x1bO");
+	assert_ne!(t.charsets, saved);
+	feed(&mut t, "\x1b8");
+	assert_eq!(t.charsets, saved);
+	feed(&mut t, "qa");
+	assert_eq!((t.grid[0][0].ch, t.grid[0][1].ch), ('─', 'α'));
+}
+
+#[test]
+fn a_full_reset_returns_to_the_defaults() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b(0\x1b-A\x1bn\x1b~\x1bO\x1bc");
+	assert_eq!(t.charsets, crate::term::Charsets::default());
+}
+
+#[test]
+fn batched_ascii_runs_translate_like_single_characters() {
+	// Long runs go through the fast printing paths; with a set in GL they
+	// must translate every character, and a single shift only the first.
+	let run = "lqqqqqqqqqqk";
+	assert_eq!(shown(&format!("\x1b(0{run}")), "┌──────────┐");
+	assert_eq!(shown(&format!("\x1b*0\x1bN{run}")), "┌qqqqqqqqqqk");
+	assert_eq!(shown(&format!("\x1b(>{}", "abcdefgh")), "αβχδεφγη");
+}
+
+#[test]
+fn decstr_forgets_saved_sets_with_the_saved_cursor() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b(0\x1b7\x1b[!p\x1b8");
+	assert_eq!(t.charsets, crate::term::Charsets::default());
+}

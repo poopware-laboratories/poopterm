@@ -11,8 +11,8 @@ use crate::{
 impl Term {
 	#[inline(always)]
 	pub(super) fn apply_print(&mut self, c: char) {
-		let c = if self.charsets[self.active_charset] {
-			dec_graphic(c)
+		let c = if self.charsets.translates() {
+			self.charsets.translate(c)
 		} else {
 			c
 		};
@@ -113,7 +113,7 @@ impl Term {
 	pub(super) fn print_text_with(&mut self, text: Text<'_>) {
 		let template = self.styled_cell();
 		let blank = self.blank();
-		let general = self.charsets[self.active_charset]
+		let general = self.charsets.translates()
 			|| self.insert_mode
 			|| self.has_multicells
 			|| self.has_lr_margins()
@@ -209,7 +209,7 @@ impl Term {
 	/// fills each row segment in one pass.
 	#[inline(always)]
 	pub(crate) fn print_ascii(&mut self, mut bytes: &[u8]) {
-		if self.charsets[self.active_charset]
+		if self.charsets.translates()
 			|| self.insert_mode
 			|| self.has_multicells
 			|| self.has_lr_margins()
@@ -360,8 +360,12 @@ impl Term {
 			self.wrap_pending = false;
 		}
 		match byte {
-			0x0e => self.active_charset = 1,
-			0x0f => self.active_charset = 0,
+			// SO and SI lock G1 or G0 into GL; SS2 and SS3 map G2 or G3
+			// for one character.
+			0x0e => self.charsets.gl = 1,
+			0x0f => self.charsets.gl = 0,
+			0x8e => self.charsets.single_shift = Some(2),
+			0x8f => self.charsets.single_shift = Some(3),
 			7 => self.bell = true,
 			0x84 => self.linefeed(),
 			// NEL: whether it scrolls depends on the column it starts from.

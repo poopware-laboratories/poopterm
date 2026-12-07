@@ -12,7 +12,7 @@ use crate::{
 type State = (
 	(usize, usize, bool, Option<char>),
 	Vec<Vec<(Cell, Vec<char>, u16)>>,
-	(bool, bool, usize),
+	(bool, crate::term::Charsets),
 	Vec<Vec<u8>>,
 );
 
@@ -32,11 +32,7 @@ fn state(term: &Term) -> State {
 		rows
 			.map(|row| row.into_iter().map(resolve).collect())
 			.collect(),
-		(
-			term.insert_mode,
-			term.charsets[term.active_charset],
-			term.active_charset,
-		),
+		(term.insert_mode, term.charsets),
 		term.responses.clone(),
 	)
 }

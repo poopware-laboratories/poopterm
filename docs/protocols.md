@@ -118,6 +118,18 @@ with `font_path` or `POOPTERM_FONT`.
   DECSCA switches back to DEC protection, which only DECSED and DECSEL
   respect. As in xterm, DECSED and DECSEL also spare characters SPA
   protected. DECSC saves which protection is in force; DECSTR and RIS end it.
+- **Character sets:** SCS designates into G0–G3 (`ESC ( ) * +` for
+  94-character sets, `ESC - . /` for 96) US ASCII (`B`), DEC Special
+  Graphic (`0`), British (`A`), DEC Supplemental (`%5`, `<`), DEC
+  Technical (`>`) and ISO Latin-1 Supplemental (96, `A`); other sets
+  leave the designation unchanged. SI, SO, LS2 (`ESC n`) and LS3
+  (`ESC o`) lock a set into GL; SS2 and SS3 (`ESC N`, `ESC O`, and the
+  8-bit C1 forms) map G2 or G3 for the next character only. Text arrives
+  as UTF-8, so LS1R, LS2R and LS3R (`ESC ~ } |`) only record GR for
+  DECCIR. DECSC saves the sets, the shifts and a waiting single shift;
+  DECCIR reports and DECRSPS restores them all, 96-character sizes
+  included. DEC Technical positions with no character, and the sigma
+  pieces Unicode lacks, show `␦`.
 - **Rectangles:** DECFRA (`CSI Pc ; Pt ; Pl ; Pb ; Pr $ x`) fills a
   rectangle with a printable Latin-1 character (0 or none means a space) in
   the current colors and attributes; DECERA (`CSI Pt ; Pl ; Pb ; Pr $ z`)
