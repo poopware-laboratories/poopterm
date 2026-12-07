@@ -182,6 +182,11 @@ with `font_path` or `POOPTERM_FONT`.
   point (CSI as `C2 9B`). S7C1T, DECSCL `;1`, level 61 and RIS go back
   to 7-bit; DECSTR keeps the choice, as in xterm. DECSCL soft-resets as
   DECSTR does; the level itself stays 5.
+  VT52 mode (DECANM, `CSI ? 2 l`, left with `ESC <`) understands only the
+  VT52's escapes: `ESC A`–`D` and `H` move, `ESC Y` takes a row and column
+  offset by 32, `ESC J`/`K` erase, `ESC I` is a reverse line feed,
+  `ESC F`/`G` switch line drawing, `ESC =`/`>` the keypad, and `ESC Z`
+  answers `ESC / Z`. ANSI sequences do nothing until it is left.
   Window moves, resizes and title reports are ignored on purpose, and so is
   DECRQCRA (`CSI * y`): its checksums would let any program read the
   screen back.
