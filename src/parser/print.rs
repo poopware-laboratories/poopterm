@@ -41,12 +41,17 @@ impl Term {
 		if self.attach_to_previous(c, width) || width == 0 {
 			return;
 		}
+		// A cursor addressed past a double line's half prints at its end.
+		if self.has_double_lines {
+			self.cx = self.cx.min(self.row_end(self.cy));
+		}
 		// Text wraps at the right margin, or at the screen's edge right of it.
 		let mut end = self.line_end() + 1;
 		if self.wrap_pending || self.cx + width > end {
 			if self.auto_wrap {
 				self.wrap_to_next_row();
-				(self.cx, end) = (self.left_margin, self.right_margin + 1);
+				self.cx = self.left_margin;
+				end = self.line_end() + 1;
 			} else {
 				self.cx = end.saturating_sub(width);
 			}
@@ -116,6 +121,7 @@ impl Term {
 		let general = self.charsets.translates()
 			|| self.insert_mode
 			|| self.has_multicells
+			|| self.has_double_lines
 			|| self.has_lr_margins()
 			|| self.has_sixel_images();
 		let mut chars = text.chars();
@@ -212,6 +218,7 @@ impl Term {
 		if self.charsets.translates()
 			|| self.insert_mode
 			|| self.has_multicells
+			|| self.has_double_lines
 			|| self.has_lr_margins()
 		{
 			for &byte in bytes {
@@ -402,7 +409,7 @@ impl Term {
 		let start = self.line_start();
 		if self.cx == start && self.reverse_wrap && self.auto_wrap && self.cy > top {
 			self.cy -= 1;
-			self.cx = self.right_margin;
+			self.cx = self.right_margin.min(self.row_end(self.cy));
 		} else if self.cx > start {
 			self.cx -= 1;
 		}

@@ -28,6 +28,7 @@ mod column_mode_tests;
 mod eight_bit_controls_tests;
 #[cfg(test)]
 mod fuzz_tests;
+pub(crate) mod line_size;
 pub(crate) mod vt52;
 #[cfg(test)]
 mod vt52_tests;
@@ -44,6 +45,8 @@ mod cwd_host_tests;
 pub(crate) mod dcs;
 #[cfg(test)]
 mod dcs_tests;
+#[cfg(test)]
+mod double_size_tests;
 #[cfg(test)]
 mod dsr_tests;
 #[cfg(test)]
@@ -172,6 +175,7 @@ pub(crate) use colors::{Colors, Dynamic, Setting};
 pub(crate) use extras::{Extras, NONE as NO_EXTRA, style};
 pub(crate) use frame::Frame;
 pub(crate) use grid::Grid;
+pub(crate) use line_size::LineSize;
 pub(crate) use shared::{SharedTerm, TermGuard};
 
 use std::{path::PathBuf, sync::Arc, time::Instant};
@@ -428,6 +432,8 @@ pub(crate) struct Term {
 	/// Whether blocks of scaled text (OSC 66) may be on screen; printing
 	/// and erasing take the slower paths that respect them.
 	pub(crate) has_multicells: bool,
+	/// Some row was made double-size since the last reset.
+	pub(crate) has_double_lines: bool,
 	pub(crate) charsets: Charsets,
 	/// DECNRCM (`CSI ? 42 h`): national replacement sets show their
 	/// characters.
@@ -657,6 +663,7 @@ impl Term {
 			hyperlink_ids: std::collections::HashMap::new(),
 			wrap_pending: false,
 			has_multicells: false,
+			has_double_lines: false,
 			charsets: Charsets::default(),
 			national_mode: false,
 			eight_bit_controls: false,

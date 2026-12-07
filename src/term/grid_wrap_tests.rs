@@ -137,3 +137,28 @@ fn resizing_keeps_marks_only_at_the_same_width() {
 	);
 	assert_eq!(g.used(1), 6);
 }
+
+fn line_sizes(g: &Grid, rows: usize) -> Vec<super::LineSize> {
+	(0..rows).map(|y| g.line_size(y)).collect()
+}
+
+#[test]
+fn line_sizes_follow_their_rows_around_the_ring() {
+	use super::LineSize::{DoubleTop, DoubleWidth, Single};
+	let mut g = grid(4, &[]);
+	g.set_line_size(1, DoubleWidth);
+	g.set_line_size(3, DoubleTop);
+	g.scroll_up(0, 3, 1, PAD, |_, used, _| used);
+	assert_eq!(line_sizes(&g, 4), [DoubleWidth, Single, DoubleTop, Single]);
+	assert_eq!(firsts(&g, 4), "bcd ");
+	// After the ring turned, the logical row is what changes.
+	g.set_line_size(3, DoubleWidth);
+	g.clear_line_sizes(0, 1);
+	assert_eq!(line_sizes(&g, 4), [Single, Single, DoubleTop, DoubleWidth]);
+	g.scroll_down(1, 3, 1, COLORED);
+	assert_eq!(line_sizes(&g, 4), [Single, Single, Single, DoubleTop]);
+	assert!(!g.wrapped(3), "sizes and marks stay apart");
+	// A region scroll moves sizes inside it and blanks the row that enters.
+	g.scroll_up(2, 3, 1, PAD, |_, used, _| used);
+	assert_eq!(line_sizes(&g, 4), [Single, Single, DoubleTop, Single]);
+}

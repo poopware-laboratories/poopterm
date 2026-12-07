@@ -9,7 +9,7 @@
 //! end skip the unused tail instead of scanning or rewriting it.
 use std::ops::{Index, IndexMut};
 
-use super::Cell;
+use super::{Cell, LineSize};
 
 pub(crate) type Row = Vec<Cell>;
 
@@ -22,6 +22,8 @@ struct Extent {
 	/// Auto-wrap carried the row's text on to the next row, so the two are
 	/// one logical line.
 	wrapped: bool,
+	/// DECDWL and DECDHL: the row's characters are drawn twice as wide.
+	size: LineSize,
 }
 
 impl Extent {
@@ -30,6 +32,7 @@ impl Extent {
 		Self {
 			used,
 			wrapped: false,
+			size: LineSize::Single,
 		}
 	}
 }
@@ -115,6 +118,24 @@ impl Grid {
 		self.extents[y].wrapped = wrapped;
 	}
 
+	/// How row `y`'s characters are drawn.
+	#[inline]
+	pub(crate) fn line_size(&self, y: usize) -> LineSize {
+		self.extents[self.physical(y)].size
+	}
+
+	pub(crate) fn set_line_size(&mut self, y: usize, size: LineSize) {
+		let y = self.physical(y);
+		self.extents[y].size = size;
+	}
+
+	/// Makes rows `top..bottom` single-width.
+	pub(crate) fn clear_line_sizes(&mut self, top: usize, bottom: usize) {
+		for y in top..bottom {
+			self.set_line_size(y, LineSize::Single);
+		}
+	}
+
 	/// Ends every row's line at its own end, as after filling the screen.
 	pub(crate) fn clear_wrapped(&mut self) {
 		for extent in &mut self.extents {
@@ -196,7 +217,7 @@ impl Grid {
 			let emptied = if blank == self.pad { 0 } else { self.cols };
 			for logical in 0..count {
 				let y = self.physical(logical);
-				let Extent { used, wrapped } = self.extents[y];
+				let Extent { used, wrapped, .. } = self.extents[y];
 				let dirty = evict(&self.rows[y], used, wrapped);
 				Cell::fill(&mut self.rows[y][..dirty], blank);
 				self.extents[y] = Extent::new(emptied);
@@ -253,6 +274,7 @@ impl Grid {
 			*extent = Extent {
 				used: cols,
 				wrapped: keep && extent.wrapped,
+				size: extent.size,
 			};
 		}
 	}

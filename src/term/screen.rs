@@ -18,9 +18,10 @@ impl Term {
 		self.scroll_bottom = old_rows.saturating_sub(1);
 		self.reset_lr_margins();
 		let alternate = self.primary_screen.is_some();
-		// Scaled text spans rows reflow cannot keep together, and a single
-		// column has no room for a wide character: those are cut instead.
-		let reflow = cols != old_cols && cols >= 2 && !self.has_multicells;
+		// Scaled text spans rows reflow cannot keep together, double-size
+		// lines hold a different number of columns, and a single column has
+		// no room for a wide character: those are cut instead.
+		let reflow = cols != old_cols && cols >= 2 && !self.has_multicells && !self.has_double_lines;
 		let mut shell_pending = false;
 		if reflow {
 			let pending = match &self.primary_modes {
@@ -49,6 +50,7 @@ impl Term {
 		}
 		self.cols = cols;
 		self.rows = rows;
+		self.cut_double_lines();
 		// The same width keeps the cursor's column, and with it a pending wrap.
 		let same = cols == old_cols;
 		self.wrap_pending = (same && self.wrap_pending) || (reflow && !alternate && shell_pending);

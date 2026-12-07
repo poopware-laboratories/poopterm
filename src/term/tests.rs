@@ -861,6 +861,10 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b[?2l\x1bY\"%",
 		b"\x1bY!",
 		b"\x1bFq\x1bG\x1b<",
+		// Double-size lines hold half the columns.
+		b"\x1b#6",
+		b"\x1b#3\x1b[1;8H",
+		b"\x1b#5",
 		// Editing inside the margins: characters, lines, columns, DECBI
 		// and DECFI, SL and SR.
 		b"\x1b[2@\x1b[P\x1b[L\x1b[2M",
