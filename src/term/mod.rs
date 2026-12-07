@@ -1,5 +1,7 @@
 //! Terminal grid, scrollback, cursor and screen state.
 #[cfg(test)]
+mod alternate_screen_tests;
+#[cfg(test)]
 mod alternate_scroll_tests;
 #[cfg(test)]
 mod bright_tests;
@@ -345,6 +347,10 @@ pub(crate) struct Term {
 	/// The top margin came from an HP memory lock (`ESC l`).
 	pub(crate) memory_locked: bool,
 	pub(crate) saved_cursor: Option<SavedCursor>,
+	/// The DECSC slot of the screen not shown: each screen has its own.
+	pub(crate) other_saved_cursor: Option<SavedCursor>,
+	/// The alternate screen 47 left, shown again by the next 47 or 1047.
+	pub(crate) kept_alternate: Option<Grid>,
 	pub(crate) bracketed_paste: bool,
 	pub(crate) mouse_tracking: u16,
 	pub(crate) mouse_encoding: crate::input::mouse::MouseEncoding,
@@ -589,6 +595,8 @@ impl Term {
 			stored_modes: Default::default(),
 			memory_locked: false,
 			saved_cursor: None,
+			other_saved_cursor: None,
+			kept_alternate: None,
 			bracketed_paste: false,
 			mouse_tracking: 0,
 			mouse_encoding: Default::default(),

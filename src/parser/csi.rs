@@ -178,7 +178,7 @@ impl Term {
 							self.restore_cursor();
 						}
 					}
-					1049 | 47 | 1047 => self.alternate_screen(enabled),
+					1049 | 47 | 1047 => self.switch_screen(p, enabled),
 					9 | 1000 | 1002 | 1003 => self.mouse_tracking = if enabled { p } else { 0 },
 					1004 => self.focus_reporting = enabled,
 					1007 => self.alternate_scroll = enabled,
