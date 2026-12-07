@@ -189,3 +189,62 @@ fn a_full_reset_forgets_the_kept_screen_and_both_saved_cursors() {
 	);
 	assert_eq!((row(&t, 1), cursor(&t)), (String::new(), (1, 1)));
 }
+
+#[test]
+fn decrqm_reports_every_alternate_mode_while_the_alternate_screen_shows() {
+	for enter in [47, 1047, 1049] {
+		let mut t = terminal();
+		feed(
+			&mut t,
+			&format!("\x1b[?{enter}h\x1b[?47$p\x1b[?1047$p\x1b[?1049$p"),
+		);
+		let replies: Vec<String> = t
+			.responses
+			.drain(..)
+			.map(|r| String::from_utf8(r).unwrap())
+			.collect();
+		assert_eq!(
+			replies,
+			["\x1b[?47;1$y", "\x1b[?1047;1$y", "\x1b[?1049;1$y"],
+			"{enter}"
+		);
+	}
+}
+
+#[test]
+fn mode_1049_restores_origin_mode_and_margins() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[2;3r\x1b[?6h\x1b[2;2H\x1b[?1049h");
+	assert!(!t.origin_mode, "the alternate screen starts without");
+	feed(&mut t, "\x1b[?1049l");
+	assert!(t.origin_mode);
+	assert_eq!((t.scroll_top, t.scroll_bottom, cursor(&t)), (1, 2, (3, 2)));
+}
+
+#[test]
+fn a_cursor_left_past_a_smaller_screen_is_clamped_when_leaving() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?47h\x1b[4;10H");
+	t.resize(5, 2);
+	feed(&mut t, "\x1b[?47l");
+	assert_eq!(cursor(&t), (2, 5));
+}
+
+#[test]
+fn a_full_reset_on_the_alternate_screen_returns_to_the_main_one() {
+	let mut t = terminal();
+	feed(&mut t, "main\x1b[?47h\x1bc");
+	assert!(t.primary_screen.is_none() && t.kept_alternate.is_none());
+	assert!(t.saved_cursor.is_none() && t.other_saved_cursor.is_none());
+}
+
+#[test]
+fn xtrestore_leaving_1049_restores_the_cursor() {
+	let mut t = terminal();
+	feed(
+		&mut t,
+		"\x1b[2;5H\x1b[?1049s\x1b[?1049h\x1b[4;1H\x1b[?1049r",
+	);
+	assert!(t.primary_screen.is_none());
+	assert_eq!(cursor(&t), (2, 5));
+}
