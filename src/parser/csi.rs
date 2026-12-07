@@ -485,7 +485,7 @@ impl Term {
 const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;9;21;22;28c";
 
 /// The crate version encoded as `major * 10000 + minor * 100 + patch`.
-fn version_number() -> u32 {
+pub(crate) fn version_number() -> u32 {
 	let mut parts = env!("CARGO_PKG_VERSION")
 		.split(['.', '-'])
 		.map(|part| part.parse::<u32>().unwrap_or(0));
