@@ -186,7 +186,9 @@ with `font_path` or `POOPTERM_FONT`.
   VT52's escapes: `ESC A`–`D` and `H` move, `ESC Y` takes a row and column
   offset by 32, `ESC J`/`K` erase, `ESC I` is a reverse line feed,
   `ESC F`/`G` switch line drawing, `ESC =`/`>` the keypad, and `ESC Z`
-  answers `ESC / Z`. ANSI sequences do nothing until it is left.
+  answers `ESC / Z`. ANSI sequences do nothing until it is left. Its
+  keys: arrows send `ESC A`–`D`, F1–F4 the PF keys `ESC P`–`S`, and the
+  application keypad `ESC ? x`.
   DECCOLM (`?3`) works only after `?40`, as in xterm: it erases the
   screen (not with DECNCSM, `?95`), resets the margins and homes the
   cursor, and DECRQM reports the mode, but the window keeps its width.
@@ -194,13 +196,10 @@ with `font_path` or `POOPTERM_FONT`.
   `ESC # 5` DECSWL) hold half the columns: printing wraps, the cursor
   stops and reports at the half, and a row turning double loses its
   second half. Erasing a whole row with ED, DECALN and RIS make rows
-  single again; sizes scroll with their rows.
-  answers `ESC / Z`. ANSI sequences do nothing until it is left. Its
-  keys: arrows send `ESC A`–`D`, F1–F4 the PF keys `ESC P`–`S`, and the
-  application keypad `ESC ? x`.
-  They are drawn double: DECDHL halves show the top and bottom of
-  characters twice as large; DECDWL characters keep their height and sit
-  centered in cells twice as wide.
+  single again; sizes scroll with their rows. They are drawn double:
+  DECDHL halves show the top and bottom of characters twice as large;
+  DECDWL characters keep their height and sit centered in cells twice as
+  wide.
   Window moves, resizes and title reports are ignored on purpose, and so is
   DECRQCRA (`CSI * y`): its checksums would let any program read the
   screen back.
