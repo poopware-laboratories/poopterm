@@ -660,3 +660,80 @@ fn the_cursor_past_a_double_rows_half_shows_at_its_end() {
 	let (frame, _) = drawn(8, 1, "\x1b#6\x1b[1;7H");
 	assert_eq!(frame.cursor, Some((3, 0)));
 }
+
+#[test]
+fn a_selection_on_a_double_row_covers_both_cells_of_each_character() {
+	let mut term = Term::new(8, 1, Theme::from_kind(ThemeKind::Poop), "/".into());
+	Parser::new().advance(&mut term, b"\x1b[?25l\x1b#6abc");
+	let mut frame = Frame::default();
+	term.snapshot(&mut frame);
+	let selection = Some(Selection {
+		start: CellPoint {
+			row: frame.first_row,
+			col: 1,
+		},
+		end: CellPoint {
+			row: frame.first_row,
+			col: 1,
+		},
+		block: false,
+	});
+	let mut pixels = vec![0; 80 * 20];
+	draw(
+		&mut pixels,
+		&mut fonts(),
+		&frame,
+		DrawKey { selection, ..KEY },
+		None,
+	);
+	// Column 1 is the second character: screen cells 2 and 3.
+	let selected = pixels[80 + 20];
+	assert!((20..40).all(|x| pixels[80 + x] == selected));
+	assert_ne!(pixels[80 + 19], selected, "a is not selected");
+	assert_ne!(pixels[80 + 40], selected, "c is not selected");
+}
+
+#[test]
+fn a_wide_character_on_a_double_width_row_spans_four_cells() {
+	let (_, pixels) = drawn(8, 1, "\x1b[?25l\x1b#6\x1b[42m猫\x1b[mx");
+	let width = 80;
+	let green = pixels[19 * width];
+	assert!(
+		(0..40).all(|x| pixels[19 * width + x] == green),
+		"four cells of green"
+	);
+	assert_ne!(pixels[19 * width + 40], green);
+	assert!(
+		inked(&pixels, width, (40, 0, 20, 20)),
+		"x follows in cells 5 and 6"
+	);
+}
+
+#[test]
+fn decdhl_backgrounds_fill_two_cells_on_both_halves() {
+	let (_, pixels) = drawn(
+		8,
+		2,
+		"\x1b[?25l\x1b#3\x1b[44m \x1b[m\r\n\x1b#4\x1b[44m \x1b[m",
+	);
+	let width = 80;
+	let blue = pixels[0];
+	for y in [0, 19, 20, 39] {
+		assert!((0..20).all(|x| pixels[y * width + x] == blue), "row {y}");
+		assert_ne!(pixels[y * width + 20], blue, "row {y} ends after two cells");
+	}
+}
+
+#[test]
+fn the_halves_of_a_decdhl_pair_line_up_into_one_glyph() {
+	// The bottom row of the top half and the top row of the bottom half
+	// hold the two sides of one cut: their ink starts and ends together.
+	let (_, pixels) = drawn(8, 2, "\x1b[?25l\x1b#3H\r\n\x1b#4H");
+	let width = 80;
+	let bg = Theme::from_kind(ThemeKind::Poop).bg;
+	let ink = |y: usize| -> Vec<usize> { (0..20).filter(|&x| pixels[y * width + x] != bg).collect() };
+	let (above, below) = (ink(19), ink(20));
+	assert!(!above.is_empty() && !below.is_empty());
+	assert_eq!(above.first(), below.first());
+	assert_eq!(above.last(), below.last());
+}
