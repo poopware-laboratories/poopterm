@@ -108,6 +108,8 @@ mod reflow_resize_tests;
 #[cfg(test)]
 mod reflow_tests;
 #[cfg(test)]
+mod report_rendition_tests;
+#[cfg(test)]
 mod report_tests;
 mod resize;
 #[cfg(test)]

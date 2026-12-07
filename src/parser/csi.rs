@@ -122,6 +122,8 @@ impl Term {
 				(b"*", 'x') => self.select_attribute_extent(params.get(0).map_or(0, |p| p[0])),
 				(b"#", '{') => self.push_sgr(params),
 				(b"#", '}') => self.pop_sgr(),
+				// XTREPORTSGR: the rendition a rectangle's cells share.
+				(b"#", '|') => self.report_rendition(params),
 				// DECRQPSR: the cursor information or tab stop report.
 				(b"$", 'w') => self.report_presentation(params.get(0).map_or(0, |p| p[0])),
 				// XTREPORTCOLORS: the current entry and the number saved.

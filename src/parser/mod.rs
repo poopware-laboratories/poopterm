@@ -32,6 +32,7 @@ mod presentation_state;
 mod print;
 mod rectangle;
 mod rectangle_attributes;
+mod report_rendition;
 mod selective_erase;
 mod sgr;
 pub(crate) mod sgr_stack;

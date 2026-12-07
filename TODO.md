@@ -374,13 +374,13 @@ gain), `image` (wallpapers and iTerm2 inline images need JPEG and WebP), and `rf
 
 ## Protocol gaps
 
-- **xterm.** Still missing, in the order planned: cursor blink ?12; XTREPORTSGR, and
+- **xterm.** Still missing, in the order planned: cursor blink ?12;
   concealed text (SGR 8) drawn hidden instead of baked into its colors, so
   DECCARA and DECRARA can take 8 and 28 as xterm does (DECRQCRA stays
-  unanswered: its checksums leak the screen); CIELab and CIELuv color specifications; NEL
-  inside left and right margins; G2/G3 charsets with single and locking
-  shifts and national sets; double-size lines; S8C1T, VT52 mode, DECCOLM
-  and DECARM. vttest and esctest2 measure the result.
+  unanswered: its checksums leak the screen); CIELab and CIELuv color
+  specifications; NEL inside left and right margins; G2/G3 charsets with
+  single and locking shifts and national sets; double-size lines; S8C1T,
+  VT52 mode, DECCOLM and DECARM. vttest and esctest2 measure the result.
 - **Animated GIF inline images.** iTerm2 inline images show a GIF's first
   frame through our own decoder (`src/gif`), which already composes every
   frame with its delay and disposal; play them through the kitty

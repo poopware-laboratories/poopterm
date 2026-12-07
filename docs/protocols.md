@@ -137,7 +137,13 @@ with `font_path` or `POOPTERM_FONT`.
   inverse swaps the colors once. DECSACE (`CSI Ps * x`) makes them change
   the stream of characters from one corner to the other (0, 1: through
   whole rows, skipping cells nothing was written to) or the rectangle (2).
-  Primary DA lists rectangular editing (28).
+  Primary DA lists rectangular editing (28). XTREPORTSGR
+  (`CSI Pt ; Pl ; Pb ; Pr # |`) answers `CSI 0 ; … m` with the attributes
+  and colors every cell of a rectangle shares; it tells only how text
+  looks, never what it says. Cells hold colors as RGB, so each is traced
+  back to the palette: a direct color equal to a palette entry, or to the
+  default colors, is reported as that entry, and the foreground of dim or
+  concealed text is left out.
 - **Queries:** DECRQSS (`DCS $ q`) reports SGR, margins, cursor style,
   conformance level, page size and DECSACE; XTGETTCAP (`DCS + q`) answers
   from poopterm's terminfo entry; XTWINOPS reports sizes in cells and pixels
