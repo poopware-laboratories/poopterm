@@ -134,6 +134,7 @@ impl ApplicationHandler<UserEvent> for App {
 			}
 			WindowEvent::Focused(focused) => {
 				self.focused = focused;
+				self.cursor_blink.restart(Instant::now());
 				let reporting = self.active_term().focus_reporting;
 				if reporting {
 					let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
@@ -200,6 +201,17 @@ impl ApplicationHandler<UserEvent> for App {
 		let (mut expired, mut animated) = (false, false);
 		// The earliest synchronized-output timeout or animation frame.
 		let mut term_wake = None;
+		// pr-check: window glue: winit calls this before the event loop sleeps; blink timing is ui::cursor_blink's
+		let blinking = {
+			let term = self.active_term();
+			crate::ui::cursor_blink::blinks(term.cursor_blink, self.focused, term.reduce_motion)
+		};
+		let due;
+		(due, self.blink_deadline) = self.cursor_blink.tick(self.blink_deadline, now, blinking);
+		if due {
+			self.schedule_redraw();
+		}
+		// pr-check: end window glue
 		for session in self.all_sessions() {
 			let mut term = session.term();
 			expired |= term.finish_sync_if_expired(now);
@@ -219,7 +231,7 @@ impl ApplicationHandler<UserEvent> for App {
 		if self.pacer.due(now) {
 			self.request_redraw();
 		}
-		let wake = [term_wake, self.pacer.deadline()]
+		let wake = [term_wake, self.pacer.deadline(), self.blink_deadline]
 			.into_iter()
 			.flatten()
 			.min();

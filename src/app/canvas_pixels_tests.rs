@@ -513,3 +513,28 @@ fn concealing_and_revealing_text_matches_a_full_redraw_pixel_for_pixel() {
 		assert!(canvas.pixels == expected, "input {input:?}");
 	}
 }
+
+#[test]
+fn a_blinking_cursor_redraws_partially_as_a_full_redraw_would() {
+	let mut term = Term::new(6, 2, Theme::from_kind(ThemeKind::Poop), "/".into());
+	Parser::new().advance(&mut term, b"\x1b[1 qab\r\ncd");
+	let mut fonts = fonts();
+	let mut canvas = Canvas::new();
+	let start = std::time::Instant::now();
+	let blink = crate::ui::cursor_blink::CursorBlink::new(start);
+	for millis in [0, 600, 1100, 1600, 2000] {
+		let now = start + std::time::Duration::from_millis(millis);
+		let mut frame = Frame::default();
+		term.snapshot(&mut frame);
+		crate::ui::cursor_blink::hide_when_off(&mut frame, &blink, now, true);
+		assert_eq!(
+			frame.cursor.is_some(),
+			(millis / 500) % 2 == 0,
+			"{millis} ms"
+		);
+		let mut expected = vec![0; 6 * 10 * 2 * 20];
+		draw(&mut expected, &mut fonts, &frame, KEY, None);
+		update(&mut canvas, &mut fonts, &mut frame, KEY);
+		assert!(canvas.pixels == expected, "{millis} ms");
+	}
+}

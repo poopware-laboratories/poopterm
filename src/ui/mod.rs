@@ -24,6 +24,7 @@ pub(crate) mod close_prompt;
 mod close_prompt_tests;
 pub(crate) mod contrast;
 pub(crate) mod copy;
+pub(crate) mod cursor_blink;
 #[cfg_attr(
 	target_vendor = "apple",
 	allow(dead_code, reason = "macOS keeps its own title bar; iOS has none")

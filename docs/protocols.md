@@ -172,8 +172,11 @@ with `font_path` or `POOPTERM_FONT`.
   from poopterm's terminfo entry; XTWINOPS reports sizes in cells and pixels
   (`CSI 14/16/18/19 t`). The cursor position (`CSI 6 n`, and DECXCPR
   `CSI ? 6 n` with its page) counts from the margins in origin mode.
-  `?12` and the DECSCUSR styles track whether the cursor should blink
-  (drawn steady for now), and DECRQSS reports the style with its blink.
+  `?12` and the DECSCUSR styles make the cursor blink, half a second
+  shown and half hidden, while the window has focus; typing and output
+  show it at once, it stops blinking (shown) after 15 idle seconds, and
+  reduced motion keeps it steady. DECRQSS reports the style with its
+  blink.
   Window moves, resizes and title reports are ignored on purpose, and so is
   DECRQCRA (`CSI * y`): its checksums would let any program read the
   screen back.

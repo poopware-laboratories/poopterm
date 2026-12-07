@@ -78,10 +78,15 @@ impl App {
 		// pr-check: end window glue
 		let size = (self.width as usize, self.height as usize);
 		self.sessions[self.active].term().snapshot(&mut self.frame);
+		let now = Instant::now();
+		crate::ui::cursor_blink::hide_when_off(&mut self.frame, &self.cursor_blink, now, self.focused);
 		// pr-check: window glue: copies a split tab's live panes for the tested canvas
 		let places = self.is_split().then(|| self.tab_places(self.active));
 		if let Some(places) = &places {
 			self.snapshot_panes(places);
+			for frame in &mut self.pane_frames {
+				crate::ui::cursor_blink::hide_when_off(frame, &self.cursor_blink, now, self.focused);
+			}
 		}
 		// pr-check: end window glue
 		let key = self.draw_key();

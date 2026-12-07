@@ -33,6 +33,9 @@ pub(crate) struct Frame {
 	/// Cursor cell, when visible on screen.
 	pub cursor: Option<(usize, usize)>,
 	pub cursor_shape: CursorShape,
+	/// Whether the cursor blinks (DECSCUSR, DECSET 12), unless the user
+	/// asked for less motion.
+	pub cursor_blink: bool,
 	/// The row iTerm2's cursor guide highlights.
 	pub guide: Option<usize>,
 	/// Cursor and selection colors programs set (OSC 12, 17, 19, 21), or else
@@ -122,6 +125,7 @@ impl Term {
 		frame.top_line = self.history_base + first_row;
 		frame.scroll_offset = self.scroll_offset;
 		frame.cursor_shape = self.cursor_shape;
+		frame.cursor_blink = self.cursor_blink && !self.reduce_motion;
 		frame.guide =
 			Some(self.cy + self.scroll_offset).filter(|&row| self.iterm.cursor_guide && row < rows);
 		frame.colors = self.drawn_colors();

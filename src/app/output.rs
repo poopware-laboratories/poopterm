@@ -13,6 +13,11 @@ impl App {
 	pub(super) fn process_output(&mut self, id: u64) {
 		// Every pane of the active tab is on screen.
 		let is_active = self.tab_of(id) == Some(self.active);
+		// pr-check: window glue: a live shell's output, woken by the PTY thread
+		if is_active {
+			self.cursor_blink.restart(std::time::Instant::now());
+		}
+		// pr-check: end window glue
 		// What the pointer is over is read under the lock taken below, for
 		// the focused pane, the only one it can be over.
 		let hovered = (is_active && self.sessions[self.active].id == id)
