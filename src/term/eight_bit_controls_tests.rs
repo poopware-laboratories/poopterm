@@ -243,3 +243,17 @@ fn notification_events_follow_the_mode_too() {
 		]
 	);
 }
+
+#[test]
+fn s8c1t_and_decscl_split_across_reads_still_apply() {
+	let mut t = terminal();
+	let mut parser = Parser::new();
+	parser.advance(&mut t, b"\x1b");
+	parser.advance(&mut t, b" ");
+	parser.advance(&mut t, b"G");
+	assert!(t.eight_bit_controls);
+	parser.advance(&mut t, b"\x1b[65;");
+	parser.advance(&mut t, b"1\"");
+	parser.advance(&mut t, b"p");
+	assert!(!t.eight_bit_controls);
+}
