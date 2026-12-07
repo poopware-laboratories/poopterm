@@ -51,6 +51,8 @@ pub(crate) mod dcs;
 #[cfg(test)]
 mod dcs_tests;
 #[cfg(test)]
+mod device_attributes_tests;
+#[cfg(test)]
 mod double_size_tests;
 #[cfg(test)]
 mod dsr_tests;
