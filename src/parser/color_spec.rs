@@ -1,5 +1,6 @@
 //! Color specifications in OSC sequences: the XParseColor forms xterm and
-//! kitty accept (`rgb:`, `rgbi:`, `#…` and X11 names) and the `rgb:` replies.
+//! kitty accept (`rgb:`, `rgbi:`, the CIE spaces, `#…` and X11 names) and
+//! the `rgb:` replies.
 
 /// X11 color names, lowercase without spaces, sorted, with `rrggbb` values.
 const NAMES: &str = include_str!("../../assets/x11-colors.txt");
@@ -55,7 +56,7 @@ pub(crate) fn parse_color(value: &[u8]) -> Option<u32> {
 			})
 		});
 	}
-	named(text)
+	super::cie_color::parse_cie(text).or_else(|| named(text))
 }
 
 /// Three channels, each converted to 0–255 by `channel`.

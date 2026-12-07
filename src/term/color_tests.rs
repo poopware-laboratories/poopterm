@@ -207,3 +207,17 @@ fn frames_carry_cursor_and_selection_colors() {
 	assert_eq!(frame.colors.selection_foreground, Setting::Dynamic);
 	assert_eq!(frame.colors.selection_background, Setting::Default);
 }
+
+#[test]
+fn osc_colors_take_cie_specifications() {
+	let mut t = Term::new(4, 1, Theme::from_kind(ThemeKind::Poop), "/".into());
+	Parser::new().advance(&mut t, b"\x1b]4;1;CIELab:53.2408/80.0925/67.2032\x07\x1b]10;cieluv:100/0/0\x07\x1b]11;CIEXYZ:0/0/0\x07");
+	assert_eq!(t.indexed_color(1), 0xff_00_00);
+	assert_eq!((t.default_fg, t.default_bg), (0xff_ff_ff, 0));
+	Parser::new().advance(&mut t, b"\x1b]4;1;TekHVC:1/1/1\x07");
+	assert_eq!(
+		t.indexed_color(1),
+		0xff_00_00,
+		"TekHVC is not supported: unchanged"
+	);
+}

@@ -5,6 +5,7 @@
 mod ascii;
 #[cfg(test)]
 mod ascii_tests;
+mod cie_color;
 mod cluster;
 mod color_spec;
 mod csi;
