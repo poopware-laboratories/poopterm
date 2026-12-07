@@ -339,9 +339,9 @@ fn reopened_osc8_links_keep_the_current_underline_color() {
 fn kitty_keyboard_mode_can_be_enabled_and_restored() {
 	let mut t = terminal(12, 2);
 	feed(&mut t, b"\x1b[>1u");
-	assert!(t.kitty_keyboard);
+	assert!(t.keyboard_flags.disambiguate());
 	feed(&mut t, b"\x1b[<u");
-	assert!(!t.kitty_keyboard);
+	assert!(!t.keyboard_flags.disambiguate());
 }
 
 #[test]

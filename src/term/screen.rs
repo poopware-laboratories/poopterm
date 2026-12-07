@@ -179,10 +179,12 @@ impl Term {
 			self.cy = 0;
 			self.scroll_offset = 0;
 			std::mem::swap(&mut self.saved_cursor, &mut self.other_saved_cursor);
+			std::mem::swap(&mut self.keyboard_flags, &mut self.other_keyboard_flags);
 			None
 		} else if !enabled && let Some((grid, cx, cy, fg, bg)) = self.primary_screen.take() {
 			self.images = std::mem::take(&mut self.primary_images);
 			std::mem::swap(&mut self.saved_cursor, &mut self.other_saved_cursor);
+			std::mem::swap(&mut self.keyboard_flags, &mut self.other_keyboard_flags);
 			let alternate = std::mem::replace(&mut self.grid, grid);
 			self.cx = cx;
 			self.cy = cy;

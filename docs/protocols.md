@@ -22,6 +22,13 @@ with `font_path` or `POOPTERM_FONT`.
   commits it. Grid changes stay hidden until the commit. A 250 ms timeout prevents
   a broken application from leaving the display frozen. `CSI ? 2026 $ p` queries
   the mode. See the [protocol specification](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md).
+- **Kitty keyboard:** the [keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)'s
+  progressive enhancement: `CSI = flags ; mode u` sets (mode 1), adds (2)
+  or removes (3) flags, `CSI > flags u` pushes them and `CSI < n u` pops
+  `n` entries, on a stack of 16 for each screen (a full stack forgets its
+  oldest entry; a pop that empties it turns every flag off); RIS clears
+  both. `CSI ? u` reports the flags keys are encoded with: today
+  disambiguation (1) only.
 - **Shell integration:** OSC 133 marks prompts, command input, output and
   completion, following the [semantic prompts proposal](https://gitlab.freedesktop.org/Per_Bothner/specifications/blob/master/proposals/semantic-prompts.md):
   `L` and `A`/`N` start a fresh line, `P` and `k=` mark continuation and right

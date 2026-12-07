@@ -33,6 +33,7 @@ mod params;
 mod presentation_state;
 mod print;
 pub(crate) use print::dec_graphic;
+pub(crate) mod kitty_keyboard;
 mod rectangle;
 mod rectangle_attributes;
 mod report_rendition;

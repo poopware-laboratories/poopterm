@@ -17,8 +17,8 @@ impl Term {
 		}
 		let private = intermediates == b"?";
 		if !intermediates.is_empty() && !private {
-			if action == 'u' && intermediates == b">" {
-				self.kitty_keyboard = params.iter().any(|p| p.first() == Some(&1));
+			if action == 'u' && matches!(intermediates, b"=" | b">" | b"<") {
+				self.kitty_keyboard_flags(params, intermediates[0]);
 				return;
 			}
 			if action == 'c' && intermediates == b">" {
@@ -38,10 +38,6 @@ impl Term {
 			}
 			if matches!(action, 't' | 'T') && intermediates == b">" {
 				self.set_title_modes(params, action == 't');
-				return;
-			}
-			if action == 'u' && intermediates == b"<" {
-				self.kitty_keyboard = false;
 				return;
 			}
 			match (intermediates, action) {
@@ -236,8 +232,12 @@ impl Term {
 			}
 			return;
 		}
+		// The kitty keyboard protocol's query, `CSI ? u`.
 		if private && action == 'u' {
-			self.reply(format!("\x1b[?{}u", if self.kitty_keyboard { 1 } else { 0 }).into_bytes());
+			if params.iter().all(|p| p.first().is_none_or(|&n| n == 0)) {
+				let flags = self.keyboard_flags.reported();
+				self.reply(format!("\x1b[?{flags}u").into_bytes());
+			}
 			return;
 		}
 

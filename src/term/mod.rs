@@ -76,6 +76,9 @@ mod iterm_images;
 mod iterm_tests;
 #[cfg(test)]
 mod key_options_tests;
+pub(crate) mod keyboard_flags;
+#[cfg(test)]
+mod keyboard_flags_tests;
 #[cfg(test)]
 mod keyboard_mode_tests;
 mod kitty;
@@ -393,7 +396,9 @@ pub(crate) struct Term {
 	pub(crate) newline_mode: bool,
 	/// Private modes saved by XTSAVE, one value per mode.
 	pub(crate) saved_modes: Vec<(u16, bool)>,
-	pub(crate) kitty_keyboard: bool,
+	/// The kitty keyboard protocol's flags on this screen, and on the other.
+	pub(crate) keyboard_flags: keyboard_flags::KeyboardFlags,
+	pub(crate) other_keyboard_flags: keyboard_flags::KeyboardFlags,
 	/// XTMODKEYS and XTFMTKEYS settings.
 	pub(crate) key_options: crate::input::modify::KeyOptions,
 	pub(crate) keyboard: crate::input::keyboard_modes::KeyboardModes,
@@ -645,7 +650,8 @@ impl Term {
 			local_echo: false,
 			newline_mode: false,
 			saved_modes: Vec::new(),
-			kitty_keyboard: false,
+			keyboard_flags: Default::default(),
+			other_keyboard_flags: Default::default(),
 			key_options: Default::default(),
 			keyboard: Default::default(),
 			cursor_shape: CursorShape::Block,
