@@ -144,14 +144,15 @@ fn other_intermediates_with_g_and_f_change_nothing() {
 }
 
 /// Every kind of reply, as (query, 7-bit reply, 8-bit reply): each place
-/// that answers goes through the same switch.
+/// that answers goes through the same switch. `VERSION` stands for the
+/// crate's version as secondary DA reports it, which each release moves.
 const REPLIES: [(&str, &str, &str); 22] = [
 	(
 		"\x1b[c",
 		"\x1b[?65;4;6;9;21;22;28c",
 		"\u{9b}?65;4;6;9;21;22;28c",
 	),
-	("\x1b[>c", "\x1b[>64;261200;0c", "\u{9b}>64;261200;0c"),
+	("\x1b[>c", "\x1b[>64;VERSION;0c", "\u{9b}>64;VERSION;0c"),
 	("\x1b[=c", "\x1bP!|00000000\x1b\\", "\u{90}!|00000000\u{9c}"),
 	("\x1b[5n", "\x1b[0n", "\u{9b}0n"),
 	("\x1b[6n", "\x1b[1;1R", "\u{9b}1;1R"),
@@ -198,15 +199,28 @@ const REPLIES: [(&str, &str, &str); 22] = [
 	),
 ];
 
+/// `reply` with the version filled in.
+fn expected(reply: &str) -> Vec<u8> {
+	let version = crate::parser::version_number().to_string();
+	reply.replace("VERSION", &version).into_bytes()
+}
+
+#[test]
+fn the_version_secondary_da_reports_is_the_crates() {
+	// major·10000 + minor·100 + patch: 26.12.1 is 261201.
+	let mut parts = env!("CARGO_PKG_VERSION").split('.');
+	let mut next = || parts.next().unwrap().parse::<u32>().unwrap();
+	let (major, minor, patch) = (next(), next(), next());
+	let number = crate::parser::version_number();
+	assert_eq!(number, major * 10_000 + minor * 100 + patch);
+	assert!(number > 260_000, "a YY.M.PATCH version from 2026 on");
+}
+
 #[test]
 fn every_kind_of_reply_is_7_bit_by_default() {
 	for (query, seven, _) in REPLIES {
 		let mut t = terminal();
-		assert_eq!(
-			replies(&mut t, query),
-			[seven.as_bytes().to_vec()],
-			"{query:?}"
-		);
+		assert_eq!(replies(&mut t, query), [expected(seven)], "{query:?}");
 	}
 }
 
@@ -216,7 +230,7 @@ fn every_kind_of_reply_uses_c1_controls_after_s8c1t() {
 		let mut t = terminal();
 		feed(&mut t, "\x1b G");
 		let got = replies(&mut t, query);
-		assert_eq!(got, [eight.as_bytes().to_vec()], "{query:?}");
+		assert_eq!(got, [expected(eight)], "{query:?}");
 		assert!(
 			!got[0].contains(&0x1b),
 			"{query:?}: no 7-bit introducer left"

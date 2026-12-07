@@ -10,6 +10,8 @@ mod cluster;
 mod color_spec;
 mod column_mode;
 mod csi;
+#[cfg(test)]
+pub(crate) use csi::version_number;
 mod dcs;
 #[cfg(all(test, target_arch = "x86_64"))]
 mod dispatch_tests;
