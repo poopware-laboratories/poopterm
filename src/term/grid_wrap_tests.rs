@@ -158,4 +158,7 @@ fn line_sizes_follow_their_rows_around_the_ring() {
 	g.scroll_down(1, 3, 1, COLORED);
 	assert_eq!(line_sizes(&g, 4), [Single, Single, Single, DoubleTop]);
 	assert!(!g.wrapped(3), "sizes and marks stay apart");
+	// A region scroll moves sizes inside it and blanks the row that enters.
+	g.scroll_up(2, 3, 1, PAD, |_, used, _| used);
+	assert_eq!(line_sizes(&g, 4), [Single, Single, DoubleTop, Single]);
 }
