@@ -128,8 +128,9 @@ impl Term {
 	/// DECSACE: 0 and 1 make DECCARA and DECRARA read a stream of
 	/// characters, 2 a rectangle; other values change nothing.
 	pub(super) fn select_attribute_extent(&mut self, mode: u16) {
-		if mode <= 2 {
+		if let Ok(mode @ 0..=2) = u8::try_from(mode) {
 			self.rectangular_extent = mode == 2;
+			self.attribute_extent = mode;
 		}
 	}
 }

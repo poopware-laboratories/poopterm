@@ -401,6 +401,8 @@ pub(crate) struct Term {
 	/// DECSACE: DECCARA and DECRARA read their rectangle as a rectangle
 	/// rather than as a stream of characters.
 	pub(crate) rectangular_extent: bool,
+	/// The DECSACE value last set (0, 1 or 2), as DECRQSS reports it.
+	pub(crate) attribute_extent: u8,
 	/// `extra` id applied to printed cells: the active hyperlink, underline
 	/// color, protection and style.
 	pub(crate) active_extra: u16,
@@ -628,6 +630,7 @@ impl Term {
 			protected: false,
 			iso_guard: false,
 			rectangular_extent: false,
+			attribute_extent: 0,
 			active_extra: extras::NONE,
 			active_style: 0,
 			extras: Arc::default(),

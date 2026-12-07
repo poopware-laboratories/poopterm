@@ -592,3 +592,26 @@ fn decrara_reverses_concealment() {
 		"0 reverses all five"
 	);
 }
+
+#[test]
+fn decsace_0_and_1_read_the_same_stream_but_report_what_was_set() {
+	let op = "\x1b[1;4;2;2;4$r";
+	let zero = underlined(&format!("\x1b[0*x{op}"));
+	let one = underlined(&format!("\x1b[1*x{op}"));
+	assert_eq!(zero, one);
+	assert_eq!(zero, ["...##", "##...", ".....", "....."]);
+	for set in ["0", "1", "2"] {
+		let mut t = terminal(5, 4);
+		feed(&mut t, &format!("\x1b[{set}*x\x1bP$q*x\x1b\\"));
+		let reply = String::from_utf8(t.responses.pop().unwrap()).unwrap();
+		assert_eq!(reply, format!("\x1bP1$r{set}*x\x1b\\"));
+	}
+}
+
+#[test]
+fn values_past_2_change_neither_the_extent_nor_the_report() {
+	let mut t = terminal(5, 4);
+	feed(&mut t, "\x1b[2*x\x1b[3*x\x1b[256*x\x1b[65535*x");
+	assert!(t.rectangular_extent);
+	assert_eq!(t.attribute_extent, 2);
+}
