@@ -285,10 +285,18 @@ fn deccra_repairs_wide_characters_cut_by_the_copy() {
 #[test]
 fn decsace_is_reported_by_decrqss() {
 	let mut t = letters();
-	assert_eq!(ask(&mut t, "\x1bP$q*x\x1b\\"), ["\x1bP1$r1*x\x1b\\"]);
-	// 0 and 1 read a stream of characters, 2 a rectangle; others change
+	assert_eq!(ask(&mut t, "\x1bP$q*x\x1b\\"), ["\x1bP1$r0*x\x1b\\"]);
+	// 0 and 1 read a stream of characters, 2 a rectangle, and the report
+	// gives back the value set (esctest DECRQSS DECSACE); others change
 	// nothing.
-	for (set, report) in [("2", "2"), ("0", "1"), ("1", "1"), ("", "1"), ("3", "2")] {
+	for (set, report) in [
+		("2", "2"),
+		("0", "0"),
+		("1", "1"),
+		("", "0"),
+		("3", "2"),
+		("65535", "2"),
+	] {
 		feed(&mut t, &format!("\x1b[2*x\x1b[{set}*x"));
 		let reply = format!("\x1bP1$r{report}*x\x1b\\");
 		assert_eq!(ask(&mut t, "\x1bP$q*x\x1b\\"), [reply], "{set:?}");
@@ -296,7 +304,7 @@ fn decsace_is_reported_by_decrqss() {
 	feed(&mut t, "\x1b[2*x\x1bc");
 	assert_eq!(
 		ask(&mut t, "\x1bP$q*x\x1b\\"),
-		["\x1bP1$r1*x\x1b\\"],
+		["\x1bP1$r0*x\x1b\\"],
 		"RIS resets it"
 	);
 }

@@ -54,7 +54,7 @@ impl Term {
 			// A VT525 (as primary DA says) with 7-bit controls.
 			b"\"p" => "65;1\"p".to_owned(),
 			b"\"q" => format!("{}\"q", u8::from(self.protected)),
-			b"*x" => format!("{}*x", 1 + u8::from(self.rectangular_extent)),
+			b"*x" => format!("{}*x", self.attribute_extent),
 			b"t" => format!("{}t", self.rows),
 			b"$|" => format!("{}$|", self.cols),
 			b"*|" => format!("{}*|", self.rows),
