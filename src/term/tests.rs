@@ -839,6 +839,7 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b(0lqk\x1b(B",
 		b"\x1b*0\x1bNlqk\x1b+>\x1boabc\x0f",
 		b"\x1b-A\x0e !~\x0f\x1b(A#\x1b(B",
+		b"\x1b[?42h\x1b(K{|}~[\x1b(B\x1b[?42l",
 		b"\x1b(%5!W]\x1b(B\xc2\x8eq",
 		"猫".as_bytes(),
 		"e\u{301}".as_bytes(),

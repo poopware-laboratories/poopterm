@@ -419,6 +419,9 @@ pub(crate) struct Term {
 	/// and erasing take the slower paths that respect them.
 	pub(crate) has_multicells: bool,
 	pub(crate) charsets: Charsets,
+	/// DECNRCM (`CSI ? 42 h`): national replacement sets show their
+	/// characters.
+	pub(crate) national_mode: bool,
 	pub(crate) tab_stops: Vec<bool>,
 	pub(crate) attrs: u8,
 	pub(crate) bold: bool,
@@ -633,6 +636,7 @@ impl Term {
 			wrap_pending: false,
 			has_multicells: false,
 			charsets: Charsets::default(),
+			national_mode: false,
 			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
 			attrs: 0,
 			bold: false,

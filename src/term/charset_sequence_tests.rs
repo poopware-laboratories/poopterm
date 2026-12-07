@@ -105,7 +105,7 @@ fn gr_shifts_are_kept_and_change_no_text() {
 #[test]
 fn unknown_designations_keep_the_set_and_print_nothing() {
 	let mut t = terminal();
-	feed(&mut t, "\x1b(0\x1b(\"?\x1b(K\x1b.Bq");
+	feed(&mut t, "\x1b(0\x1b(\"?\x1b(4\x1b.Bq");
 	assert_eq!(t.charsets.sets[0], Charset::DecSpecial);
 	assert_eq!(t.charsets.sets[2], Charset::Ascii);
 	assert_eq!(t.grid[0][0].ch, '─');
@@ -237,4 +237,79 @@ fn an_escape_that_cuts_a_string_short_still_designates() {
 	feed(&mut t, "\x1bP$q\x1b*>\x1bNa");
 	assert_eq!(t.charsets.sets[2], Charset::DecTechnical);
 	assert_eq!((t.grid[0][0].ch, t.grid[0][1].ch), ('─', 'α'));
+}
+
+#[test]
+fn national_sets_show_only_while_decnrcm_is_set() {
+	assert_eq!(shown("\x1b(K{|}~"), "{|}~");
+	assert_eq!(shown("\x1b[?42h\x1b(K{|}~"), "äöüß");
+	assert_eq!(shown("\x1b(K\x1b[?42h[\\]\x1b[?42l["), "ÄÖÜ[");
+}
+
+#[test]
+fn every_national_set_reaches_the_screen() {
+	for (designate, shown_text) in [
+		("\x1b(C", "Åå"),
+		("\x1b(R", "§è"),
+		("\x1b(Q", "êè"),
+		("\x1b(Y", "éè"),
+		("\x1b(E", "Åå"),
+		("\x1b(Z", "¿ç"),
+		("\x1b(H", "Åå"),
+		("\x1b(=", "êü"),
+	] {
+		assert_eq!(
+			shown(&format!("\x1b[?42h{designate}]}}")),
+			shown_text,
+			"{designate:?}"
+		);
+	}
+}
+
+#[test]
+fn national_sets_work_from_g1_to_g3_too() {
+	assert_eq!(
+		shown("\x1b[?42h\x1b)K\x1b*Z\x1b+=\x0e{\x0f{\x1bN|\x1bO#"),
+		"ä{ñù"
+	);
+}
+
+#[test]
+fn decnrcm_is_reported_and_reset_by_decstr_and_ris() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?42h\x1b[?42$p");
+	assert_eq!(t.responses.pop(), Some(b"\x1b[?42;1$y".to_vec()));
+	feed(&mut t, "\x1b[!p\x1b[?42$p");
+	assert_eq!(t.responses.pop(), Some(b"\x1b[?42;2$y".to_vec()));
+	feed(&mut t, "\x1b[?42h\x1bc");
+	assert!(!t.national_mode);
+}
+
+#[test]
+fn decnrcm_is_not_saved_with_the_cursor() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b(K\x1b7\x1b[?42h\x1b8{");
+	assert!(t.national_mode);
+	assert_eq!(t.grid[0][0].ch, 'ä');
+}
+
+#[test]
+fn xtsave_and_xtrestore_keep_decnrcm() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?42h\x1b[?42s\x1b[?42l\x1b[?42r");
+	assert!(t.national_mode);
+}
+
+#[test]
+fn primary_da_lists_national_replacement_sets() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[c");
+	let reply = String::from_utf8(t.responses.pop().unwrap()).unwrap();
+	let codes: Vec<&str> = reply
+		.trim_start_matches("\x1b[?")
+		.trim_end_matches('c')
+		.split(';')
+		.collect();
+	assert!(codes.contains(&"9"), "{reply:?}");
+	assert_eq!(codes, ["65", "4", "6", "9", "21", "22", "28"]);
 }

@@ -3,7 +3,7 @@
 use super::*;
 
 fn mapped(set: Charset, ascii: &str) -> String {
-	ascii.chars().map(|c| set.map(c)).collect()
+	ascii.chars().map(|c| set.map(c, false)).collect()
 }
 
 #[test]
@@ -40,9 +40,9 @@ fn dec_technical_follows_its_table() {
 	assert_eq!(mapped(Charset::DecTechnical, "{|}~"), "←↑→↓");
 	// Pieces of the large sigma and empty positions.
 	for c in "123456789:;RTUmu".chars() {
-		assert_eq!(Charset::DecTechnical.map(c), MISSING, "{c:?}");
+		assert_eq!(Charset::DecTechnical.map(c, false), MISSING, "{c:?}");
 	}
-	assert_eq!(Charset::DecTechnical.map(' '), ' ');
+	assert_eq!(Charset::DecTechnical.map(' ', false), ' ');
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn ninety_four_character_sets_keep_space_and_anything_past_ascii() {
 	] {
 		assert_eq!(mapped(set, " é猫\u{7f}"), " é猫\u{7f}", "{set:?}");
 	}
-	assert_eq!(Charset::Latin1.map('é'), 'é');
+	assert_eq!(Charset::Latin1.map('é', false), 'é');
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn sets_this_terminal_lacks_are_not_named() {
 	for (intermediates, last, wide) in [
 		(&b"\""[..], b'?', false),
 		(b"%", b'6', false),
-		(b"", b'K', false),
+		(b"", b'4', false),
 		(b"", b'B', true),
 		(b"", b'0', true),
 		(b"", b'A', true),
@@ -157,9 +157,9 @@ fn a_single_shift_translates_one_character() {
 	charsets.designate(b"*", b'0');
 	charsets.single_shift = Some(2);
 	assert!(charsets.translates());
-	assert_eq!(charsets.translate('q'), '─');
+	assert_eq!(charsets.translate('q', false), '─');
 	assert!(!charsets.translates());
-	assert_eq!(charsets.translate('q'), 'q');
+	assert_eq!(charsets.translate('q', false), 'q');
 }
 
 #[test]
@@ -168,8 +168,8 @@ fn a_single_shift_beats_the_locked_set_once() {
 	charsets.designate(b"(", b'A');
 	charsets.designate(b"+", b'>');
 	charsets.single_shift = Some(3);
-	assert_eq!(charsets.translate('#'), '─');
-	assert_eq!(charsets.translate('#'), '£');
+	assert_eq!(charsets.translate('#', false), '─');
+	assert_eq!(charsets.translate('#', false), '£');
 	assert!(charsets.translates(), "G0 is still British");
 }
 
@@ -179,14 +179,16 @@ fn dec_supplemental_is_latin1_everywhere_dec_did_not_change() {
 	for c in '!'..='~' {
 		if !changed.contains(c) {
 			let latin1 = char::from(c as u8 + 0x80);
-			assert_eq!(Charset::DecSupplemental.map(c), latin1, "{c:?}");
+			assert_eq!(Charset::DecSupplemental.map(c, false), latin1, "{c:?}");
 		}
 	}
 }
 
 #[test]
 fn dec_technical_has_a_character_or_the_marker_at_every_position() {
-	let mapped: Vec<char> = ('!'..='~').map(|c| Charset::DecTechnical.map(c)).collect();
+	let mapped: Vec<char> = ('!'..='~')
+		.map(|c| Charset::DecTechnical.map(c, false))
+		.collect();
 	assert_eq!(mapped.len(), 94);
 	assert!(
 		mapped.iter().all(|c| !c.is_ascii()),
@@ -239,7 +241,7 @@ fn dec_technical_greek_letters_sit_where_the_table_puts_them() {
 		('z', 'ζ'),
 	];
 	for (c, greek) in capitals.into_iter().chain(small) {
-		assert_eq!(Charset::DecTechnical.map(c), greek, "{c:?}");
+		assert_eq!(Charset::DecTechnical.map(c, false), greek, "{c:?}");
 	}
 }
 
@@ -276,7 +278,7 @@ fn dec_technical_math_and_box_pieces() {
 		('v', 'ƒ'),
 	];
 	for (c, shown) in pieces {
-		assert_eq!(Charset::DecTechnical.map(c), shown, "{c:?}");
+		assert_eq!(Charset::DecTechnical.map(c, false), shown, "{c:?}");
 	}
 }
 
@@ -284,7 +286,7 @@ fn dec_technical_math_and_box_pieces() {
 fn latin1_maps_every_position_to_the_upper_half() {
 	for c in ' '..='~' {
 		assert_eq!(
-			u32::from(Charset::Latin1.map(c)),
+			u32::from(Charset::Latin1.map(c, false)),
 			u32::from(c) + 0x80,
 			"{c:?}"
 		);
@@ -311,8 +313,8 @@ fn single_shifts_survive_locking_shifts() {
 	charsets.designate(b")", b'>');
 	charsets.single_shift = Some(2);
 	charsets.gl = 1;
-	assert_eq!(charsets.translate('q'), '─');
-	assert_eq!(charsets.translate('a'), 'α');
+	assert_eq!(charsets.translate('q', false), '─');
+	assert_eq!(charsets.translate('a', false), 'α');
 }
 
 #[test]
@@ -342,4 +344,129 @@ fn intermediates_after_the_set_selector_name_the_set() {
 		"still an SCS, for no known set"
 	);
 	assert_eq!(charsets.sets[0], Charset::DecSupplemental);
+}
+
+const NATIONAL: [Charset; 9] = [
+	Charset::Finnish,
+	Charset::French,
+	Charset::FrenchCanadian,
+	Charset::German,
+	Charset::Italian,
+	Charset::NorwegianDanish,
+	Charset::Spanish,
+	Charset::Swedish,
+	Charset::Swiss,
+];
+
+/// The twelve positions national sets may replace, as one string.
+const POSITIONS: &str = "#@[\\]^_`{|}~";
+
+fn national_mapped(set: Charset) -> String {
+	POSITIONS.chars().map(|c| set.map(c, true)).collect()
+}
+
+#[test]
+fn national_sets_follow_the_vt220_tables() {
+	for (set, shown) in [
+		(Charset::Finnish, "#@ÄÖÅÜ_éäöåü"),
+		(Charset::French, "£à°ç§^_`éùè¨"),
+		(Charset::FrenchCanadian, "#àâçêî_ôéùèû"),
+		(Charset::German, "#§ÄÖÜ^_`äöüß"),
+		(Charset::Italian, "£§°çé^_ùàòèì"),
+		(Charset::NorwegianDanish, "#ÄÆØÅÜ_äæøåü"),
+		(Charset::Spanish, "£§¡Ñ¿^_`°ñç~"),
+		(Charset::Swedish, "#ÉÄÖÅÜ_éäöåü"),
+		(Charset::Swiss, "ùàéçêîèôäöüû"),
+	] {
+		assert_eq!(national_mapped(set), shown, "{set:?}");
+	}
+}
+
+#[test]
+fn national_sets_change_only_the_twelve_positions() {
+	for set in NATIONAL {
+		for c in ' '..='~' {
+			if !POSITIONS.contains(c) {
+				assert_eq!(set.map(c, true), c, "{set:?} {c:?}");
+			}
+		}
+	}
+}
+
+#[test]
+fn national_sets_show_ascii_outside_national_mode() {
+	for set in NATIONAL {
+		let all: String = (' '..='~').collect();
+		assert_eq!(
+			all.chars().map(|c| set.map(c, false)).collect::<String>(),
+			all,
+			"{set:?}"
+		);
+	}
+}
+
+#[test]
+fn national_mode_changes_no_other_set() {
+	for set in [
+		Charset::Ascii,
+		Charset::DecSpecial,
+		Charset::Uk,
+		Charset::DecSupplemental,
+		Charset::DecTechnical,
+		Charset::Latin1,
+	] {
+		for c in ' '..='~' {
+			assert_eq!(set.map(c, true), set.map(c, false), "{set:?} {c:?}");
+		}
+	}
+}
+
+#[test]
+fn every_national_final_names_its_set() {
+	for (finals, set) in [
+		("C5", Charset::Finnish),
+		("Rf", Charset::French),
+		("Q9", Charset::FrenchCanadian),
+		("K", Charset::German),
+		("Y", Charset::Italian),
+		("`E6", Charset::NorwegianDanish),
+		("Z", Charset::Spanish),
+		("H7", Charset::Swedish),
+		("=", Charset::Swiss),
+	] {
+		for last in finals.bytes() {
+			assert_eq!(
+				Charset::named(b"", last, false),
+				Some(set),
+				"{}",
+				last as char
+			);
+			assert_eq!(
+				Charset::named(b"", last, true),
+				None,
+				"no 96-character {set:?}"
+			);
+		}
+	}
+}
+
+#[test]
+fn national_designators_round_trip_and_are_94_character_sets() {
+	for set in NATIONAL {
+		let designator = set.designator().as_bytes();
+		let (&last, intermediates) = designator.split_last().unwrap();
+		assert_eq!(Charset::named(intermediates, last, false), Some(set));
+		assert!(!set.is_wide());
+	}
+}
+
+#[test]
+fn a_single_shift_into_a_national_set_follows_national_mode() {
+	let mut charsets = Charsets::default();
+	charsets.designate(b"*", b'K');
+	charsets.single_shift = Some(2);
+	assert_eq!(charsets.translate('{', false), '{');
+	charsets.single_shift = Some(2);
+	assert_eq!(charsets.translate('{', true), 'ä');
+	assert_eq!(charsets.translate('{', true), '{', "G0 is still ASCII");
 }

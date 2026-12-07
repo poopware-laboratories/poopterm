@@ -121,8 +121,15 @@ with `font_path` or `POOPTERM_FONT`.
 - **Character sets:** SCS designates into G0–G3 (`ESC ( ) * +` for
   94-character sets, `ESC - . /` for 96) US ASCII (`B`), DEC Special
   Graphic (`0`), British (`A`), DEC Supplemental (`%5`, `<`), DEC
-  Technical (`>`) and ISO Latin-1 Supplemental (96, `A`); other sets
-  leave the designation unchanged. SI, SO, LS2 (`ESC n`) and LS3
+  Technical (`>`), ISO Latin-1 Supplemental (96, `A`) and the national
+  replacement sets of the VT220 manual: Finnish (`C`, `5`), French (`R`,
+  `f`), French Canadian (`Q`, `9`), German (`K`), Italian (`Y`),
+  Norwegian/Danish (`` ` ``, `E`, `6`), Spanish (`Z`), Swedish (`H`, `7`)
+  and Swiss (`=`). National sets show their characters only while
+  DECNRCM (`CSI ? 42 h`) is set, and ASCII otherwise; DECSTR and RIS
+  reset it, and primary DA lists them (9). Other sets (Dutch,
+  Portuguese, Greek, Hebrew, Cyrillic, Turkish, Latin-2) leave the
+  designation unchanged. SI, SO, LS2 (`ESC n`) and LS3
   (`ESC o`) lock a set into GL; SS2 and SS3 (`ESC N`, `ESC O`, and the
   8-bit C1 forms) map G2 or G3 for the next character only. Text arrives
   as UTF-8, so LS1R, LS2R and LS3R (`ESC ~ } |`) only record GR for

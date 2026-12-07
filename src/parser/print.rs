@@ -12,7 +12,7 @@ impl Term {
 	#[inline(always)]
 	pub(super) fn apply_print(&mut self, c: char) {
 		let c = if self.charsets.translates() {
-			self.charsets.translate(c)
+			self.charsets.translate(c, self.national_mode)
 		} else {
 			c
 		};
