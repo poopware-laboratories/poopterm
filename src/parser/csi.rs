@@ -160,6 +160,7 @@ impl Term {
 					2 => self.vt52.on |= !enabled,
 					3 => self.select_columns(enabled),
 					40 => self.column_switching = enabled,
+					41 => self.more_fix = enabled,
 					95 => self.keep_text_on_columns = enabled,
 					25 => self.cursor_visible = enabled,
 					12 => self.cursor_blink = enabled,
@@ -468,6 +469,7 @@ impl Term {
 			2 => !self.vt52.on,
 			3 => self.wide_columns,
 			40 => self.column_switching,
+			41 => self.more_fix,
 			95 => self.keep_text_on_columns,
 			_ => {
 				return self

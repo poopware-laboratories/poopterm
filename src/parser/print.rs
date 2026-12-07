@@ -361,7 +361,8 @@ impl Term {
 
 	#[inline]
 	pub(super) fn apply_execute(&mut self, byte: u8) {
-		if matches!(byte, 8..=13) {
+		// A TAB leaves a pending wrap for the next character, as xterm does.
+		if matches!(byte, 8 | 10..=13) {
 			self.wrap_pending = false;
 		}
 		match byte {
@@ -390,6 +391,14 @@ impl Term {
 			b'\r' => self.carriage_return(),
 			0x08 => self.backspace(),
 			b'\t' => {
+				if self.wrap_pending {
+					if !(self.more_fix && self.auto_wrap) {
+						return;
+					}
+					self.wrap_to_next_row();
+					self.cx = self.left_margin;
+					self.wrap_pending = false;
+				}
 				let end = self.line_end();
 				self.cx = (self.cx + 1..=end)
 					.find(|&col| self.tab_stops[col])

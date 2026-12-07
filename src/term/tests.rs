@@ -807,6 +807,7 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b[1;4;48;2;255;128;64m0123456789abcdef\x1b[0m",
 		"猫\r0123456789abcdef".as_bytes(),
 		b"hello world ",
+		b"\x1b[?41h0123456789abcdef0123456789abcdef\t>\x1b[?41l\t<",
 		"🙂猫e\u{301}日本語".as_bytes(),
 		b"\xff\xe7x\xab",
 		b"\xc0\x80\xed\xa0\x80",

@@ -100,6 +100,8 @@ mod mode_report_tests;
 #[cfg(test)]
 mod mode_tests;
 #[cfg(test)]
+mod more_fix_tests;
+#[cfg(test)]
 mod mouse_mode_tests;
 #[cfg(test)]
 mod movement_tests;
@@ -459,6 +461,8 @@ pub(crate) struct Term {
 	pub(crate) wide_columns: bool,
 	/// `?40`: DECCOLM may switch columns at all.
 	pub(crate) column_switching: bool,
+	/// `?41`: xterm's more(1) fix; a TAB after a full line wraps first.
+	pub(crate) more_fix: bool,
 	/// DECNCSM (`?95`): DECCOLM leaves the screen's text alone.
 	pub(crate) keep_text_on_columns: bool,
 	pub(crate) tab_stops: Vec<bool>,
@@ -684,6 +688,7 @@ impl Term {
 			vt52: vt52::Vt52::default(),
 			wide_columns: false,
 			column_switching: false,
+			more_fix: false,
 			keep_text_on_columns: false,
 			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
 			attrs: 0,
