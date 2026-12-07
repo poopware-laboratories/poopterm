@@ -346,9 +346,11 @@ fn deccara_set_then_reset_puts_colors_back() {
 }
 
 #[test]
-fn the_stream_extent_stays_between_the_margins_in_origin_mode() {
+fn the_stream_extent_runs_through_whole_rows_in_origin_mode() {
+	// esctest DECCARA_StreamTests respectsOriginMode: origin mode moves the
+	// corners, not the rows the stream runs through.
 	let op = "\x1b[?69h\x1b[1;4r\x1b[2;4s\x1b[?6h\x1b[1;2;2;1;4$r\x1b[?6l\x1b[?69l\x1b[r";
-	assert_eq!(underlined(op), ["..##.", ".#...", ".....", "....."]);
+	assert_eq!(underlined(op), ["..###", "##...", ".....", "....."]);
 }
 
 #[test]
@@ -547,4 +549,11 @@ fn attribute_changes_on_empty_rows_count_only_in_the_rectangle_extent() {
 	assert_eq!(t.grid.used(0), 3, "the changed blanks now count as written");
 	assert!((1..3).all(|x| t.grid[0][x].attrs & UNDERLINE != 0));
 	assert_eq!(t.grid.used(1), 0);
+}
+
+#[test]
+fn decrara_streams_also_run_through_whole_rows_in_origin_mode() {
+	// esctest DECRARA_StreamTests respectsOriginMode.
+	let op = "\x1b[?69h\x1b[2;3r\x1b[2;4s\x1b[?6h\x1b[1;3;2;1;4$t\x1b[?6l\x1b[?69l\x1b[r";
+	assert_eq!(underlined(op), [".....", "...##", "##...", "....."]);
 }
