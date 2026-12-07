@@ -8,6 +8,7 @@ mod ascii_tests;
 mod cie_color;
 mod cluster;
 mod color_spec;
+mod column_mode;
 mod csi;
 mod dcs;
 #[cfg(all(test, target_arch = "x86_64"))]

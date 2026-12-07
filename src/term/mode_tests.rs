@@ -288,7 +288,7 @@ fn saved_modes_stay_bounded_by_the_known_modes() {
 	let mut t = terminal();
 	let all = "1;5;6;7;9;25;47;66;80;1000;1002;1003;1004;1005;1006;1007;1015;1016;1047;1049;2004";
 	for _ in 0..3 {
-		send(&mut t, &format!("\x1b[?{all};3;31337s"));
+		send(&mut t, &format!("\x1b[?{all};31;31337s"));
 	}
 	assert_eq!(t.saved_modes.len(), all.split(';').count());
 }

@@ -187,6 +187,9 @@ with `font_path` or `POOPTERM_FONT`.
   offset by 32, `ESC J`/`K` erase, `ESC I` is a reverse line feed,
   `ESC F`/`G` switch line drawing, `ESC =`/`>` the keypad, and `ESC Z`
   answers `ESC / Z`. ANSI sequences do nothing until it is left.
+  DECCOLM (`?3`) works only after `?40`, as in xterm: it erases the
+  screen (not with DECNCSM, `?95`), resets the margins and homes the
+  cursor, and DECRQM reports the mode, but the window keeps its width.
   Window moves, resizes and title reports are ignored on purpose, and so is
   DECRQCRA (`CSI * y`): its checksums would let any program read the
   screen back.

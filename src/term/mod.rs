@@ -23,6 +23,8 @@ mod clipboard_tests;
 mod color_tests;
 mod colors;
 #[cfg(test)]
+mod column_mode_tests;
+#[cfg(test)]
 mod eight_bit_controls_tests;
 #[cfg(test)]
 mod fuzz_tests;
@@ -434,6 +436,13 @@ pub(crate) struct Term {
 	pub(crate) eight_bit_controls: bool,
 	/// VT52 mode (DECANM reset) and its pending cursor address.
 	pub(crate) vt52: vt52::Vt52,
+	/// DECCOLM (`?3`): 132-column mode was selected. The window keeps its
+	/// size; only DEC's effects on the screen apply.
+	pub(crate) wide_columns: bool,
+	/// `?40`: DECCOLM may switch columns at all.
+	pub(crate) column_switching: bool,
+	/// DECNCSM (`?95`): DECCOLM leaves the screen's text alone.
+	pub(crate) keep_text_on_columns: bool,
 	pub(crate) tab_stops: Vec<bool>,
 	pub(crate) attrs: u8,
 	pub(crate) bold: bool,
@@ -652,6 +661,9 @@ impl Term {
 			national_mode: false,
 			eight_bit_controls: false,
 			vt52: vt52::Vt52::default(),
+			wide_columns: false,
+			column_switching: false,
+			keep_text_on_columns: false,
 			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
 			attrs: 0,
 			bold: false,
