@@ -239,3 +239,108 @@ fn the_flags_type_works_on_its_own() {
 	k.set(7, 0);
 	assert_eq!(k.current(), 0, "mode 0 is no mode here; the parser maps it");
 }
+
+#[test]
+fn mode_zero_is_the_default_mode_replace() {
+	// The tokenizer cannot tell 0 from a missing mode, so both replace.
+	let mut t = terminal();
+	send(&mut t, "\x1b[=12u\x1b[=5;0u");
+	assert_eq!(flags(&t), 5);
+	send(&mut t, "\x1b[=2;u");
+	assert_eq!(flags(&t), 2, "an empty mode is mode 1 too");
+}
+
+#[test]
+fn the_query_with_a_zero_parameter_is_still_the_query() {
+	let mut t = terminal();
+	send(&mut t, "\x1b[=1u\x1b[?0u");
+	assert_eq!(replies(&mut t), "\x1b[?1u");
+	send(&mut t, "\x1b[?1u\x1b[?0;2u");
+	assert_eq!(replies(&mut t), "", "parameters make it something else");
+}
+
+#[test]
+fn the_reply_uses_eight_bit_controls_after_s8c1t() {
+	let mut t = terminal();
+	send(&mut t, "\x1b G\x1b[=1u\x1b[?u");
+	assert_eq!(t.responses, [b"\xc2\x9b?1u".to_vec()]);
+}
+
+#[test]
+fn each_query_gets_its_own_reply_in_order() {
+	let mut t = terminal();
+	send(&mut t, "\x1b[?u\x1b[>1u\x1b[?u\x1b[<u\x1b[?u");
+	assert_eq!(t.responses.len(), 3);
+	assert_eq!(replies(&mut t), "\x1b[?0u\x1b[?1u\x1b[?0u");
+}
+
+#[test]
+fn pushes_keep_only_the_defined_bits() {
+	let mut t = terminal();
+	send(&mut t, "\x1b[>65535u");
+	assert_eq!(flags(&t), 31);
+	send(&mut t, "\x1b[>32u");
+	assert_eq!(flags(&t), 0, "bit 32 is not a flag");
+	send(&mut t, "\x1b[<u");
+	assert_eq!(flags(&t), 31);
+}
+
+#[test]
+fn a_huge_pop_count_empties_the_stack_without_overflowing() {
+	let mut k = KeyboardFlags::default();
+	k.push(1);
+	k.push(2);
+	k.pop(u32::MAX);
+	assert_eq!((k.current(), k.depth()), (0, 0));
+	let mut t = terminal();
+	send(&mut t, "\x1b[>1u\x1b[<65535u");
+	assert_eq!((flags(&t), t.keyboard_flags.depth()), (0, 0));
+}
+
+#[test]
+fn eviction_drops_the_oldest_saved_flags_first() {
+	let mut k = KeyboardFlags::default();
+	for flags in 0..MAX_KEYBOARD_STACK as u32 {
+		k.push(flags);
+	}
+	assert_eq!(
+		k.depth(),
+		MAX_KEYBOARD_STACK,
+		"full: the first push saved 0"
+	);
+	k.push(31);
+	assert_eq!(k.depth(), MAX_KEYBOARD_STACK);
+	k.pop(1);
+	assert_eq!(k.current(), (MAX_KEYBOARD_STACK - 1) as u8);
+	// The bottom entry is now what the second push saved, not the first.
+	k.pop(MAX_KEYBOARD_STACK as u32 - 2);
+	assert_eq!((k.current(), k.depth()), (1, 1));
+}
+
+#[test]
+fn the_flags_on_the_alternate_screen_do_not_leak_when_a_program_dies_there() {
+	// A program pushes on entering and is killed before it pops: the shell
+	// back on the main screen gets plain keys.
+	let mut t = terminal();
+	send(&mut t, "\x1b[?1049h\x1b[>1u\x1b[?1049l");
+	assert!(!t.keyboard_flags.disambiguate());
+	send(&mut t, "\x1b[?u");
+	assert_eq!(replies(&mut t), "\x1b[?0u");
+}
+
+#[test]
+fn the_screens_swap_their_flags_with_every_alternate_screen_mode() {
+	for (enter, leave) in [
+		("47", "47"),
+		("1047", "1047"),
+		("1049", "1049"),
+		("47", "1049"),
+	] {
+		let mut t = terminal();
+		send(&mut t, "\x1b[=1u");
+		send(&mut t, &format!("\x1b[?{enter}h\x1b[=8u"));
+		assert_eq!(flags(&t), 8, "entering with {enter}");
+		send(&mut t, &format!("\x1b[?{leave}l"));
+		assert_eq!(flags(&t), 1, "leaving with {leave}");
+	}
+}
