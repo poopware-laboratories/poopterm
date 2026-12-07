@@ -26,9 +26,7 @@ impl Term {
 			2 => self.tab_stop_report(),
 			_ => return,
 		};
-		self
-			.responses
-			.push(format!("\x1bP{which}$u{report}\x1b\\").into_bytes());
+		self.reply(format!("\x1bP{which}$u{report}\x1b\\").into_bytes());
 	}
 
 	/// DECRSPS: restores the state a DECCIR (1) or DECTABSR (2) describes.

@@ -125,9 +125,7 @@ impl Term {
 		} else {
 			format!(":id={id}")
 		};
-		self
-			.responses
-			.push(format!("\x1b]5522;type={kind}:status={status}{id}\x1b\\").into_bytes());
+		self.reply(format!("\x1b]5522;type={kind}:status={status}{id}\x1b\\").into_bytes());
 	}
 }
 

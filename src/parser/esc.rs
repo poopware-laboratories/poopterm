@@ -15,6 +15,15 @@ impl Term {
 			}
 			return;
 		}
+		// S7C1T and S8C1T.
+		if intermediates == b" " {
+			match byte {
+				b'F' => self.eight_bit_controls = false,
+				b'G' => self.eight_bit_controls = true,
+				_ => {}
+			}
+			return;
+		}
 		if !intermediates.is_empty() {
 			return;
 		}

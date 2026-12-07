@@ -177,6 +177,11 @@ with `font_path` or `POOPTERM_FONT`.
   show it at once, it stops blinking (shown) after 15 idle seconds, and
   reduced motion keeps it steady. DECRQSS reports the style with its
   blink.
+  S8C1T (`ESC SP G`) and DECSCL's second parameter make replies start
+  with C1 controls; the stream is UTF-8, so each goes out as its code
+  point (CSI as `C2 9B`). S7C1T, DECSCL `;1`, level 61 and RIS go back
+  to 7-bit; DECSTR keeps the choice, as in xterm. DECSCL soft-resets as
+  DECSTR does; the level itself stays 5.
   Window moves, resizes and title reports are ignored on purpose, and so is
   DECRQCRA (`CSI * y`): its checksums would let any program read the
   screen back.

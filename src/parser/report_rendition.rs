@@ -73,7 +73,7 @@ impl Term {
 			}
 		}
 		reply.push('m');
-		self.responses.push(reply.into_bytes());
+		self.reply(reply.into_bytes());
 	}
 
 	/// The look `cell` was printed with, as far as its colors tell.

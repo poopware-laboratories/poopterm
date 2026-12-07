@@ -21,7 +21,7 @@ impl Term {
 			23 => return self.pop_titles(which),
 			_ => return,
 		};
-		self.responses.push(reply.into_bytes());
+		self.reply(reply.into_bytes());
 	}
 
 	/// 0 saves the icon name and the title, 1 the icon name, 2 the title.

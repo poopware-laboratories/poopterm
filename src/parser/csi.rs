@@ -25,16 +25,14 @@ impl Term {
 				// Secondary DA: a VT525 (64), the version as MMmmpp, no ROM
 				// cartridge. Requests with a parameter are not DA.
 				if params.iter().all(|p| p.first().is_none_or(|&n| n == 0)) {
-					self
-						.responses
-						.push(format!("\x1b[>64;{};0c", version_number()).into_bytes());
+					self.reply(format!("\x1b[>64;{};0c", version_number()).into_bytes());
 				}
 				return;
 			}
 			// Tertiary DA: the unit ID, all zeros as xterm sends by default.
 			if action == 'c' && intermediates == b"=" {
 				if params.iter().all(|p| p.first().is_none_or(|&n| n == 0)) {
-					self.responses.push(b"\x1bP!|00000000\x1b\\".to_vec());
+					self.reply(b"\x1bP!|00000000\x1b\\".to_vec());
 				}
 				return;
 			}
@@ -72,9 +70,9 @@ impl Term {
 				// over and over, it reads the screen back to any program.
 				(b"*", 'y') => {}
 				// XTVERSION
-				(b">", 'q') => self
-					.responses
-					.push(format!("\x1bP>|poopterm {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes()),
+				(b">", 'q') => {
+					self.reply(format!("\x1bP>|poopterm {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes())
+				}
 				// DECSTR
 				(b"!", 'p') => self.soft_reset(),
 				// XTMODKEYS: a resource (with an optional mask subparameter)
@@ -112,6 +110,7 @@ impl Term {
 						}
 					}
 				}
+				(b"\"", 'p') => self.select_conformance(params),
 				(b"\"", 'q') => self.set_protection(params.get(0).map_or(0, |p| p[0])),
 				// DECFRA, DECERA, DECSERA, DECCRA, DECCARA and DECRARA edit a
 				// rectangle; DECSACE says how DECCARA and DECRARA read theirs.
@@ -129,9 +128,7 @@ impl Term {
 				// XTREPORTCOLORS: the current entry and the number saved.
 				(b"#", 'R') => {
 					let saved = self.color_stack.len();
-					self
-						.responses
-						.push(format!("\x1b[{saved};{saved}#Q").into_bytes());
+					self.reply(format!("\x1b[{saved};{saved}#Q").into_bytes());
 				}
 				_ => {}
 			}
@@ -219,25 +216,23 @@ impl Term {
 				'm' => options.modify_reply(p[0]),
 				_ => options.format_reply(p[0]),
 			});
-			self.responses.extend(reply.map(String::into_bytes));
+			if let Some(reply) = reply {
+				self.reply(reply.into_bytes());
+			}
 			return;
 		}
 		// DECDSR. DECXCPR: the cursor position with its page, which is always 1.
 		if private && action == 'n' {
 			if raw0 == 6 {
 				let (row, col) = self.reported_cursor();
-				self
-					.responses
-					.push(format!("\x1b[?{row};{col};1R").into_bytes());
+				self.reply(format!("\x1b[?{row};{col};1R").into_bytes());
 			} else if let Some(reply) = super::dsr::dec_status(raw0, leading[1]) {
-				self.responses.push(reply.into_bytes());
+				self.reply(reply.into_bytes());
 			}
 			return;
 		}
 		if private && action == 'u' {
-			self
-				.responses
-				.push(format!("\x1b[?{}u", if self.kitty_keyboard { 1 } else { 0 }).into_bytes());
+			self.reply(format!("\x1b[?{}u", if self.kitty_keyboard { 1 } else { 0 }).into_bytes());
 			return;
 		}
 
@@ -405,18 +400,16 @@ impl Term {
 			}
 			'm' => self.sgr(params),
 			'n' => match raw0 {
-				5 => self.responses.push(b"\x1b[0n".to_vec()),
+				5 => self.reply(b"\x1b[0n".to_vec()),
 				6 => {
 					let (row, col) = self.reported_cursor();
-					self
-						.responses
-						.push(format!("\x1b[{row};{col}R").into_bytes());
+					self.reply(format!("\x1b[{row};{col}R").into_bytes());
 				}
 				_ => {}
 			},
 			// A VT525 with Sixel graphics, horizontal scrolling and ANSI color.
 			'c' if params.iter().all(|p| p.first().is_none_or(|&n| n == 0)) => {
-				self.responses.push(PRIMARY_DA.to_vec());
+				self.reply(PRIMARY_DA.to_vec());
 			}
 			't' if !private => self.window_op(leading[0], leading[1]),
 			'b' => {
@@ -507,6 +500,19 @@ impl Term {
 			self.cols - 1
 		};
 		(self.origin_column() + column - 1).min(last)
+	}
+
+	/// DECSCL: levels 61 to 65 soft-reset the terminal; the second
+	/// parameter picks 7-bit (1) or 8-bit (0, 2) controls, and level 61 has
+	/// only 7-bit ones. Poopterm stays a level 5 terminal.
+	fn select_conformance(&mut self, params: &(impl ParamList + ?Sized)) {
+		let level = params.get(0).map_or(0, |p| p[0]);
+		if !(61..=65).contains(&level) {
+			return;
+		}
+		self.soft_reset();
+		let controls = params.get(1).map_or(0, |p| p[0]);
+		self.eight_bit_controls = level > 61 && controls != 1;
 	}
 
 	fn soft_reset(&mut self) {

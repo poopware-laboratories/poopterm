@@ -5,6 +5,7 @@ mod alternate_screen_tests;
 mod alternate_scroll_tests;
 #[cfg(test)]
 mod bright_tests;
+pub(crate) mod c1;
 #[cfg(test)]
 mod cell_tests;
 mod charset;
@@ -21,6 +22,8 @@ mod clipboard_tests;
 #[cfg(test)]
 mod color_tests;
 mod colors;
+#[cfg(test)]
+mod eight_bit_controls_tests;
 #[cfg(test)]
 mod fuzz_tests;
 pub(crate) use colors::STACK_DEPTH;
@@ -424,6 +427,8 @@ pub(crate) struct Term {
 	/// DECNRCM (`CSI ? 42 h`): national replacement sets show their
 	/// characters.
 	pub(crate) national_mode: bool,
+	/// S8C1T: replies start with C1 controls (see [`c1`]).
+	pub(crate) eight_bit_controls: bool,
 	pub(crate) tab_stops: Vec<bool>,
 	pub(crate) attrs: u8,
 	pub(crate) bold: bool,
@@ -640,6 +645,7 @@ impl Term {
 			has_multicells: false,
 			charsets: Charsets::default(),
 			national_mode: false,
+			eight_bit_controls: false,
 			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
 			attrs: 0,
 			bold: false,

@@ -135,7 +135,7 @@ impl Term {
 				);
 			}
 			// Uploads need a file picker, which poopterm does not have.
-			"RequestUpload" => self.responses.push(b"abort\n".to_vec()),
+			"RequestUpload" => self.reply(b"abort\n".to_vec()),
 			_ => {}
 		}
 	}

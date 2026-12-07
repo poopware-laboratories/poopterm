@@ -31,9 +31,9 @@ impl Term {
 				Vec::new()
 			}
 		};
-		self
-			.responses
-			.extend(replies.into_iter().map(String::into_bytes));
+		for reply in replies {
+			self.reply(reply.into_bytes());
+		}
 	}
 
 	/// The control sequence (without `CSI`) that sets `setting`.
@@ -52,7 +52,7 @@ impl Term {
 				format!("{} q", steady - usize::from(self.cursor_blink))
 			}
 			// A VT525 (as primary DA says) with 7-bit controls.
-			b"\"p" => "65;1\"p".to_owned(),
+			b"\"p" => format!("65;{}\"p", 1 + u8::from(self.eight_bit_controls)),
 			b"\"q" => format!("{}\"q", u8::from(self.protected)),
 			b"*x" => format!("{}*x", self.attribute_extent),
 			b"t" => format!("{}t", self.rows),
