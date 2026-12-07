@@ -137,7 +137,8 @@ fn lower(ch: char) -> char {
 /// `CSI code[:shifted[:base]] [; modifiers[:event] [; text]] final`.
 fn sequence(flags: u8, event: &KittyKey, code: Code, kind: Kind) -> Vec<u8> {
 	let mut out = format!("\x1b[{}", code.number);
-	if flags & ALTERNATE_KEYS != 0 && code.class == Class::Text {
+	// Alternate keys are layout keys; the keypad has none.
+	if flags & ALTERNATE_KEYS != 0 && code.class == Class::Text && event.place != Place::Numpad {
 		out.push_str(&alternates(event, code.number));
 	}
 	let bits = modifier_bits(event, code.class, kind);

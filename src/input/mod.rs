@@ -15,6 +15,8 @@ pub(crate) mod keyboard_modes;
 mod keyboard_modes_tests;
 pub(crate) mod keypad;
 pub(crate) mod keys;
+#[cfg(test)]
+mod kitty_events_tests;
 pub(crate) mod kitty_key_codes;
 #[cfg(test)]
 mod kitty_key_codes_tests;
