@@ -219,3 +219,22 @@ fn ls2_and_ls3_hold_across_lines_until_another_shift() {
 		('─', '─', 'q')
 	);
 }
+
+#[test]
+fn a_single_shift_into_an_ascii_set_still_takes_one_character() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b(0\x1bNqq");
+	assert_eq!((t.grid[0][0].ch, t.grid[0][1].ch), ('q', '─'));
+	assert_eq!(t.charsets.single_shift, None);
+}
+
+#[test]
+fn an_escape_that_cuts_a_string_short_still_designates() {
+	// ESC ends an OSC or DCS string and starts its own sequence.
+	let mut t = terminal();
+	feed(&mut t, "\x1b]2;title\x1b(0q");
+	assert_eq!(t.charsets.sets[0], Charset::DecSpecial);
+	feed(&mut t, "\x1bP$q\x1b*>\x1bNa");
+	assert_eq!(t.charsets.sets[2], Charset::DecTechnical);
+	assert_eq!((t.grid[0][0].ch, t.grid[0][1].ch), ('─', 'α'));
+}

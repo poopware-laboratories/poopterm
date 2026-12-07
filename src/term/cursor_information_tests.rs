@@ -320,3 +320,13 @@ fn a_size_flag_on_a_94_character_set_restores_as_ascii() {
 	restore(&mut t, "1;1;1;@;@;@;0;2;A;0BBB");
 	assert_eq!(t.charsets.sets[0], crate::term::Charset::Ascii);
 }
+
+#[test]
+fn printing_uses_up_the_reported_single_shift() {
+	let mut t = terminal();
+	ask(&mut t, "\x1b*0\x1bN");
+	assert_eq!(report(&mut t), "1;1;1;@;@;B;0;2;@;BB0B");
+	ask(&mut t, "q");
+	assert_eq!(report(&mut t), "1;2;1;@;@;@;0;2;@;BB0B");
+	assert_eq!(t.grid[0][0].ch, '─');
+}
