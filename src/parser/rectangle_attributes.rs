@@ -111,22 +111,17 @@ impl Term {
 		} else {
 			changes(&codes)
 		};
-		let (start, end) = if self.origin_mode {
-			(self.left_margin, self.right_margin + 1)
-		} else {
-			(0, self.cols)
-		};
 		for y in rect.top..=rect.bottom {
-			// A stream runs through whole rows between its corners and skips
-			// cells nothing was written to.
+			// A stream runs through whole rows between its corners, in origin
+			// mode too, and skips cells nothing was written to.
 			let (from, to) = if self.rectangular_extent {
 				(rect.left, rect.right + 1)
 			} else {
-				let from = if y == rect.top { rect.left } else { start };
+				let from = if y == rect.top { rect.left } else { 0 };
 				let to = if y == rect.bottom {
 					rect.right + 1
 				} else {
-					end
+					self.cols
 				};
 				(from, to.min(self.grid.used(y)))
 			};

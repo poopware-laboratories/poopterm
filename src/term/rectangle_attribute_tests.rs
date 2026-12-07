@@ -346,9 +346,11 @@ fn deccara_set_then_reset_puts_colors_back() {
 }
 
 #[test]
-fn the_stream_extent_stays_between_the_margins_in_origin_mode() {
+fn the_stream_extent_runs_through_whole_rows_in_origin_mode() {
+	// esctest DECCARA_StreamTests respectsOriginMode: origin mode moves the
+	// corners, not the rows the stream runs through.
 	let op = "\x1b[?69h\x1b[1;4r\x1b[2;4s\x1b[?6h\x1b[1;2;2;1;4$r\x1b[?6l\x1b[?69l\x1b[r";
-	assert_eq!(underlined(op), ["..##.", ".#...", ".....", "....."]);
+	assert_eq!(underlined(op), ["..###", "##...", ".....", "....."]);
 }
 
 #[test]
