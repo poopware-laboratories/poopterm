@@ -313,3 +313,43 @@ fn narrowing_cuts_a_double_line_at_its_new_half() {
 	);
 	assert_eq!(sizes(&t)[0], LineSize::DoubleWidth);
 }
+
+#[test]
+fn single_rows_keep_the_full_width_once_another_row_is_double() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#6\r\n0123456789ab");
+	assert_eq!(text(&t)[1..3], ["0123456789", "ab"]);
+	feed(&mut t, "\x1b[2;1H\x1b[20C");
+	assert_eq!(t.cx, 9, "CUF reaches the edge");
+	feed(&mut t, "\x1b[1;1H\x1b[20C");
+	assert_eq!(
+		t.cx, 4,
+		"while the double row above still stops at its half"
+	);
+}
+
+#[test]
+fn a_decdhl_pair_holds_the_same_text_on_both_halves() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#3Big\r\n\x1b#4Big");
+	assert_eq!(text(&t)[..2], ["Big", "Big"]);
+	assert_eq!(
+		sizes(&t)[..2],
+		[LineSize::DoubleTop, LineSize::DoubleBottom]
+	);
+}
+
+#[test]
+fn insert_mode_pushes_characters_out_at_the_half() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#6abcde\r\x1b[4hXY");
+	assert_eq!(text(&t)[0], "XYabc");
+	assert_eq!(t.cx, 2);
+}
+
+#[test]
+fn ed_1_at_the_last_column_of_a_double_line_erases_it_whole() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#6\x1b[2;1H\x1b#6\x1b[2;5H\x1b[1J");
+	assert_eq!(sizes(&t)[..2], [LineSize::Single, LineSize::Single]);
+}
