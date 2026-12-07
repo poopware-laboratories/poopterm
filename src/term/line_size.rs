@@ -55,10 +55,22 @@ impl Term {
 	/// The last column row `y` holds: half the screen on double lines.
 	#[inline(always)]
 	pub(crate) fn row_end(&self, y: usize) -> usize {
-		if self.has_double_lines && self.grid.line_size(y) != LineSize::Single {
-			self.double_line_end()
+		if self.has_double_lines {
+			self.double_row_end(y)
 		} else {
 			self.cols - 1
+		}
+	}
+
+	/// [`Term::row_end`] once some row is double: kept out of line, since
+	/// most terminals never see one.
+	#[cold]
+	#[inline(never)]
+	fn double_row_end(&self, y: usize) -> usize {
+		if self.grid.line_size(y) == LineSize::Single {
+			self.cols - 1
+		} else {
+			self.double_line_end()
 		}
 	}
 }

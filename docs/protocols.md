@@ -190,6 +190,11 @@ with `font_path` or `POOPTERM_FONT`.
   DECCOLM (`?3`) works only after `?40`, as in xterm: it erases the
   screen (not with DECNCSM, `?95`), resets the margins and homes the
   cursor, and DECRQM reports the mode, but the window keeps its width.
+  Double-size lines (`ESC # 3`/`4` DECDHL halves, `ESC # 6` DECDWL,
+  `ESC # 5` DECSWL) hold half the columns: printing wraps, the cursor
+  stops and reports at the half, and a row turning double loses its
+  second half. Erasing a whole row with ED, DECALN and RIS make rows
+  single again; sizes scroll with their rows.
   Window moves, resizes and title reports are ignored on purpose, and so is
   DECRQCRA (`CSI * y`): its checksums would let any program read the
   screen back.

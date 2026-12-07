@@ -37,7 +37,11 @@ impl Term {
 		} else {
 			self.cols - 1
 		};
-		end.min(self.row_end(self.cy))
+		if self.has_double_lines {
+			end.min(self.row_end(self.cy))
+		} else {
+			end
+		}
 	}
 
 	/// The first row the cursor may reach moving up: the top margin from
