@@ -118,7 +118,7 @@ use crate::{
 		scale::{chrome, chrome_factor, chrome_scale, font_px},
 		search::find_matches,
 		search_controls::SearchControl,
-		selection::{CellPoint, GridGeometry, Selection},
+		selection::{CellPoint, Selection},
 		tabs::{
 			TabLayout, TabStripOptions, VerticalTabLayout, VerticalTabOptions, compact_sidebar_width,
 			sidebar_width, tab_layout_with_compaction,

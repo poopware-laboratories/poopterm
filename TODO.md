@@ -374,9 +374,6 @@ gain), `image` (wallpapers and iTerm2 inline images need JPEG and WebP), and `rf
 
 ## Protocol gaps
 
-- **Selecting on double-size lines.** Mouse positions still map to columns
-  one to one on DECDWL and DECDHL rows, which draw each column two cells
-  wide.
 - **Animated GIF inline images.** iTerm2 inline images show a GIF's first
   frame through our own decoder (`src/gif`), which already composes every
   frame with its delay and disposal; play them through the kitty
