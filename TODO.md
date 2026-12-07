@@ -374,11 +374,9 @@ gain), `image` (wallpapers and iTerm2 inline images need JPEG and WebP), and `rf
 
 ## Protocol gaps
 
-- **xterm.** Still missing, in the order planned: cursor blink ?12
-  (DECRQCRA stays unanswered: its checksums leak the screen); CIELab and CIELuv color
-  specifications; NEL inside left and right margins; national
-  replacement character sets (DECNRCM, `CSI ? 42 h`, DA1 9); double-size lines; S8C1T,
-  VT52 mode, DECCOLM and DECARM. vttest and esctest2 measure the result.
+- **Selecting on double-size lines.** Mouse positions still map to columns
+  one to one on DECDWL and DECDHL rows, which draw each column two cells
+  wide.
 - **Animated GIF inline images.** iTerm2 inline images show a GIF's first
   frame through our own decoder (`src/gif`), which already composes every
   frame with its delay and disposal; play them through the kitty
