@@ -162,6 +162,7 @@ impl Term {
 					5 => self.reverse_screen = enabled,
 					7 => self.auto_wrap = enabled,
 					45 => self.reverse_wrap = enabled,
+					42 => self.national_mode = enabled,
 					25 => self.cursor_visible = enabled,
 					12 => self.cursor_blink = enabled,
 					80 => self.sixel_scrolling = enabled,
@@ -457,6 +458,7 @@ impl Term {
 			1005 | 1006 | 1015 | 1016 => self.mouse_encoding.mode() == Some(mode),
 			2004 => self.bracketed_paste,
 			69 => self.lr_margin_mode,
+			42 => self.national_mode,
 			_ => {
 				return self
 					.stored_modes
@@ -470,7 +472,7 @@ impl Term {
 /// Primary DA: a VT525 (65) with Sixel graphics (4), selective erase (6),
 /// horizontal scrolling (21) and ANSI color (22), the extensions
 /// implemented in full.
-const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;21;22;28c";
+const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;9;21;22;28c";
 
 /// The crate version encoded as `major * 10000 + minor * 100 + patch`.
 fn version_number() -> u32 {
@@ -520,6 +522,7 @@ impl Term {
 		self.lr_margin_mode = false;
 		self.reset_lr_margins();
 		self.charsets = Charsets::default();
+		self.national_mode = false;
 		self.protected = false;
 		self.iso_guard = false;
 		self.reset_style();

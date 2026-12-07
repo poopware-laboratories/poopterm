@@ -155,7 +155,7 @@ fn decarm_stays_a_keyboard_mode() {
 #[test]
 fn a_soft_reset_keeps_stored_modes() {
 	let mut t = terminal();
-	assert_eq!(ask(&mut t, "\x1b[?42h\x1b[!p\x1b[?42$p"), ["\x1b[?42;1$y"]);
+	assert_eq!(ask(&mut t, "\x1b[?35h\x1b[!p\x1b[?35$p"), ["\x1b[?35;1$y"]);
 }
 
 #[test]

@@ -4,12 +4,11 @@ use crate::term::Term;
 
 /// DEC private modes kept only so programs read back what they set: DECSCLM
 /// (smooth scrolling, ?4), DECPFF and DECPEX (printer form feed and extent,
-/// ?18, ?19), DECHEBM (Hebrew keyboard, ?35) and DECNRCM (national
-/// replacement characters, ?42). All start reset.
+/// ?18, ?19) and DECHEBM (Hebrew keyboard, ?35). All start reset.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StoredModes(u8);
 
-const STORED: [u16; 5] = [4, 18, 19, 35, 42];
+const STORED: [u16; 4] = [4, 18, 19, 35];
 
 impl StoredModes {
 	fn bit(mode: u16) -> Option<u8> {
@@ -122,8 +121,9 @@ mod tests {
 		assert!(!modes.set(60, true));
 		assert_eq!(modes, StoredModes::default());
 		assert_eq!(modes.get(8), None);
-		assert!(modes.set(42, true));
-		assert_eq!((modes.get(42), modes.get(4)), (Some(true), Some(false)));
+		assert!(modes.set(35, true));
+		assert_eq!((modes.get(35), modes.get(4)), (Some(true), Some(false)));
+		assert!(!modes.set(42, true), "DECNRCM is a real mode now");
 	}
 
 	#[test]

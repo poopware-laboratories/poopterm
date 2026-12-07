@@ -330,3 +330,20 @@ fn printing_uses_up_the_reported_single_shift() {
 	assert_eq!(report(&mut t), "1;2;1;@;@;@;0;2;@;BB0B");
 	assert_eq!(t.grid[0][0].ch, '─');
 }
+
+#[test]
+fn national_sets_are_reported_and_restored() {
+	let mut t = terminal();
+	ask(&mut t, "\x1b(K\x1b)=\x1b*`\x1b+7");
+	let saved = report(&mut t);
+	assert_eq!(saved, "1;1;1;@;@;@;0;2;@;K=EH");
+	ask(&mut t, "\x1b[!p");
+	restore(&mut t, &saved);
+	assert_eq!(report(&mut t), saved);
+	restore(&mut t, "1;1;1;@;@;@;0;2;@;5f96");
+	assert_eq!(
+		report(&mut t),
+		"1;1;1;@;@;@;0;2;@;CRQE",
+		"alternative finals report the first"
+	);
+}

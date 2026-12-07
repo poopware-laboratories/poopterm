@@ -18,7 +18,21 @@ pub(crate) enum Charset {
 	DecTechnical,
 	/// ISO Latin-1 Supplemental, the one 96-character set here.
 	Latin1,
+	// National replacement sets (NRCS), shown while DECNRCM is set.
+	Finnish,
+	French,
+	FrenchCanadian,
+	German,
+	Italian,
+	NorwegianDanish,
+	Spanish,
+	Swedish,
+	Swiss,
 }
+
+/// The positions national sets replace, in [`national`]'s order.
+const NATIONAL_POSITIONS: [char; 12] =
+	['#', '@', '[', '\\', ']', '^', '_', '`', '{', '|', '}', '~'];
 
 /// Shown where a set has no character.
 const MISSING: char = '\u{2426}';
@@ -48,6 +62,15 @@ impl Charset {
 			(false, b"", b'<') | (false, b"%", b'5') => Self::DecSupplemental,
 			(false, b"", b'>') => Self::DecTechnical,
 			(true, b"", b'A') => Self::Latin1,
+			(false, b"", b'C' | b'5') => Self::Finnish,
+			(false, b"", b'R' | b'f') => Self::French,
+			(false, b"", b'Q' | b'9') => Self::FrenchCanadian,
+			(false, b"", b'K') => Self::German,
+			(false, b"", b'Y') => Self::Italian,
+			(false, b"", b'`' | b'E' | b'6') => Self::NorwegianDanish,
+			(false, b"", b'Z') => Self::Spanish,
+			(false, b"", b'H' | b'7') => Self::Swedish,
+			(false, b"", b'=') => Self::Swiss,
 			_ => return None,
 		})
 	}
@@ -66,11 +89,27 @@ impl Charset {
 			Self::Uk | Self::Latin1 => "A",
 			Self::DecSupplemental => "%5",
 			Self::DecTechnical => ">",
+			Self::Finnish => "C",
+			Self::French => "R",
+			Self::FrenchCanadian => "Q",
+			Self::German => "K",
+			Self::Italian => "Y",
+			Self::NorwegianDanish => "E",
+			Self::Spanish => "Z",
+			Self::Swedish => "H",
+			Self::Swiss => "=",
 		}
 	}
 
-	/// The character `c` (printable ASCII) shows in this set.
-	pub(crate) fn map(self, c: char) -> char {
+	/// The character `c` (printable ASCII) shows in this set. National sets
+	/// show ASCII unless `national` (DECNRCM) is set.
+	pub(crate) fn map(self, c: char, national_mode: bool) -> char {
+		if let Some(table) = national(self) {
+			return match NATIONAL_POSITIONS.iter().position(|&p| p == c) {
+				Some(i) if national_mode => table[i],
+				_ => c,
+			};
+		}
 		if !c.is_ascii_graphic() {
 			// Space, and anything past ASCII, stays; a 96-character set
 			// also has a character where space is.
@@ -93,8 +132,26 @@ impl Charset {
 			Self::DecSupplemental => supplemental(c),
 			Self::DecTechnical => TECHNICAL[c as usize - 0x21],
 			Self::Latin1 => char::from(c as u8 + 0x80),
+			_ => c,
 		}
 	}
+}
+
+/// What a national set shows at [`NATIONAL_POSITIONS`], from the VT220
+/// manual's tables.
+fn national(set: Charset) -> Option<[char; 12]> {
+	Some(match set {
+		Charset::Finnish => ['#', '@', 'Ä', 'Ö', 'Å', 'Ü', '_', 'é', 'ä', 'ö', 'å', 'ü'],
+		Charset::French => ['£', 'à', '°', 'ç', '§', '^', '_', '`', 'é', 'ù', 'è', '¨'],
+		Charset::FrenchCanadian => ['#', 'à', 'â', 'ç', 'ê', 'î', '_', 'ô', 'é', 'ù', 'è', 'û'],
+		Charset::German => ['#', '§', 'Ä', 'Ö', 'Ü', '^', '_', '`', 'ä', 'ö', 'ü', 'ß'],
+		Charset::Italian => ['£', '§', '°', 'ç', 'é', '^', '_', 'ù', 'à', 'ò', 'è', 'ì'],
+		Charset::NorwegianDanish => ['#', 'Ä', 'Æ', 'Ø', 'Å', 'Ü', '_', 'ä', 'æ', 'ø', 'å', 'ü'],
+		Charset::Spanish => ['£', '§', '¡', 'Ñ', '¿', '^', '_', '`', '°', 'ñ', 'ç', '~'],
+		Charset::Swedish => ['#', 'É', 'Ä', 'Ö', 'Å', 'Ü', '_', 'é', 'ä', 'ö', 'å', 'ü'],
+		Charset::Swiss => ['ù', 'à', 'é', 'ç', 'ê', 'î', 'è', 'ô', 'ä', 'ö', 'ü', 'û'],
+		_ => return None,
+	})
 }
 
 /// DEC Supplemental Graphic: Latin-1's upper half, where DEC differs.
@@ -164,10 +221,11 @@ impl Charsets {
 		(u8::from(self.single_shift.is_some()) | self.sets[usize::from(self.gl & 3)] as u8) != 0
 	}
 
-	/// The character `c` shows, using up a single shift.
-	pub(crate) fn translate(&mut self, c: char) -> char {
+	/// The character `c` shows, using up a single shift; `national` is
+	/// DECNRCM.
+	pub(crate) fn translate(&mut self, c: char, national: bool) -> char {
 		let set = self.single_shift.take().unwrap_or(self.gl);
-		self.sets[usize::from(set)].map(c)
+		self.sets[usize::from(set)].map(c, national)
 	}
 }
 
