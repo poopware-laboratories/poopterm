@@ -26,6 +26,9 @@ mod colors;
 mod eight_bit_controls_tests;
 #[cfg(test)]
 mod fuzz_tests;
+pub(crate) mod vt52;
+#[cfg(test)]
+mod vt52_tests;
 pub(crate) use colors::STACK_DEPTH;
 #[cfg(test)]
 mod conemu_tests;
@@ -429,6 +432,8 @@ pub(crate) struct Term {
 	pub(crate) national_mode: bool,
 	/// S8C1T: replies start with C1 controls (see [`c1`]).
 	pub(crate) eight_bit_controls: bool,
+	/// VT52 mode (DECANM reset) and its pending cursor address.
+	pub(crate) vt52: vt52::Vt52,
 	pub(crate) tab_stops: Vec<bool>,
 	pub(crate) attrs: u8,
 	pub(crate) bold: bool,
@@ -646,6 +651,7 @@ impl Term {
 			charsets: Charsets::default(),
 			national_mode: false,
 			eight_bit_controls: false,
+			vt52: vt52::Vt52::default(),
 			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
 			attrs: 0,
 			bold: false,

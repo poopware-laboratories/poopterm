@@ -855,6 +855,10 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b[?69h\x1b[3;7s",
 		b"\x1b[?69h\x1b[2;5s\x1b[1;9H",
 		b"\x1b[?69l",
+		// VT52 mode: cursor addresses are taken from printed text.
+		b"\x1b[?2l\x1bY\"%",
+		b"\x1bY!",
+		b"\x1bFq\x1bG\x1b<",
 		// Editing inside the margins: characters, lines, columns, DECBI
 		// and DECFI, SL and SR.
 		b"\x1b[2@\x1b[P\x1b[L\x1b[2M",
