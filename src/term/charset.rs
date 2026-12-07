@@ -6,9 +6,10 @@ use crate::parser::dec_graphic;
 
 /// A graphic set a designation can name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Charset {
 	#[default]
-	Ascii,
+	Ascii = 0,
 	/// DEC Special Graphic: line drawing.
 	DecSpecial,
 	/// The British set: `£` for `#`.
@@ -159,7 +160,8 @@ impl Charsets {
 	/// Whether printing must go through [`Charsets::translate`].
 	#[inline(always)]
 	pub(crate) fn translates(&self) -> bool {
-		self.single_shift.is_some() || self.sets[usize::from(self.gl)] != Charset::Ascii
+		// One test for both, without branches: ASCII is zero.
+		(u8::from(self.single_shift.is_some()) | self.sets[usize::from(self.gl & 3)] as u8) != 0
 	}
 
 	/// The character `c` shows, using up a single shift.
