@@ -131,6 +131,8 @@ mod soft_wrap_tests;
 pub(crate) mod status;
 #[cfg(test)]
 mod status_tests;
+#[cfg(test)]
+mod style_tests;
 mod sync;
 pub(crate) mod tab_style;
 #[cfg(test)]

@@ -242,7 +242,16 @@ fn attribute_rectangles_follow_origin_mode_and_clamping() {
 
 #[test]
 fn attribute_rectangles_ending_before_they_start_change_nothing() {
-	assert_eq!(underlined("\x1b[3;1;2;5;4$r\x1b[1;4;4;3;4$t"), ["....."; 4]);
+	assert_eq!(underlined("\x1b[3;1;2;5;4$r\x1b[2;4;2;3;4$t"), ["....."; 4]);
+	assert_eq!(underlined("\x1b[2*x\x1b[1;4;4;3;4$r"), ["....."; 4]);
+}
+
+#[test]
+fn a_stream_may_start_right_of_where_it_ends_on_a_later_row() {
+	assert_eq!(
+		underlined("\x1b[1;4;2;2;4$r"),
+		["...##", "##...", ".....", "....."]
+	);
 }
 
 #[test]
@@ -262,4 +271,134 @@ fn selective_erase_keeps_the_style_of_what_it_erases() {
 	let style = t.extras.style(t.grid[0][0].extra);
 	assert_eq!(style, style::BOLD | style::BRIGHTENED | style::INVERSE);
 	assert_eq!(t.grid[0][0].ch, ' ');
+}
+
+#[test]
+fn deccara_changes_both_halves_of_a_wide_character() {
+	let mut t = terminal(5, 1);
+	feed(&mut t, "\x1b[31m猫\x1b[m\x1b[1;1;1;2;1;7$r");
+	let (left, right) = (look(&t, 0, 0), look(&t, 1, 0));
+	assert_eq!((left.1, left.2, left.4), (right.1, right.2, right.4));
+	let expected = printed("\x1b[1;7;31m", 'x');
+	assert_eq!(
+		(left.1, left.2, left.4),
+		(expected.1, expected.2, expected.4)
+	);
+	assert_eq!(left.0, '猫');
+}
+
+#[test]
+fn deccara_keeps_marks_links_protection_and_underline_colors() {
+	let mut t = terminal(5, 1);
+	feed(
+		&mut t,
+		"\x1b]8;;https://a.example\x1b\\\x1b[1\"q\x1b[58;5;3me\u{301}",
+	);
+	feed(
+		&mut t,
+		"\x1b]8;;\x1b\\\x1b[0\"q\x1b[m\x1b[1;1;1;1;1;7$r\x1b[1;1;1;1;1$t",
+	);
+	let extra = t.grid[0][0].extra;
+	assert_eq!(t.extras.marks(extra), ['\u{301}']);
+	assert!(t.extras.hyperlink(extra) != 0 && t.extras.protected(extra));
+	assert!(t.extras.underline_color(extra).is_some());
+	assert_eq!(t.extras.style(extra), style::INVERSE);
+}
+
+#[test]
+fn underline_set_keeps_a_double_underline_and_reset_clears_it() {
+	let set = "\x1b[1;1;1;1;4$r";
+	assert_eq!(changed("\x1b[21m", set), printed("\x1b[21m", 'a'));
+	assert_eq!(changed("\x1b[21m", "\x1b[1;1;1;1;4$t"), printed("", 'a'));
+	assert_eq!(changed("\x1b[4:3m", "\x1b[1;1;1;1;24$r"), printed("", 'a'));
+}
+
+#[test]
+fn deccara_leaves_dim_italic_strike_and_overline_alone() {
+	for sgr in ["\x1b[3m", "\x1b[9m", "\x1b[53m", "\x1b[3;9;53m"] {
+		let mut expected_sgr = sgr.trim_end_matches('m').to_owned();
+		expected_sgr.push_str(";4;7m");
+		let op = "\x1b[1;1;1;1;4;7$r";
+		assert_eq!(changed(sgr, op), printed(&expected_sgr, 'a'), "{sgr:?}");
+	}
+}
+
+#[test]
+fn decrara_twice_puts_every_attribute_back() {
+	for before in [
+		"",
+		"\x1b[1;31m",
+		"\x1b[1;91m",
+		"\x1b[4;7;42m",
+		"\x1b[5;7;1;35m",
+	] {
+		let op = "\x1b[1;1;1;1;0$t\x1b[1;1;1;1;0$t";
+		assert_eq!(changed(before, op), printed(before, 'a'), "{before:?}");
+	}
+}
+
+#[test]
+fn deccara_set_then_reset_puts_colors_back() {
+	for before in ["\x1b[32m", "\x1b[38;5;5m", "\x1b[42;33m", "\x1b[92m"] {
+		let op = "\x1b[1;1;1;1;1;7$r\x1b[1;1;1;1;22;27$r";
+		assert_eq!(changed(before, op), printed(before, 'a'), "{before:?}");
+	}
+}
+
+#[test]
+fn the_stream_extent_stays_between_the_margins_in_origin_mode() {
+	let op = "\x1b[?69h\x1b[1;4r\x1b[2;4s\x1b[?6h\x1b[1;2;2;1;4$r\x1b[?6l\x1b[?69l\x1b[r";
+	assert_eq!(underlined(op), ["..##.", ".#...", ".....", "....."]);
+}
+
+#[test]
+fn the_stream_extent_on_one_row_runs_between_the_corners() {
+	assert_eq!(
+		underlined("\x1b[2;2;2;4;4$r"),
+		[".....", ".###.", ".....", "....."]
+	);
+	assert_eq!(
+		underlined("\x1b[4;5;4;5;4$r"),
+		[".....", ".....", ".....", "....#"]
+	);
+}
+
+#[test]
+fn attribute_changes_reach_rows_scrolled_into_view() {
+	let mut t = terminal(3, 2);
+	feed(&mut t, "abc\r\ndef\r\nghi\x1b[1;1;2;3;4$r");
+	assert!(
+		(0..3).all(|x| t.grid[0][x].attrs & UNDERLINE != 0 && t.grid[1][x].attrs & UNDERLINE != 0)
+	);
+	assert!(t.scrollback.len() == 1);
+}
+
+#[test]
+fn attribute_changes_apply_on_the_alternate_screen_only() {
+	let mut t = terminal(3, 1);
+	feed(&mut t, "abc\x1b[?1049hxyz\x1b[1;1;1;3;4$r\x1b[?1049l");
+	assert!((0..3).all(|x| t.grid[0][x].attrs & UNDERLINE == 0));
+}
+
+#[test]
+fn attribute_changes_split_across_reads_still_apply() {
+	let mut t = terminal(5, 1);
+	let mut parser = Parser::new();
+	feed(&mut t, "abc");
+	for chunk in ["\x1b[1;1;", "1;2;", "4$", "r\x1b[1;2;1;3;4", "$t"] {
+		parser.advance(&mut t, chunk.as_bytes());
+	}
+	let marks: Vec<bool> = (0..3)
+		.map(|x| t.grid[0][x].attrs & UNDERLINE != 0)
+		.collect();
+	assert_eq!(marks, [true, false, true]);
+}
+
+#[test]
+fn printing_over_changed_cells_uses_the_current_rendition() {
+	let mut t = terminal(5, 1);
+	feed(&mut t, "abc\x1b[1;1;1;3;1;4;7$r\x1b[Hx");
+	assert_eq!(look(&t, 0, 0), printed("", 'x'));
+	let bits = style::BOLD | style::BRIGHTENED | style::INVERSE;
+	assert_eq!(t.extras.style(t.grid[0][1].extra), bits);
 }
