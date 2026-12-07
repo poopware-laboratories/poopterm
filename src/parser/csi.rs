@@ -349,11 +349,19 @@ impl Term {
 				0 => {
 					let from = self.idx(self.cx, self.cy);
 					self.clear_range(from, self.rows * self.cols);
+					// Rows erased whole become single-width again.
+					let first = self.cy + usize::from(self.cx > 0);
+					self.grid.clear_line_sizes(first, self.rows);
 				}
-				1 => self.clear_range(0, self.idx(self.cx + 1, self.cy)),
+				1 => {
+					self.clear_range(0, self.idx(self.cx + 1, self.cy));
+					let whole = self.cx >= self.row_end(self.cy);
+					self.grid.clear_line_sizes(0, self.cy + usize::from(whole));
+				}
 				2 => {
 					self.clear_range(0, self.rows * self.cols);
 					self.clear_kitty_placements(false);
+					self.grid.clear_line_sizes(0, self.rows);
 				}
 				3 => self.clear_scrollback(),
 				_ => {}
@@ -494,7 +502,7 @@ impl Term {
 		let top = if self.origin_mode { self.scroll_top } else { 0 };
 		let column = self
 			.cx
-			.min(self.cols - 1)
+			.min(self.row_end(self.cy))
 			.saturating_sub(self.origin_column());
 		(self.cy - top + 1, column + 1)
 	}

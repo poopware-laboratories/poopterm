@@ -32,11 +32,12 @@ impl Term {
 	/// from at or left of it, else the screen's edge.
 	#[inline(always)]
 	pub(crate) fn line_end(&self) -> usize {
-		if self.cx <= self.right_margin {
+		let end = if self.cx <= self.right_margin {
 			self.right_margin
 		} else {
 			self.cols - 1
-		}
+		};
+		end.min(self.row_end(self.cy))
 	}
 
 	/// The first row the cursor may reach moving up: the top margin from

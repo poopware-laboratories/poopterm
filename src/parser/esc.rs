@@ -1,5 +1,5 @@
 //! Two-byte `ESC` sequences: charsets, index, reset and cursor save.
-use crate::term::{Cell, Term};
+use crate::term::{Cell, LineSize, Term};
 
 impl Term {
 	pub(super) fn apply_esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
@@ -14,8 +14,13 @@ impl Term {
 			return;
 		}
 		if intermediates == b"#" {
-			if byte == b'8' {
-				self.screen_alignment();
+			match byte {
+				b'3' => self.set_line_size(LineSize::DoubleTop),
+				b'4' => self.set_line_size(LineSize::DoubleBottom),
+				b'5' => self.set_line_size(LineSize::Single),
+				b'6' => self.set_line_size(LineSize::DoubleWidth),
+				b'8' => self.screen_alignment(),
+				_ => {}
 			}
 			return;
 		}
@@ -108,6 +113,7 @@ impl Term {
 			Cell::fill(row, cell);
 		}
 		self.grid.clear_wrapped();
+		self.grid.clear_line_sizes(0, self.rows);
 		self.scroll_top = 0;
 		self.scroll_bottom = self.rows - 1;
 		self.reset_lr_margins();
