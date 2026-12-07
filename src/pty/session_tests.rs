@@ -11,8 +11,12 @@ use std::{ffi::OsString, io::Read, os::unix::fs::PermissionsExt, sync::mpsc, tim
 
 /// A stand-in shell named `name` in a directory of its own: it prints its
 /// `$0`, arguments, directory and the terminal's variables, one per line.
+/// Each call gets a new directory, so tests running at once never rewrite
+/// a script another one is executing (which fails with ETXTBSY).
 fn fake_shell(name: &str) -> PathBuf {
-	let dir = std::env::temp_dir().join(format!("poopterm-shell-{}-{name}", std::process::id()));
+	static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+	let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+	let dir = std::env::temp_dir().join(format!("poopterm-shell-{}-{n}-{name}", std::process::id()));
 	std::fs::create_dir_all(&dir).unwrap();
 	let shell = dir.join(name);
 	let script = concat!(
@@ -164,6 +168,20 @@ fn bash_with_integration_reads_its_rcfile_interactively() {
 	let env = term_env("xterm", &[("POOPTERM_BASH_RCFILE", "/tmp/poopterm-rc")]);
 	let lines = run(&shell, &env, &here());
 	assert_eq!(value(&lines, "args"), "--rcfile /tmp/poopterm-rc -i");
+}
+
+#[test]
+fn every_stand_in_shell_has_a_directory_of_its_own() {
+	// Two tests may both want a `bash`; the second must not rewrite the
+	// first's script while it runs.
+	let (first, second) = (fake_shell("bash"), fake_shell("bash"));
+	assert_ne!(first.parent(), second.parent());
+	assert_eq!(
+		first.file_name(),
+		second.file_name(),
+		"the name stays, for $0"
+	);
+	assert!(first.exists() && second.exists());
 }
 
 #[test]
