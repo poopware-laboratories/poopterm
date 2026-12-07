@@ -195,3 +195,121 @@ fn a_one_column_screen_still_prints() {
 	feed(&mut t, "\x1b#6ab");
 	assert_eq!(text(&t), ["a", "b"]);
 }
+
+#[test]
+fn reverse_wrap_lands_on_the_last_column_of_a_double_line_above() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#6\r\n\x08x");
+	assert_eq!(
+		(t.cx, t.cy),
+		(4, 0),
+		"the line's last column, after printing x there"
+	);
+	assert_eq!(text(&t)[0], "    x");
+}
+
+#[test]
+fn tabs_stop_at_the_half() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#6\t\t\tx");
+	assert_eq!(text(&t)[0], "    x");
+}
+
+#[test]
+fn a_wide_character_cut_by_the_half_is_erased_whole() {
+	let mut t = terminal();
+	feed(&mut t, "abcd猫xy\r\x1b#6");
+	assert_eq!(text(&t)[0], "abcd");
+	assert_eq!(t.grid[0][4].width, 1, "no lone left half");
+}
+
+#[test]
+fn margins_and_the_half_both_limit_a_line() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?69h\x1b[2;9s\x1b[1;2H\x1b#6abcdef");
+	assert_eq!(
+		text(&t)[..2],
+		[" abcd", " ef"],
+		"the half comes before the right margin"
+	);
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?69h\x1b[1;3s\x1b[1;1H\x1b#6abcd");
+	assert_eq!(
+		text(&t)[..2],
+		["abc", "d"],
+		"the right margin comes before the half"
+	);
+}
+
+#[test]
+fn origin_mode_reports_from_the_margins_within_the_half() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[2;4r\x1b[?6h\x1b[2;1H\x1b#6\x1b[2;10H");
+	assert_eq!(cpr(&mut t), "\x1b[2;5R");
+}
+
+#[test]
+fn each_screen_keeps_its_own_line_sizes() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#6\x1b[?1049h");
+	assert_eq!(
+		sizes(&t),
+		[LineSize::Single; 4],
+		"the alternate screen starts single"
+	);
+	feed(&mut t, "\x1b[3;1H\x1b#3\x1b[?1049l");
+	assert_eq!(sizes(&t)[0], LineSize::DoubleWidth);
+	assert_eq!(sizes(&t)[2], LineSize::Single);
+}
+
+#[test]
+fn scrolling_inside_a_region_moves_sizes_only_there() {
+	let mut t = terminal();
+	feed(
+		&mut t,
+		"\x1b#6\x1b[2;1H\x1b#3\x1b[3;1H\x1b#4\x1b[2;3r\x1b[3;1H\n",
+	);
+	assert_eq!(
+		sizes(&t),
+		[
+			LineSize::DoubleWidth,
+			LineSize::DoubleBottom,
+			LineSize::Single,
+			LineSize::Single
+		]
+	);
+	feed(&mut t, "\x1b[2;1H\x1bM");
+	assert_eq!(sizes(&t)[1..3], [LineSize::Single, LineSize::DoubleBottom]);
+}
+
+#[test]
+fn resizing_keeps_the_sizes_of_the_rows_kept() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#6\x1b[2;1H\x1b#3");
+	t.resize(12, 3);
+	assert_eq!(sizes(&t)[..2], [LineSize::DoubleWidth, LineSize::DoubleTop]);
+	assert_eq!(sizes(&t)[2], LineSize::Single);
+}
+
+#[test]
+fn the_escapes_split_across_reads_still_apply() {
+	let mut t = terminal();
+	let mut parser = Parser::new();
+	parser.advance(&mut t, b"\x1b");
+	parser.advance(&mut t, b"#");
+	parser.advance(&mut t, b"6");
+	assert_eq!(sizes(&t)[0], LineSize::DoubleWidth);
+}
+
+#[test]
+fn narrowing_cuts_a_double_line_at_its_new_half() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b#6abcde\x1b[2;1Hsingle");
+	t.resize(6, 4);
+	assert_eq!(
+		text(&t)[..2],
+		["abc", "single"],
+		"the single line is cut at the edge only"
+	);
+	assert_eq!(sizes(&t)[0], LineSize::DoubleWidth);
+}

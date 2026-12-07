@@ -409,7 +409,7 @@ impl Term {
 		let start = self.line_start();
 		if self.cx == start && self.reverse_wrap && self.auto_wrap && self.cy > top {
 			self.cy -= 1;
-			self.cx = self.right_margin;
+			self.cx = self.right_margin.min(self.row_end(self.cy));
 		} else if self.cx > start {
 			self.cx -= 1;
 		}

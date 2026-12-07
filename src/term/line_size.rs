@@ -32,6 +32,20 @@ impl Term {
 		}
 	}
 
+	/// After a resize: double lines lose what lies past their new half.
+	pub(crate) fn cut_double_lines(&mut self) {
+		if !self.has_double_lines {
+			return;
+		}
+		let half = self.double_line_end() + 1;
+		for y in 0..self.rows {
+			if self.grid.line_size(y) != LineSize::Single {
+				self.clear_row(y, half, self.cols);
+				self.repair_wide_rows(y, y + 1);
+			}
+		}
+	}
+
 	/// The last column a double line holds.
 	#[inline]
 	pub(crate) fn double_line_end(&self) -> usize {
