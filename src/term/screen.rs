@@ -103,7 +103,55 @@ impl Term {
 		};
 	}
 
-	pub(crate) fn alternate_screen(&mut self, enabled: bool) {
+	/// DECSET and DECRST 47, 1047 and 1049. 47 switches screens and keeps
+	/// the alternate screen's text for the next switch; 1047 clears it when
+	/// leaving; 1049 saves the cursor as DECSC does, clears the alternate
+	/// screen and homes the cursor on entering, and restores the cursor on
+	/// leaving. 47 and 1047 leave the cursor where it is.
+	pub(crate) fn switch_screen(&mut self, mode: u16, enabled: bool) {
+		let alternate = self.primary_screen.is_some();
+		match (mode, enabled) {
+			(_, true) if alternate => {}
+			(1049, true) => {
+				self.save_cursor();
+				self.kept_alternate = None;
+				self.alternate_screen(true);
+			}
+			(_, true) => {
+				let (cx, cy) = (self.cx, self.cy);
+				let kept = self.kept_alternate.take();
+				self.alternate_screen(true);
+				if let Some(mut kept) = kept {
+					kept.resize(self.cols, self.rows, self.blank());
+					kept.sync_pad(self.padding());
+					self.grid = kept;
+				}
+				(self.cx, self.cy) = (cx, cy);
+			}
+			(_, false) if !alternate => {}
+			(1049, false) => {
+				self.alternate_screen(false);
+				// The position and pending wrap the main screen kept follow
+				// reflow; the rest comes from DECSC.
+				let (cx, cy, wrap) = (self.cx, self.cy, self.wrap_pending);
+				self.restore_cursor();
+				(self.cx, self.cy, self.wrap_pending) = (cx, cy, wrap);
+			}
+			(_, false) => {
+				let (cx, cy, fg, bg) = (self.cx, self.cy, self.fg, self.bg);
+				let grid = self.alternate_screen(false);
+				if mode == 47 {
+					self.kept_alternate = grid;
+				}
+				(self.cx, self.cy, self.fg, self.bg) = (cx, cy, fg, bg);
+			}
+		}
+	}
+
+	/// Switches to the alternate screen, cleared, or back to the main one,
+	/// returning the alternate screen it left. Each screen has its own saved
+	/// cursor.
+	pub(crate) fn alternate_screen(&mut self, enabled: bool) -> Option<Grid> {
 		if enabled && self.primary_screen.is_none() {
 			self.primary_images = std::mem::take(&mut self.images);
 			self.primary_modes = Some((
@@ -128,9 +176,12 @@ impl Term {
 			self.cx = 0;
 			self.cy = 0;
 			self.scroll_offset = 0;
+			std::mem::swap(&mut self.saved_cursor, &mut self.other_saved_cursor);
+			None
 		} else if !enabled && let Some((grid, cx, cy, fg, bg)) = self.primary_screen.take() {
 			self.images = std::mem::take(&mut self.primary_images);
-			self.grid = grid;
+			std::mem::swap(&mut self.saved_cursor, &mut self.other_saved_cursor);
+			let alternate = std::mem::replace(&mut self.grid, grid);
 			self.cx = cx;
 			self.cy = cy;
 			self.fg = fg;
@@ -143,6 +194,9 @@ impl Term {
 			}
 			self.scroll_offset = 0;
 			self.repair_wide_rows(0, self.rows);
+			Some(alternate)
+		} else {
+			None
 		}
 	}
 

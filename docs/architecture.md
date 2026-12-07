@@ -80,8 +80,12 @@ deadlock, so debug builds track held locks and panic instead.
   `Term::snapshot` hands the renderer the frozen frame until the end marker
   or a 250 ms timeout, so it never shows a half-drawn screen. The copy is
   one screen, whatever the history holds.
-- The alternate screen swaps in a fresh `Grid` and keeps the primary one in
-  `primary_screen`.
+- The alternate screen swaps in a `Grid` and keeps the primary one in
+  `primary_screen`. As in xterm, 47 keeps the alternate text in
+  `kept_alternate` for the next 47 or 1047, 1047 clears it when leaving,
+  and 1049 saves and restores the cursor as DECSC does; 47 and 1047 leave
+  the cursor where it is. Each screen has its own DECSC slot
+  (`other_saved_cursor` holds the hidden one's).
 - **Reflow.** Auto-wrap marks the row it leaves as continuing on the next
   (beside the used end in the grid, per line in the scrollback); erasing
   through a row's last column, DECALN and wrapping inside left and right

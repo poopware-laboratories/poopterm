@@ -39,6 +39,21 @@ impl Term {
 			*saved_fg = lookup(fg, *saved_fg);
 			*saved_bg = lookup(bg, *saved_bg);
 		}
+		for row in self
+			.kept_alternate
+			.iter_mut()
+			.flat_map(|grid| grid.iter_mut())
+		{
+			recolor(row);
+		}
+		// Colors DECSC saved follow too, on both screens.
+		for saved in [&mut self.saved_cursor, &mut self.other_saved_cursor]
+			.into_iter()
+			.flatten()
+		{
+			saved.fg = lookup(fg, saved.fg);
+			saved.bg = lookup(bg, saved.bg);
+		}
 		self.fg = lookup(fg, self.fg);
 		self.sgr_fg = lookup(fg, self.sgr_fg);
 		self.bg = lookup(bg, self.bg);
