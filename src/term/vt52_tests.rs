@@ -303,3 +303,43 @@ fn unknown_and_intermediate_escapes_change_nothing() {
 	feed(&mut t, "\x1b Y\"\"");
 	assert_eq!(text(&t)[2], "    \"\"");
 }
+
+#[test]
+fn other_modes_in_the_same_sequence_still_apply() {
+	for sequence in ["\x1b[?2;7l", "\x1b[?7;2l"] {
+		let mut t = terminal();
+		feed(&mut t, sequence);
+		assert!(t.vt52.on, "{sequence:?}");
+		assert!(!t.auto_wrap, "{sequence:?}");
+	}
+}
+
+#[test]
+fn an_address_in_the_middle_of_text_moves_between_its_halves() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?2lab\x1bY\"%cd\x1bY  e");
+	assert_eq!(text(&t), ["eb", "", "     cd", ""]);
+	assert_eq!((t.cx, t.cy), (1, 0));
+}
+
+#[test]
+fn reverse_line_feed_below_the_top_only_moves_up() {
+	let mut t = terminal();
+	feed(&mut t, "a\r\nb\r\nc\x1b[?2l\x1bI\x1bI");
+	assert_eq!((t.cx, t.cy), (1, 0));
+	assert_eq!(text(&t), ["a", "b", "c", ""]);
+}
+
+#[test]
+fn line_feeds_at_the_bottom_still_scroll() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?2l\x1bY# last\n\rnew");
+	assert_eq!(text(&t), ["", "", "last", "new"]);
+}
+
+#[test]
+fn identify_does_not_answer_in_ansi_mode_or_after_leaving() {
+	let mut t = terminal();
+	feed(&mut t, "\x1bZ\x1b[?2l\x1b<\x1bZ");
+	assert!(t.responses.iter().all(|reply| reply != b"\x1b/Z"));
+}
