@@ -210,3 +210,22 @@ fn enter_tab_and_backspace_release_only_with_all_keys_and_event_types() {
 		);
 	}
 }
+
+#[test]
+fn hyper_and_meta_releases_clear_their_own_bits() {
+	let flags = ALL_KEYS | EVENT_TYPES;
+	let hyper = Key::Named(NamedKey::Hyper);
+	assert_eq!(
+		bytes(flags, &event(&hyper, CTRL, Kind::Release)),
+		"\x1b[57445;5:3u"
+	);
+	assert_eq!(
+		bytes(flags, &event(&hyper, CTRL, Kind::Press)),
+		"\x1b[57445;21u"
+	);
+	let meta = KittyKey {
+		place: Place::Right,
+		..event(&Key::Named(NamedKey::Meta), NONE, Kind::Release)
+	};
+	assert_eq!(bytes(flags, &meta), "\x1b[57452;1:3u");
+}
