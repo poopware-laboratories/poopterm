@@ -328,3 +328,92 @@ fn deccra_copies_scaled_text_as_plain_characters() {
 		"the source stays scaled"
 	);
 }
+
+#[test]
+fn decfra_protects_what_it_fills_while_decsca_is_on() {
+	let mut t = letters();
+	feed(&mut t, "\x1b[1\"q\x1b[88;1;1;1;2$x\x1b[0\"q\x1b[1;1;1;5${");
+	assert_eq!(screen(&t)[0], "XX   ");
+}
+
+#[test]
+fn rectangles_keep_a_pending_wrap() {
+	for op in [
+		"\x1b[88;3;1;3;5$x",
+		"\x1b[3;1;3;5$z",
+		"\x1b[3;1;3;5${",
+		"\x1b[1;1;1;5;1;3;1;1$v",
+	] {
+		let mut t = terminal(5, 3);
+		feed(&mut t, &format!("abcde{op}f"));
+		assert_eq!(screen(&t)[1], "f    ", "{op:?}");
+	}
+}
+
+#[test]
+fn rectangles_remove_sixel_images_they_cover() {
+	for op in [
+		"\x1b[88;1;1;1;1$x",
+		"\x1b[1;1;1;1$z",
+		"\x1b[2;1;2;1;1;1;1;1$v",
+	] {
+		let mut t = terminal(5, 3);
+		feed(&mut t, "\x1bPq#0;2;0;0;0~-\x1b\\");
+		assert_eq!(t.images.len(), 1);
+		feed(&mut t, op);
+		assert!(t.images.is_empty(), "{op:?}");
+	}
+}
+
+#[test]
+fn rectangles_away_from_an_image_leave_it() {
+	let mut t = terminal(5, 3);
+	feed(
+		&mut t,
+		"\x1bPq#0;2;0;0;0~-\x1b\\\x1b[88;3;3;3;5$x\x1b[3;3;3;5$z",
+	);
+	assert_eq!(t.images.len(), 1);
+}
+
+#[test]
+fn decfra_over_part_of_scaled_text_removes_all_of_it() {
+	let mut t = terminal(6, 3);
+	feed(&mut t, "\x1b]66;s=2;W\x07\x1b[88;2;2;2;2$x");
+	assert_eq!(t.grid[1][1].ch, 'X');
+	assert!((0..2).all(|y| (0..6).all(|x| t.extras.multicell(t.grid[y][x].extra).is_none())));
+	assert_eq!(screen(&t)[0], "      ");
+}
+
+#[test]
+fn deccra_carries_hyperlinks_and_underline_colors() {
+	let mut t = terminal(5, 2);
+	feed(
+		&mut t,
+		"\x1b]8;;https://example.com\x1b\\\x1b[58;5;1ma\x1b]8;;\x1b\\\x1b[59m",
+	);
+	feed(&mut t, "\x1b[1;1;1;1;1;2;5;1$v");
+	let (source, copy) = (t.grid[0][0].extra, t.grid[1][4].extra);
+	assert_eq!(copy, source);
+	assert_ne!(t.extras.hyperlink(copy), 0);
+	assert!(t.extras.underline_color(copy).is_some());
+}
+
+#[test]
+fn deccra_keeps_the_copy_inside_the_margins_in_origin_mode() {
+	let mut t = letters();
+	feed(
+		&mut t,
+		"\x1b[?69h\x1b[2;3r\x1b[2;4s\x1b[?6h\x1b[1;1;2;3;1;2;2;1$v",
+	);
+	assert_eq!(screen(&t), ["abcde", "fghij", "klgho", "pqrst"]);
+}
+
+#[test]
+fn rectangles_split_across_reads_still_apply() {
+	let mut t = letters();
+	let mut parser = Parser::new();
+	for chunk in ["\x1b[88;1", ";1;1;", "2$", "x\x1b[2;1", ";2;2$", "z"] {
+		parser.advance(&mut t, chunk.as_bytes());
+	}
+	assert_eq!(screen(&t), ["XXcde", "  hij", "klmno", "pqrst"]);
+}
