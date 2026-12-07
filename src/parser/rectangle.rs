@@ -21,6 +21,13 @@ impl Term {
 	/// the screen (or the margins, in origin mode) a value means the last row
 	/// or column. `None` when the rectangle ends before it starts.
 	pub(super) fn rectangle(&self, params: &(impl ParamList + ?Sized), first: usize) -> Option<Rect> {
+		let rect = self.corners(params, first);
+		(rect.top <= rect.bottom && rect.left <= rect.right).then_some(rect)
+	}
+
+	/// The corners of [`Self::rectangle`], whether or not they make one: a
+	/// stream may start right of where it ends on a later row.
+	pub(super) fn corners(&self, params: &(impl ParamList + ?Sized), first: usize) -> Rect {
 		let value = |i: usize| params.get(first + i).map_or(0, |p| usize::from(p[0]));
 		let (top, left, last_row, last_col) = if self.origin_mode {
 			(
@@ -36,13 +43,12 @@ impl Term {
 			0 => default,
 			value => (origin + value - 1).min(last),
 		};
-		let rect = Rect {
+		Rect {
 			top: corner(value(0), top, last_row, top),
 			left: corner(value(1), left, last_col, left),
 			bottom: corner(value(2), top, last_row, last_row),
 			right: corner(value(3), left, last_col, last_col),
-		};
-		(rect.top <= rect.bottom && rect.left <= rect.right).then_some(rect)
+		}
 	}
 
 	/// DECFRA: fills the rectangle with `ch` (a printable Latin-1 code; 0
