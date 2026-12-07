@@ -25,6 +25,8 @@ mod colors;
 #[cfg(test)]
 mod eight_bit_controls_tests;
 #[cfg(test)]
+mod column_mode_tests;
+#[cfg(test)]
 mod fuzz_tests;
 pub(crate) mod vt52;
 #[cfg(test)]
@@ -432,8 +434,18 @@ pub(crate) struct Term {
 	pub(crate) national_mode: bool,
 	/// S8C1T: replies start with C1 controls (see [`c1`]).
 	pub(crate) eight_bit_controls: bool,
+<<<<<<< HEAD
 	/// VT52 mode (DECANM reset) and its pending cursor address.
 	pub(crate) vt52: vt52::Vt52,
+=======
+	/// DECCOLM (`?3`): 132-column mode was selected. The window keeps its
+	/// size; only DEC's effects on the screen apply.
+	pub(crate) wide_columns: bool,
+	/// `?40`: DECCOLM may switch columns at all.
+	pub(crate) column_switching: bool,
+	/// DECNCSM (`?95`): DECCOLM leaves the screen's text alone.
+	pub(crate) keep_text_on_columns: bool,
+>>>>>>> 0c71e52 (feat(parser): apply DECCOLM's screen effects behind mode 40)
 	pub(crate) tab_stops: Vec<bool>,
 	pub(crate) attrs: u8,
 	pub(crate) bold: bool,
@@ -651,7 +663,13 @@ impl Term {
 			charsets: Charsets::default(),
 			national_mode: false,
 			eight_bit_controls: false,
+<<<<<<< HEAD
 			vt52: vt52::Vt52::default(),
+=======
+			wide_columns: false,
+			column_switching: false,
+			keep_text_on_columns: false,
+>>>>>>> 0c71e52 (feat(parser): apply DECCOLM's screen effects behind mode 40)
 			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
 			attrs: 0,
 			bold: false,

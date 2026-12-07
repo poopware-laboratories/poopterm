@@ -160,8 +160,14 @@ impl Term {
 					7 => self.auto_wrap = enabled,
 					45 => self.reverse_wrap = enabled,
 					42 => self.national_mode = enabled,
+<<<<<<< HEAD
 					// DECANM: reset enters VT52 mode; only `ESC <` leaves it.
 					2 => self.vt52.on |= !enabled,
+=======
+					3 => self.select_columns(enabled),
+					40 => self.column_switching = enabled,
+					95 => self.keep_text_on_columns = enabled,
+>>>>>>> 0c71e52 (feat(parser): apply DECCOLM's screen effects behind mode 40)
 					25 => self.cursor_visible = enabled,
 					12 => self.cursor_blink = enabled,
 					80 => self.sixel_scrolling = enabled,
@@ -454,7 +460,13 @@ impl Term {
 			2004 => self.bracketed_paste,
 			69 => self.lr_margin_mode,
 			42 => self.national_mode,
+<<<<<<< HEAD
 			2 => !self.vt52.on,
+=======
+			3 => self.wide_columns,
+			40 => self.column_switching,
+			95 => self.keep_text_on_columns,
+>>>>>>> 0c71e52 (feat(parser): apply DECCOLM's screen effects behind mode 40)
 			_ => {
 				return self
 					.stored_modes
