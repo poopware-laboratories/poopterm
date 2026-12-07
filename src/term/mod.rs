@@ -13,8 +13,6 @@ mod charset;
 #[path = "charset_sequence_tests.rs"]
 mod charset_sequence_tests;
 #[cfg(test)]
-mod eight_bit_controls_tests;
-#[cfg(test)]
 mod clear_row_tests;
 #[cfg(test)]
 mod click_events_tests;
@@ -24,6 +22,8 @@ mod clipboard_tests;
 #[cfg(test)]
 mod color_tests;
 mod colors;
+#[cfg(test)]
+mod eight_bit_controls_tests;
 #[cfg(test)]
 mod fuzz_tests;
 pub(crate) use colors::STACK_DEPTH;
