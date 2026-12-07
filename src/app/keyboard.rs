@@ -400,25 +400,21 @@ impl App {
 	}
 }
 
-/// The key winit reported, with what the kitty keyboard encoder needs.
+/// The key winit reported, with what the kitty keyboard encoder needs; the
+/// on-screen keyboard's Return comes as a character. iOS has no key
+/// without modifiers.
 fn typed(event: &KeyEvent) -> Typed {
-	// pr-check: window glue: reads winit's key event; iOS has no key without modifiers
+	// pr-check: window glue: reads the fields of winit's key event
 	#[cfg(not(target_os = "ios"))]
-	let unshifted = {
-		use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-		Some(event.key_without_modifiers())
-	};
+	let unshifted = Some(
+		winit::platform::modifier_supplement::KeyEventExtModifierSupplement::key_without_modifiers(
+			event,
+		),
+	);
 	#[cfg(target_os = "ios")]
 	let unshifted = None;
-	let place = Place::of(event.location);
-	// The on-screen keyboard's Return comes as a character.
 	let key = crate::input::commit::soft_key(event.logical_key.clone());
-	Typed::new(
-		key,
-		unshifted,
-		base_of(event.physical_key),
-		place,
-		event.text.clone(),
-	)
+	let (base, place) = (base_of(event.physical_key), Place::of(event.location));
+	Typed::new(key, unshifted, base, place, event.text.clone())
 	// pr-check: end window glue
 }

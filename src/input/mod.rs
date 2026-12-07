@@ -21,6 +21,8 @@ mod kitty_key_codes_tests;
 pub(crate) mod kitty_keys;
 #[cfg(test)]
 mod kitty_keys_tests;
+#[cfg(test)]
+mod kitty_legacy_tests;
 pub(crate) mod modify;
 #[cfg(test)]
 mod modify_tests;
