@@ -217,3 +217,29 @@ fn style_of_an_unknown_extra_is_none() {
 	assert_eq!(extras.style(u16::MAX), 0);
 	assert_eq!(extras.with_style(u16::MAX, style::BOLD), None);
 }
+
+#[test]
+fn links_with_and_without_a_style_get_stable_ids() {
+	let mut t = terminal();
+	let link = "\x1b]8;;https://a.example\x1b\\";
+	feed(
+		&mut t,
+		&format!("{link}a\x1b[7mb\x1b[27mc\x1b[7md\x1b]8;;\x1b\\"),
+	);
+	let ids: Vec<u16> = (0..4).map(|x| t.grid[0][x].extra).collect();
+	assert_eq!((ids[0], ids[1]), (ids[2], ids[3]));
+	assert_ne!(ids[0], ids[1]);
+	assert_eq!(t.extras.hyperlink(ids[1]), t.extras.hyperlink(ids[0]));
+}
+
+#[test]
+fn styles_of_other_extras_leave_the_plain_cache_alone() {
+	let mut extras = crate::term::Extras::default();
+	let marked = extras.with_mark(0, '\u{301}').unwrap();
+	let styled = extras.with_style(marked, style::BOLD).unwrap();
+	assert_eq!(extras.remembered_style(style::BOLD), None);
+	let plain = extras.with_style(0, style::BOLD).unwrap();
+	assert_ne!(plain, styled);
+	assert_eq!(extras.remembered_style(style::BOLD), Some(plain));
+	assert_eq!(extras.remembered_style(8), None, "out of range");
+}

@@ -493,3 +493,43 @@ fn reflowed_lines_keep_their_changed_style() {
 		"{styles:?}"
 	);
 }
+
+#[test]
+fn attribute_changes_copy_the_extras_a_clone_shares() {
+	let mut t = terminal(5, 1);
+	feed(&mut t, "\x1b[4mab");
+	let before = t.clone();
+	feed(&mut t, "\x1b[1;1;1;2;7$r");
+	assert_eq!(before.extras.style(before.grid[0][0].extra), 0);
+	assert_eq!(before.grid[0][0], printed_cell("\x1b[4m"));
+	assert_eq!(t.extras.style(t.grid[0][0].extra), style::INVERSE);
+}
+
+/// The whole cell `sgr` prints `a` as.
+fn printed_cell(sgr: &str) -> crate::term::Cell {
+	let mut t = terminal(5, 4);
+	feed(&mut t, &format!("{sgr}a"));
+	t.grid[0][0]
+}
+
+#[test]
+fn attribute_codes_with_subparameters_count_by_their_first_value() {
+	assert_eq!(changed("", "\x1b[1;1;1;1;4:3$r"), printed("\x1b[4m", 'a'));
+	assert_eq!(changed("\x1b[4m", "\x1b[1;1;1;1;4:0$t"), printed("", 'a'));
+}
+
+#[test]
+fn empty_corners_with_attributes_change_the_whole_screen() {
+	// The stream skips the end of the third row, where nothing was written.
+	assert_eq!(
+		underlined("\x1b[;;;;4$r"),
+		["#####", "#####", "###..", "#####"]
+	);
+	assert_eq!(underlined("\x1b[2*x\x1b[0;0;0;0;4$r"), ["#####"; 4]);
+}
+
+#[test]
+fn decrara_streams_reverse_through_whole_rows() {
+	let op = "\x1b[1;1;4;5;4$r\x1b[1;3;2;2;4$t";
+	assert_eq!(underlined(op), ["##...", "..###", "###..", "#####"]);
+}
