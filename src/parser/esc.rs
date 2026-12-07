@@ -6,10 +6,7 @@ impl Term {
 		if ignore {
 			return;
 		}
-		if matches!(intermediates, b"(" | b")") {
-			if matches!(byte, b'0' | b'B') {
-				self.charsets[usize::from(intermediates == b")")] = byte == b'0';
-			}
+		if self.charsets.designate(intermediates, byte) {
 			return;
 		}
 		if intermediates == b"#" {
@@ -22,7 +19,11 @@ impl Term {
 			return;
 		}
 		// ST (`ESC \`) only ends a string, so it keeps a pending wrap.
-		if !matches!(byte, b'7' | b'8' | b'=' | b'>' | b'\\') {
+		// Shifts change only what the next characters show.
+		if !matches!(
+			byte,
+			b'7' | b'8' | b'=' | b'>' | b'\\' | b'n' | b'o' | b'~' | b'}' | b'|' | b'N' | b'O'
+		) {
 			self.wrap_pending = false;
 		}
 		match byte {
@@ -62,6 +63,15 @@ impl Term {
 			// SPA and EPA: start and end an ISO guarded area.
 			b'V' => self.start_guarded_area(),
 			b'W' => self.end_guarded_area(),
+			// LS2 and LS3 lock G2 or G3 into GL; LS1R, LS2R and LS3R lock
+			// G1–G3 into GR; SS2 and SS3 map G2 or G3 for one character.
+			b'n' => self.charsets.gl = 2,
+			b'o' => self.charsets.gl = 3,
+			b'~' => self.charsets.gr = 1,
+			b'}' => self.charsets.gr = 2,
+			b'|' => self.charsets.gr = 3,
+			b'N' => self.charsets.single_shift = Some(2),
+			b'O' => self.charsets.single_shift = Some(3),
 			b'7' => self.save_cursor(),
 			b'8' => self.restore_cursor(),
 			_ => {}

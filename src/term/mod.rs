@@ -5,6 +5,10 @@ mod alternate_scroll_tests;
 mod bright_tests;
 #[cfg(test)]
 mod cell_tests;
+mod charset;
+#[cfg(test)]
+#[path = "charset_sequence_tests.rs"]
+mod charset_sequence_tests;
 #[cfg(test)]
 mod clear_row_tests;
 #[cfg(test)]
@@ -153,6 +157,7 @@ mod width_tests;
 mod window_ops_tests;
 
 use crate::theme::Theme;
+pub(crate) use charset::{Charset, Charsets};
 pub(crate) use colors::{Colors, Dynamic, Setting};
 pub(crate) use extras::{Extras, NONE as NO_EXTRA, style};
 pub(crate) use frame::Frame;
@@ -266,8 +271,7 @@ pub(crate) struct SavedCursor {
 	protected: bool,
 	iso_guard: bool,
 	wrap: bool,
-	charsets: [bool; 2],
-	active_charset: usize,
+	charsets: Charsets,
 }
 
 #[derive(Clone)]
@@ -408,8 +412,7 @@ pub(crate) struct Term {
 	/// Whether blocks of scaled text (OSC 66) may be on screen; printing
 	/// and erasing take the slower paths that respect them.
 	pub(crate) has_multicells: bool,
-	pub(crate) charsets: [bool; 2],
-	pub(crate) active_charset: usize,
+	pub(crate) charsets: Charsets,
 	pub(crate) tab_stops: Vec<bool>,
 	pub(crate) attrs: u8,
 	pub(crate) bold: bool,
@@ -465,7 +468,6 @@ impl Term {
 			iso_guard: self.iso_guard,
 			wrap: self.wrap_pending,
 			charsets: self.charsets,
-			active_charset: self.active_charset,
 		});
 	}
 
@@ -486,7 +488,6 @@ impl Term {
 			self.origin_mode = saved.origin;
 			self.wrap_pending = saved.wrap && self.cx == self.cols - 1;
 			self.charsets = saved.charsets;
-			self.active_charset = saved.active_charset;
 		} else {
 			self.cx = 0;
 			self.cy = 0;
@@ -623,8 +624,7 @@ impl Term {
 			hyperlink_ids: std::collections::HashMap::new(),
 			wrap_pending: false,
 			has_multicells: false,
-			charsets: [false; 2],
-			active_charset: 0,
+			charsets: Charsets::default(),
 			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
 			attrs: 0,
 			bold: false,

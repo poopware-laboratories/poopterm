@@ -75,7 +75,6 @@ fn state(t: &Term) -> String {
 		t.bold,
 		t.reverse,
 		t.charsets,
-		t.active_charset,
 	);
 	let region = (t.scroll_top, t.scroll_bottom, t.memory_locked, &t.tab_stops);
 	let side_margins = (t.lr_margin_mode, t.left_margin, t.right_margin);

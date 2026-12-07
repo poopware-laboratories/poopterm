@@ -1,0 +1,345 @@
+//! Character set tables and the designation and shift state, without a
+//! terminal.
+use super::*;
+
+fn mapped(set: Charset, ascii: &str) -> String {
+	ascii.chars().map(|c| set.map(c)).collect()
+}
+
+#[test]
+fn ascii_maps_to_itself() {
+	let all: String = (' '..='~').collect();
+	assert_eq!(mapped(Charset::Ascii, &all), all);
+}
+
+#[test]
+fn the_british_set_differs_only_at_the_number_sign() {
+	let all: String = (' '..='~').collect();
+	assert_eq!(mapped(Charset::Uk, &all), all.replace('#', "£"));
+}
+
+#[test]
+fn dec_supplemental_follows_the_vt220_table() {
+	assert_eq!(mapped(Charset::DecSupplemental, "!\"#%'"), "¡¢£¥§");
+	assert_eq!(mapped(Charset::DecSupplemental, "(W]w}"), "¤ŒŸœÿ");
+	assert_eq!(mapped(Charset::DecSupplemental, "@AGQ_`g"), "ÀÁÇÑßàç");
+	assert_eq!(mapped(Charset::DecSupplemental, "015<=?"), "°±µ¼½¿");
+	// Where Latin-1 has ¤ ¦ ¬ SHY ® ¯ ´ ¸ ¾ Ð Þ ð þ, DEC leaves blanks.
+	assert_eq!(
+		mapped(Charset::DecSupplemental, "$&,-./48>P^p~"),
+		" ".repeat(13)
+	);
+}
+
+#[test]
+fn dec_technical_follows_its_table() {
+	assert_eq!(mapped(Charset::DecTechnical, "!\"#/0"), "⎷┌─⎨⎬");
+	assert_eq!(mapped(Charset::DecTechnical, "<=>?"), "≤≠≥∫");
+	assert_eq!(mapped(Charset::DecTechnical, "@DLOPSVW"), "∴ΔΛ≡ΠΣ√Ω");
+	assert_eq!(mapped(Charset::DecTechnical, "`ahjtv"), "¬αηθτƒ");
+	assert_eq!(mapped(Charset::DecTechnical, "{|}~"), "←↑→↓");
+	// Pieces of the large sigma and empty positions.
+	for c in "123456789:;RTUmu".chars() {
+		assert_eq!(Charset::DecTechnical.map(c), MISSING, "{c:?}");
+	}
+	assert_eq!(Charset::DecTechnical.map(' '), ' ');
+}
+
+#[test]
+fn latin1_is_the_upper_half_space_included() {
+	assert_eq!(mapped(Charset::Latin1, " !A`a~"), "\u{a0}¡Áàáþ");
+	assert!(Charset::Latin1.is_wide());
+	assert!(!Charset::DecSupplemental.is_wide());
+}
+
+#[test]
+fn ninety_four_character_sets_keep_space_and_anything_past_ascii() {
+	for set in [
+		Charset::DecSpecial,
+		Charset::Uk,
+		Charset::DecSupplemental,
+		Charset::DecTechnical,
+	] {
+		assert_eq!(mapped(set, " é猫\u{7f}"), " é猫\u{7f}", "{set:?}");
+	}
+	assert_eq!(Charset::Latin1.map('é'), 'é');
+}
+
+#[test]
+fn designators_name_the_sets_and_round_trip() {
+	for set in [
+		Charset::Ascii,
+		Charset::DecSpecial,
+		Charset::Uk,
+		Charset::DecSupplemental,
+		Charset::DecTechnical,
+		Charset::Latin1,
+	] {
+		let designator = set.designator().as_bytes();
+		let (&last, intermediates) = designator.split_last().unwrap();
+		assert_eq!(
+			Charset::named(intermediates, last, set.is_wide()),
+			Some(set)
+		);
+	}
+	assert_eq!(
+		Charset::named(b"", b'<', false),
+		Some(Charset::DecSupplemental)
+	);
+}
+
+#[test]
+fn sets_this_terminal_lacks_are_not_named() {
+	for (intermediates, last, wide) in [
+		(&b"\""[..], b'?', false),
+		(b"%", b'6', false),
+		(b"", b'K', false),
+		(b"", b'B', true),
+		(b"", b'0', true),
+		(b"", b'A', true),
+		(b"%", b'5', true),
+	] {
+		let named = Charset::named(intermediates, last, wide);
+		assert!(
+			named.is_none() || named == Some(Charset::Latin1),
+			"{intermediates:?} {last}"
+		);
+	}
+	assert_eq!(Charset::named(b"", b'A', true), Some(Charset::Latin1));
+}
+
+#[test]
+fn designation_picks_the_set_from_its_intermediate() {
+	let mut charsets = Charsets::default();
+	assert!(charsets.designate(b"(", b'0'));
+	assert!(charsets.designate(b")", b'A'));
+	assert!(charsets.designate(b"*%", b'5'));
+	assert!(charsets.designate(b"+", b'>'));
+	use Charset::*;
+	assert_eq!(
+		charsets.sets,
+		[DecSpecial, Uk, DecSupplemental, DecTechnical]
+	);
+	assert!(charsets.designate(b"/", b'A'));
+	assert_eq!(charsets.sets[3], Latin1);
+}
+
+#[test]
+fn g0_has_no_96_character_form_and_unknown_sets_change_nothing() {
+	let mut charsets = Charsets::default();
+	charsets.designate(b"*", b'0');
+	assert!(
+		charsets.designate(b"*\"", b'?'),
+		"DEC Greek is an SCS, unknown here"
+	);
+	assert!(charsets.designate(b".", b'B'), "Latin-2 is unknown here");
+	assert_eq!(charsets.sets[2], Charset::DecSpecial);
+	assert!(!charsets.designate(b",", b'A'), "no G0 for 96 sets");
+	assert!(!charsets.designate(b"", b'A'));
+	assert!(!charsets.designate(b"#", b'8'));
+	assert_eq!(charsets.sets[0], Charset::Ascii);
+}
+
+#[test]
+fn defaults_are_ascii_with_g0_in_gl_and_g2_in_gr() {
+	let charsets = Charsets::default();
+	assert_eq!(charsets.sets, [Charset::Ascii; 4]);
+	assert_eq!(
+		(charsets.gl, charsets.gr, charsets.single_shift),
+		(0, 2, None)
+	);
+	assert!(!charsets.translates());
+}
+
+#[test]
+fn a_single_shift_translates_one_character() {
+	let mut charsets = Charsets::default();
+	charsets.designate(b"*", b'0');
+	charsets.single_shift = Some(2);
+	assert!(charsets.translates());
+	assert_eq!(charsets.translate('q'), '─');
+	assert!(!charsets.translates());
+	assert_eq!(charsets.translate('q'), 'q');
+}
+
+#[test]
+fn a_single_shift_beats_the_locked_set_once() {
+	let mut charsets = Charsets::default();
+	charsets.designate(b"(", b'A');
+	charsets.designate(b"+", b'>');
+	charsets.single_shift = Some(3);
+	assert_eq!(charsets.translate('#'), '─');
+	assert_eq!(charsets.translate('#'), '£');
+	assert!(charsets.translates(), "G0 is still British");
+}
+
+#[test]
+fn dec_supplemental_is_latin1_everywhere_dec_did_not_change() {
+	let changed = "$&(,-./48>PW]^pw}~";
+	for c in '!'..='~' {
+		if !changed.contains(c) {
+			let latin1 = char::from(c as u8 + 0x80);
+			assert_eq!(Charset::DecSupplemental.map(c), latin1, "{c:?}");
+		}
+	}
+}
+
+#[test]
+fn dec_technical_has_a_character_or_the_marker_at_every_position() {
+	let mapped: Vec<char> = ('!'..='~').map(|c| Charset::DecTechnical.map(c)).collect();
+	assert_eq!(mapped.len(), 94);
+	assert!(
+		mapped.iter().all(|c| !c.is_ascii()),
+		"no ASCII leaks through"
+	);
+	let mut defined: Vec<char> = mapped.into_iter().filter(|&c| c != MISSING).collect();
+	assert_eq!(defined.len(), 94 - 16);
+	defined.sort_unstable();
+	defined.dedup();
+	assert_eq!(defined.len(), 94 - 16, "no character appears twice");
+}
+
+#[test]
+fn dec_technical_greek_letters_sit_where_the_table_puts_them() {
+	let capitals = [
+		('D', 'Δ'),
+		('F', 'Φ'),
+		('G', 'Γ'),
+		('J', 'Θ'),
+		('L', 'Λ'),
+		('P', 'Π'),
+		('Q', 'Ψ'),
+		('S', 'Σ'),
+		('W', 'Ω'),
+		('X', 'Ξ'),
+		('Y', 'Υ'),
+	];
+	let small = [
+		('a', 'α'),
+		('b', 'β'),
+		('c', 'χ'),
+		('d', 'δ'),
+		('e', 'ε'),
+		('f', 'φ'),
+		('g', 'γ'),
+		('h', 'η'),
+		('i', 'ι'),
+		('j', 'θ'),
+		('k', 'κ'),
+		('l', 'λ'),
+		('n', 'ν'),
+		('p', 'π'),
+		('q', 'ψ'),
+		('r', 'ρ'),
+		('s', 'σ'),
+		('t', 'τ'),
+		('w', 'ω'),
+		('x', 'ξ'),
+		('y', 'υ'),
+		('z', 'ζ'),
+	];
+	for (c, greek) in capitals.into_iter().chain(small) {
+		assert_eq!(Charset::DecTechnical.map(c), greek, "{c:?}");
+	}
+}
+
+#[test]
+fn dec_technical_math_and_box_pieces() {
+	let pieces = [
+		('$', '⌠'),
+		('%', '⌡'),
+		('&', '│'),
+		('\'', '⎡'),
+		('(', '⎣'),
+		(')', '⎤'),
+		('*', '⎦'),
+		('+', '⎛'),
+		(',', '⎝'),
+		('-', '⎞'),
+		('.', '⎠'),
+		('A', '∝'),
+		('B', '∞'),
+		('C', '÷'),
+		('E', '∇'),
+		('H', '∼'),
+		('I', '≃'),
+		('K', '×'),
+		('M', '⇔'),
+		('N', '⇒'),
+		('Z', '⊂'),
+		('[', '⊃'),
+		('\\', '∩'),
+		(']', '∪'),
+		('^', '∧'),
+		('_', '∨'),
+		('o', '∂'),
+		('v', 'ƒ'),
+	];
+	for (c, shown) in pieces {
+		assert_eq!(Charset::DecTechnical.map(c), shown, "{c:?}");
+	}
+}
+
+#[test]
+fn latin1_maps_every_position_to_the_upper_half() {
+	for c in ' '..='~' {
+		assert_eq!(
+			u32::from(Charset::Latin1.map(c)),
+			u32::from(c) + 0x80,
+			"{c:?}"
+		);
+	}
+}
+
+#[test]
+fn only_the_known_96_character_set_is_wide() {
+	for set in [
+		Charset::Ascii,
+		Charset::DecSpecial,
+		Charset::Uk,
+		Charset::DecSupplemental,
+		Charset::DecTechnical,
+	] {
+		assert!(!set.is_wide(), "{set:?}");
+	}
+}
+
+#[test]
+fn single_shifts_survive_locking_shifts() {
+	let mut charsets = Charsets::default();
+	charsets.designate(b"*", b'0');
+	charsets.designate(b")", b'>');
+	charsets.single_shift = Some(2);
+	charsets.gl = 1;
+	assert_eq!(charsets.translate('q'), '─');
+	assert_eq!(charsets.translate('a'), 'α');
+}
+
+#[test]
+fn designating_ascii_into_gl_stops_translating() {
+	let mut charsets = Charsets::default();
+	charsets.designate(b"(", b'0');
+	assert!(charsets.translates());
+	charsets.designate(b"(", b'B');
+	assert!(!charsets.translates());
+	charsets.designate(b")", b'0');
+	assert!(!charsets.translates(), "G1 is not in GL");
+	charsets.gl = 1;
+	assert!(charsets.translates());
+}
+
+#[test]
+fn intermediates_after_the_set_selector_name_the_set() {
+	let mut charsets = Charsets::default();
+	assert!(charsets.designate(b"(%", b'5'));
+	assert_eq!(charsets.sets[0], Charset::DecSupplemental);
+	assert!(
+		charsets.designate(b"(%%", b'5'),
+		"still an SCS, for no known set"
+	);
+	assert!(
+		charsets.designate(b"( ", b'0'),
+		"still an SCS, for no known set"
+	);
+	assert_eq!(charsets.sets[0], Charset::DecSupplemental);
+}

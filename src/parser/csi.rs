@@ -1,7 +1,7 @@
 //! Control Sequence Introducer (`CSI`) dispatch: cursor, erase, scroll and modes.
 use super::params::ParamList;
 use crate::input::mouse::MouseEncoding;
-use crate::term::{CursorShape, Term};
+use crate::term::{Charsets, CursorShape, Term};
 
 impl Term {
 	#[inline(always)]
@@ -519,8 +519,7 @@ impl Term {
 		self.scroll_bottom = self.rows - 1;
 		self.lr_margin_mode = false;
 		self.reset_lr_margins();
-		self.charsets = [false; 2];
-		self.active_charset = 0;
+		self.charsets = Charsets::default();
 		self.protected = false;
 		self.iso_guard = false;
 		self.reset_style();
