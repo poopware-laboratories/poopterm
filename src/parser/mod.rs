@@ -84,9 +84,10 @@ impl Handler for Term {
 		self.print_ascii(text);
 	}
 	#[inline(always)]
-	fn print(&mut self, text: Text<'_>) {
-		// A cursor address is printable ASCII; anything else ends it.
-		self.vt52.address = crate::term::vt52::Address::None;
+	fn print(&mut self, mut text: Text<'_>) {
+		if self.vt52.address != crate::term::vt52::Address::None {
+			text = text.split_at(self.take_vt52_address(text.as_bytes())).1;
+		}
 		if self.iterm.capture.is_some() {
 			self
 				.iterm
@@ -256,6 +257,13 @@ pub(crate) struct PerCharacter<'a>(pub &'a mut Term);
 #[cfg(test)]
 impl vte::Perform for PerCharacter<'_> {
 	fn print(&mut self, c: char) {
+		if self
+			.0
+			.take_vt52_address(c.encode_utf8(&mut [0; 4]).as_bytes())
+			> 0
+		{
+			return;
+		}
 		self.0.apply_print(c);
 	}
 	fn execute(&mut self, byte: u8) {

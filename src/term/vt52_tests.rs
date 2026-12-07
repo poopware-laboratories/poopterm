@@ -199,3 +199,107 @@ fn ris_from_ansi_mode_and_decstr_leave_ansi_mode_alone() {
 	feed(&mut t, "\x1b[!p\x1bc");
 	assert!(!t.vt52.on);
 }
+
+#[test]
+fn a_character_beyond_ascii_ends_an_address_and_prints() {
+	for split in [false, true] {
+		let mut t = vt52_at(1, 1);
+		if split {
+			let mut parser = Parser::new();
+			parser.advance(&mut t, b"\x1bY\"");
+			parser.advance(&mut t, "é".as_bytes());
+			parser.advance(&mut t, b"x");
+		} else {
+			feed(&mut t, "\x1bY\"éx");
+		}
+		assert_eq!(text(&t)[1], " éx", "split: {split}");
+		assert_eq!(t.vt52.address, crate::term::vt52::Address::None);
+	}
+}
+
+#[test]
+fn another_escape_ends_an_address() {
+	let mut t = vt52_at(3, 2);
+	feed(&mut t, "\x1bY\x1bAab");
+	assert_eq!(text(&t)[1], "   ab");
+	let mut t = vt52_at(3, 2);
+	feed(&mut t, "\x1bY\"\x1bBab");
+	assert_eq!(text(&t)[3], "   ab", "after the row too");
+}
+
+#[test]
+fn addresses_and_moves_end_a_pending_wrap() {
+	for (moves, x, y) in [
+		("\x1bY! ", 0, 1),
+		("\x1bD", 8, 0),
+		("\x1bB", 9, 1),
+		("\x1bH", 0, 0),
+	] {
+		let mut t = terminal();
+		feed(&mut t, "0123456789\x1b[?2l");
+		assert!(t.wrap_pending);
+		feed(&mut t, moves);
+		assert!(!t.wrap_pending, "{moves:?}");
+		assert_eq!((t.cx, t.cy), (x, y), "{moves:?}");
+	}
+}
+
+#[test]
+fn addresses_ignore_the_margins() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[2;3r\x1b[?2l\x1bY#$");
+	assert_eq!((t.cx, t.cy), (4, 3), "below the scrolling region");
+}
+
+#[test]
+fn erases_fill_with_the_current_background_as_ed_and_el_do() {
+	let mut ansi = terminal();
+	feed(
+		&mut ansi,
+		"abcdefghij\r\nklmnopqrst\x1b[44m\x1b[1;5H\x1b[K\x1b[2;3H\x1b[J",
+	);
+	let mut vt52 = terminal();
+	feed(
+		&mut vt52,
+		"abcdefghij\r\nklmnopqrst\x1b[44m\x1b[?2l\x1bY $\x1bK\x1bY!\"\x1bJ",
+	);
+	assert!(ansi.grid[0] == vt52.grid[0]);
+	assert!(ansi.grid[1] == vt52.grid[1]);
+	assert!(ansi.grid[3] == vt52.grid[3]);
+}
+
+#[test]
+fn graphics_mode_works_while_g1_is_shifted_in() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b)A\x0e\x1b[?2l\x1bFq");
+	assert_eq!(text(&t)[0], "─");
+	feed(&mut t, "\x1bG\x1b<q");
+	assert_eq!(text(&t)[0], "─q");
+}
+
+#[test]
+fn esc_g_without_esc_f_leaves_a_designated_g0_alone() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b(0\x1b[?2l\x1bGq\x1b<q");
+	assert_eq!(text(&t)[0], "──");
+}
+
+#[test]
+fn xtrestore_of_a_reset_decanm_enters_vt52_mode() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?2s\x1b[?2r");
+	assert!(!t.vt52.on, "saved as set");
+	feed(&mut t, "\x1b[?2l\x1b<\x1b[?2l");
+	assert!(t.vt52.on);
+}
+
+#[test]
+fn unknown_and_intermediate_escapes_change_nothing() {
+	let mut t = vt52_at(4, 2);
+	feed(&mut t, "\x1bV\x1bW\x1bX\x1b^\x1b1\x1b#8");
+	assert_eq!((t.cx, t.cy), (4, 2));
+	assert_eq!(text(&t), ["", "", "", ""], "no alignment pattern");
+	// With an intermediate, `ESC SP Y` is no address: its bytes print.
+	feed(&mut t, "\x1b Y\"\"");
+	assert_eq!(text(&t)[2], "    \"\"");
+}

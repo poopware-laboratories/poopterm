@@ -46,10 +46,14 @@ impl Term {
 
 	/// Takes the row and column bytes of a pending `ESC Y` from the front of
 	/// `text`; returns how many it took. A row past the bottom leaves the
-	/// row alone; a column past the right edge means the last column.
+	/// row alone; a column past the right edge means the last column. A
+	/// character beyond ASCII cannot be an address and ends it untaken.
 	pub(super) fn take_vt52_address(&mut self, text: &[u8]) -> usize {
 		let mut taken = 0;
 		while let Some(&byte) = text.get(taken) {
+			if !byte.is_ascii() {
+				self.vt52.address = Address::None;
+			}
 			match self.vt52.address {
 				Address::None => break,
 				Address::Row => self.vt52.address = Address::Column(byte),
