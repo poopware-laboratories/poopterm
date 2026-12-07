@@ -533,3 +533,18 @@ fn decrara_streams_reverse_through_whole_rows() {
 	let op = "\x1b[1;1;4;5;4$r\x1b[1;3;2;2;4$t";
 	assert_eq!(underlined(op), ["##...", "..###", "###..", "#####"]);
 }
+
+#[test]
+fn attribute_changes_on_empty_rows_count_only_in_the_rectangle_extent() {
+	let mut t = terminal(5, 2);
+	feed(&mut t, "\x1b[1;2;1;3;4$r");
+	assert_eq!(
+		(t.grid.used(0), t.grid[0][1].attrs & UNDERLINE),
+		(0, 0),
+		"a stream skips it"
+	);
+	feed(&mut t, "\x1b[2*x\x1b[1;2;1;3;4$r");
+	assert_eq!(t.grid.used(0), 3, "the changed blanks now count as written");
+	assert!((1..3).all(|x| t.grid[0][x].attrs & UNDERLINE != 0));
+	assert_eq!(t.grid.used(1), 0);
+}
