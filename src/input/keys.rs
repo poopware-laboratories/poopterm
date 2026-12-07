@@ -27,6 +27,9 @@ pub(crate) struct KeyModes {
 	pub options: KeyOptions,
 	/// DECBKM and xterm's Meta, NumLock and Delete modes.
 	pub keyboard: KeyboardModes,
+	/// VT52 mode (DECANM reset): arrows, PF keys and the application
+	/// keypad send VT52 escapes.
+	pub vt52: bool,
 }
 
 /// Encodes one key press, or returns `None` when the key produces no input.
@@ -47,6 +50,12 @@ pub(crate) fn encode_key(key: &Key, mods: Modifiers, modes: KeyModes) -> Option<
 	let del = modes.keyboard.delete_is_del && !modes.kitty;
 	if del && param == 1 && *key == Key::Named(NamedKey::Delete) {
 		return Some(vec![0x7f]);
+	}
+	if modes.vt52
+		&& let Key::Named(named) = key
+		&& let Some(letter) = vt52_key(*named)
+	{
+		return Some(vec![0x1b, letter]);
 	}
 	if let Key::Named(named) = key
 		&& let Some(sequence) = special_key(*named, param, modes.application_cursor, levels)
@@ -80,6 +89,21 @@ pub(crate) fn encode_key(key: &Key, mods: Modifiers, modes: KeyModes) -> Option<
 		}
 	}
 	Some(bytes)
+}
+
+/// The final of the VT52 escape an arrow or PF key (F1–F4) sends.
+fn vt52_key(key: NamedKey) -> Option<u8> {
+	Some(match key {
+		NamedKey::ArrowUp => b'A',
+		NamedKey::ArrowDown => b'B',
+		NamedKey::ArrowRight => b'C',
+		NamedKey::ArrowLeft => b'D',
+		NamedKey::F1 => b'P',
+		NamedKey::F2 => b'Q',
+		NamedKey::F3 => b'R',
+		NamedKey::F4 => b'S',
+		_ => return None,
+	})
 }
 
 /// Cursor, editing and function keys, which use the same `CSI` forms in

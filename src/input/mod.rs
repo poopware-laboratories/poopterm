@@ -33,3 +33,5 @@ pub(crate) mod touch;
 	expect(dead_code, reason = "only iOS's keyboard asks")
 )]
 pub(crate) mod typing;
+#[cfg(test)]
+mod vt52_keys_tests;

@@ -48,6 +48,10 @@ pub(crate) fn encode_keypad(key: &Key, mods: Modifiers, modes: KeyModes) -> Opti
 		},
 		_ => return None,
 	};
+	// VT52 mode: `ESC ? x`, with no modifier forms.
+	if modes.vt52 {
+		return Some(format!("\x1b?{letter}").into_bytes());
+	}
 	let level = modes.options.modify[KEYPAD_KEYS];
 	let plain = format!("\x1bO{letter}").into_bytes();
 	Some(with_modifiers(level, None, param, letter, plain))
@@ -58,6 +62,7 @@ mod tests {
 	use super::*;
 
 	const APPLICATION: KeyModes = KeyModes {
+		vt52: false,
 		application_cursor: false,
 		application_keypad: true,
 		kitty: false,
