@@ -1,12 +1,14 @@
 //! Keyboard events: application shortcuts, overlays, then PTY input.
 use super::*;
 use crate::input::{
-	keypad::encode_keypad,
-	keys::{KeyModes, encode_key},
+	keys::KeyModes,
+	kitty_key_codes::{Place, base_of},
+	kitty_keys::{Kind, key_bytes},
 	shortcuts::ShortcutAction,
+	typed_key::Typed,
 };
 use crate::ui::overlays::{palette_matches, selected_command, stays_open, step_selection};
-use winit::{event::KeyEvent, keyboard::KeyLocation};
+use winit::event::KeyEvent;
 
 impl App {
 	pub(super) fn key_modes(&self) -> KeyModes {
@@ -37,12 +39,24 @@ impl App {
 		self.cursor_blink.restart(std::time::Instant::now());
 		// pr-check: end window glue
 		let typed = Typed {
-			// The on-screen keyboard's Return comes as a character.
-			key: crate::input::commit::soft_key(event.logical_key),
 			repeat: event.repeat,
-			numpad: event.location == KeyLocation::Numpad,
+			..typed(&event)
 		};
 		self.type_with_bar(event_loop, &typed);
+	}
+
+	/// A key let go: sent only when the program asked for release events
+	/// (kitty keyboard flag 2), and never while an overlay takes typing.
+	pub(super) fn handle_key_release(&mut self, event: KeyEvent) {
+		if self.command_palette || self.search_active || self.closing.is_some() {
+			return;
+		}
+		let flags = self.active_term().keyboard_flags.current();
+		let released = typed(&event);
+		let released = released.kitty(self.mods, Kind::Release);
+		if let Some(bytes) = key_bytes(flags, &released, self.key_modes()) {
+			self.write_input(&bytes);
+		}
 	}
 
 	/// Text an input method or the on-screen keyboard committed: typed key
@@ -58,11 +72,7 @@ impl App {
 			Commit::Bytes(bytes) => self.write_input(&bytes),
 			Commit::Keys(keys) => {
 				for key in keys {
-					let typed = Typed {
-						key,
-						repeat: false,
-						numpad: false,
-					};
+					let typed = Typed::plain(key);
 					self.type_with_bar(event_loop, &typed);
 				}
 			}
@@ -309,11 +319,14 @@ impl App {
 		if blocked {
 			return;
 		}
+		let flags = self.active_term().keyboard_flags.current();
 		let modes = self.key_modes();
-		let keypad = (event.numpad)
-			.then(|| encode_keypad(&event.key, self.mods, modes))
-			.flatten();
-		if let Some(bytes) = keypad.or_else(|| encode_key(&event.key, self.mods, modes)) {
+		let kind = if event.repeat {
+			Kind::Repeat
+		} else {
+			Kind::Press
+		};
+		if let Some(bytes) = key_bytes(flags, &event.kitty(self.mods, kind), modes) {
 			self.write_input(&bytes);
 			// Typing means finished work reported in this session was seen,
 			// and shows the live screen the input goes to.
@@ -344,11 +357,7 @@ impl App {
 		match self.key_bar.press(key) {
 			Press::Send(key, mods) => {
 				let held = std::mem::replace(&mut self.mods, mods);
-				let typed = Typed {
-					key,
-					repeat: false,
-					numpad: false,
-				};
+				let typed = Typed::plain(key);
 				self.handle_typed(event_loop, &typed);
 				self.mods = held;
 			}
@@ -365,11 +374,7 @@ impl App {
 
 	/// Activates the selected palette row using the same key path as Return.
 	pub(super) fn activate_palette_command(&mut self, event_loop: &ActiveEventLoop) {
-		let typed = Typed {
-			key: Key::Named(NamedKey::Enter),
-			repeat: false,
-			numpad: false,
-		};
+		let typed = Typed::plain(Key::Named(NamedKey::Enter));
 		self.handle_typed(event_loop, &typed);
 	}
 }
@@ -388,21 +393,28 @@ impl App {
 		mods: Modifiers,
 	) {
 		let held = std::mem::replace(&mut self.mods, mods);
-		let typed = Typed {
-			key,
-			repeat: false,
-			numpad: false,
-		};
+		let typed = Typed::plain(key);
 		self.handle_typed(event_loop, &typed);
 		self.mods = held;
 		self.request_redraw();
 	}
 }
 
-/// A key typed, from the keyboard or the key bar: what `handle_typed` needs.
-pub(super) struct Typed {
-	key: Key,
-	repeat: bool,
-	/// Typed on the numeric keypad, which keypad modes encode apart.
-	numpad: bool,
+/// The key winit reported, with what the kitty keyboard encoder needs; the
+/// on-screen keyboard's Return comes as a character. iOS has no key
+/// without modifiers.
+fn typed(event: &KeyEvent) -> Typed {
+	// pr-check: window glue: reads the fields of winit's key event
+	#[cfg(not(target_os = "ios"))]
+	let unshifted = Some(
+		winit::platform::modifier_supplement::KeyEventExtModifierSupplement::key_without_modifiers(
+			event,
+		),
+	);
+	#[cfg(target_os = "ios")]
+	let unshifted = None;
+	let key = crate::input::commit::soft_key(event.logical_key.clone());
+	let (base, place) = (base_of(event.physical_key), Place::of(event.location));
+	Typed::new(key, unshifted, base, place, event.text.clone())
+	// pr-check: end window glue
 }

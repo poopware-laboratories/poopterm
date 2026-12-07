@@ -235,7 +235,7 @@ impl Term {
 		// The kitty keyboard protocol's query, `CSI ? u`.
 		if private && action == 'u' {
 			if params.iter().all(|p| p.first().is_none_or(|&n| n == 0)) {
-				let flags = self.keyboard_flags.reported();
+				let flags = self.keyboard_flags.current();
 				self.reply(format!("\x1b[?{flags}u").into_bytes());
 			}
 			return;

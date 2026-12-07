@@ -68,15 +68,18 @@ fn unknown_modes_and_undefined_bits_change_nothing() {
 }
 
 #[test]
-fn the_query_reports_only_the_flags_keys_are_encoded_with() {
-	// Disambiguation is supported; a program asking for more learns that
-	// the rest is not, as the protocol's detection expects.
+fn the_query_reports_every_flag_in_effect() {
 	let mut t = terminal();
 	send(&mut t, "\x1b[=31u\x1b[?u");
-	assert_eq!(replies(&mut t), "\x1b[?1u");
-	send(&mut t, "\x1b[=30u\x1b[?u");
-	assert_eq!(replies(&mut t), "\x1b[?0u");
-	assert!(!t.keyboard_flags.disambiguate());
+	assert_eq!(replies(&mut t), "\x1b[?31u");
+	send(&mut t, "\x1b[=6u\x1b[?u");
+	assert_eq!(replies(&mut t), "\x1b[?6u");
+	assert!(!t.keyboard_flags.disambiguate(), "event types alone");
+	send(&mut t, "\x1b[=8u");
+	assert!(
+		t.keyboard_flags.disambiguate(),
+		"all keys implies disambiguation"
+	);
 	send(&mut t, "\x1b[=1u\x1b[?u");
 	assert_eq!(replies(&mut t), "\x1b[?1u");
 	assert!(t.keyboard_flags.disambiguate());
@@ -164,7 +167,7 @@ fn each_screen_keeps_its_own_flags_and_stack() {
 	send(&mut t, "\x1b[?1049h");
 	assert_eq!(flags(&t), 0, "the alternate screen starts with its own");
 	send(&mut t, "\x1b[>9u\x1b[>8u\x1b[?u");
-	assert_eq!(replies(&mut t), "\x1b[?0u");
+	assert_eq!(replies(&mut t), "\x1b[?8u");
 	send(&mut t, "\x1b[?1049l");
 	assert_eq!(flags(&t), 1, "the main screen's flags are back");
 	send(&mut t, "\x1b[<u");
