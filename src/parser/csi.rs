@@ -62,9 +62,9 @@ impl Term {
 						_ => self.shift_region(count, action == 'A'),
 					}
 				}
-				// DECRQCRA: a checksum of a screen rectangle. Blocked: asked
-				// over and over, it reads the screen back to any program.
-				(b"*", 'y') => {}
+				// DECRQCRA: a checksum of a screen rectangle, when the
+				// `screen_checksums` setting allows it.
+				(b"*", 'y') => self.request_checksum(params),
 				// XTVERSION
 				(b">", 'q') => {
 					self.reply(format!("\x1bP>|poopterm {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes())

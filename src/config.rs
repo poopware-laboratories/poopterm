@@ -77,6 +77,8 @@ pub struct Preferences {
 	pub(crate) chrome_style: crate::ui::bevel::Look,
 	/// Whether the phone UI shows: key bar, on-screen keyboard on a tap.
 	pub(crate) touch_ui: crate::ui::touch_ui::TouchUi,
+	/// Whether DECRQCRA is answered: on, off, or on the alternate screen only.
+	pub(crate) screen_checksums: crate::term::checksums::ScreenChecksums,
 }
 
 impl Default for Preferences {
@@ -100,6 +102,7 @@ impl Default for Preferences {
 			window_frame: WindowFrame::Normal,
 			chrome_style: crate::ui::bevel::Look::Flat,
 			touch_ui: crate::ui::touch_ui::TouchUi::Auto,
+			screen_checksums: crate::term::checksums::ScreenChecksums::DEFAULT,
 		}
 	}
 }
@@ -162,6 +165,10 @@ impl Preferences {
 				.as_deref()
 				.and_then(crate::ui::touch_ui::TouchUi::named)
 				.unwrap_or_default(),
+			screen_checksums: value(text, "screen_checksums")
+				.as_deref()
+				.and_then(crate::term::checksums::ScreenChecksums::named)
+				.unwrap_or(defaults.screen_checksums),
 		}
 	}
 	pub fn load() -> Self {
@@ -711,6 +718,38 @@ mod tests {
 		assert_eq!(Preferences::parse("padding = wide").padding, 8);
 		assert_eq!(Preferences::parse("padding = -4").padding, 8);
 	}
+	#[test]
+	fn screen_checksums_follow_the_build_unless_set() {
+		use crate::term::checksums::ScreenChecksums;
+		let build = if cfg!(debug_assertions) {
+			ScreenChecksums::On
+		} else {
+			ScreenChecksums::Off
+		};
+		assert_eq!(Preferences::default().screen_checksums, build);
+		assert_eq!(Preferences::parse("font_size = 20").screen_checksums, build);
+		for (text, expected) in [
+			("screen_checksums = \"off\"", ScreenChecksums::Off),
+			(
+				"screen_checksums = \"alternate\"",
+				ScreenChecksums::Alternate,
+			),
+			("screen_checksums = on # for vttest", ScreenChecksums::On),
+			(
+				"screen_checksums = \"on\"\nscreen_checksums = \"off\"",
+				ScreenChecksums::Off,
+			),
+			("screen_checksums = \"always\"", build),
+			("screen_checksums = true", build),
+		] {
+			assert_eq!(
+				Preferences::parse(text).screen_checksums,
+				expected,
+				"{text}"
+			);
+		}
+	}
+
 	#[test]
 	fn renderer_defaults_to_auto() {
 		assert_eq!(Preferences::default().renderer, RendererPreference::Auto);

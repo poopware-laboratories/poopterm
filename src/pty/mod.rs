@@ -222,7 +222,9 @@ pub(crate) fn spawn_session(
 	let writer = PtyWriter::spawn(input);
 	let output = Arc::new(OutputQueue::new(OUTPUT_LIMIT));
 	let mut term = Term::new(cols, rows, theme, cwd);
-	term.scrollback_limit = Preferences::load().scrollback_lines;
+	let preferences = Preferences::load();
+	term.scrollback_limit = preferences.scrollback_lines;
+	term.screen_checksums = preferences.screen_checksums;
 	let term = Arc::new(SharedTerm::new(term));
 	let flags = Arc::new(pump::Flags::default());
 

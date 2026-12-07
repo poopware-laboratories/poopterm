@@ -13,6 +13,9 @@ mod charset;
 #[path = "charset_sequence_tests.rs"]
 mod charset_sequence_tests;
 #[cfg(test)]
+mod checksum_tests;
+pub(crate) mod checksums;
+#[cfg(test)]
 mod clear_row_tests;
 #[cfg(test)]
 mod click_events_tests;
@@ -372,6 +375,8 @@ pub(crate) struct Term {
 	pub(crate) other_saved_cursor: Option<SavedCursor>,
 	/// The alternate screen 47 left, shown again by the next 47 or 1047.
 	pub(crate) kept_alternate: Option<Grid>,
+	/// Whether DECRQCRA is answered (`screen_checksums` in the config).
+	pub(crate) screen_checksums: checksums::ScreenChecksums,
 	pub(crate) bracketed_paste: bool,
 	pub(crate) mouse_tracking: u16,
 	pub(crate) mouse_encoding: crate::input::mouse::MouseEncoding,
@@ -635,6 +640,7 @@ impl Term {
 			saved_cursor: None,
 			other_saved_cursor: None,
 			kept_alternate: None,
+			screen_checksums: checksums::ScreenChecksums::DEFAULT,
 			bracketed_paste: false,
 			mouse_tracking: 0,
 			mouse_encoding: Default::default(),

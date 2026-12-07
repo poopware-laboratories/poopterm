@@ -215,9 +215,13 @@ with `font_path` or `POOPTERM_FONT`.
   DECDHL halves show the top and bottom of characters twice as large;
   DECDWL characters keep their height and sit centered in cells twice as
   wide.
-  Window moves, resizes and title reports are ignored on purpose, and so is
-  DECRQCRA (`CSI * y`): its checksums would let any program read the
-  screen back.
+  Window moves, resizes and title reports are ignored on purpose.
+  DECRQCRA (`CSI * y`) is answered with DECCKSR, the VT420's negated
+  16-bit sum of the characters in the rectangle, only as
+  `screen_checksums` allows: asked cell by cell, checksums read the screen
+  back to whoever sent the request, so release builds answer only when the
+  config asks (`"on"`, or `"alternate"` for the alternate screen alone),
+  and development builds answer by default, for vttest and esctest.
 - **Sixel:** DCS `q` images support RGB/HLS registers, repeated columns,
   transparency, raster dimensions, and integer pixel aspect ratios. Defensive
   limits cap an image at 4,096 × 4,096 pixels, 16 megapixels, and 4 MiB encoded.

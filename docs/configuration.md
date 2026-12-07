@@ -106,6 +106,7 @@ show_bottom_bar = true
 padding = 0             # Space around the grid in logical pixels, 0–32
 reduce_motion = false   # Hold kitty graphics animations on their current frame
 touch_ui = "auto"       # "auto", "on" or "off": the key bar and on-screen keyboard
+screen_checksums = "off" # "off", "alternate" or "on": answer DECRQCRA (vttest, esctest); on by default in development builds
 wallpaper = "/Users/you/Pictures/terminal.webp" # optional PNG, JPEG, or WebP
 wallpaper_strength = 35 # 0–100; 0 hides the image, 100 shows it at full strength
 shortcut_new_tab = "super+t"
@@ -185,6 +186,14 @@ terminal layout); the window allows it
 only in the phone UI, and not while Settings is open. iOS always has the
 phone UI and ignores the key. The settings window does not change it; edit
 the file.
+
+`screen_checksums` decides whether programs may ask for checksums of the
+screen (DECRQCRA), which vttest and esctest use to check what was drawn.
+Asked one cell at a time they read the screen back, to a remote host as
+well, so release builds keep it `off`; `alternate` answers only on the
+alternate screen, where a full-screen program draws, never on the shell's
+own; `on` always answers. Development builds default to `on`. It applies
+to tabs opened after the change.
 
 ### Theme names and custom colors
 
