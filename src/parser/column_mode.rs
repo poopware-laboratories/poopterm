@@ -11,7 +11,8 @@ impl Term {
 			return;
 		}
 		self.wide_columns = wide;
-		if !self.keep_text_on_columns {
+		// DECNCSM came with the VT510.
+		if !(self.keep_text_on_columns && self.conformance >= 5) {
 			self.clear_range(0, self.rows * self.cols);
 			self.clear_kitty_placements(false);
 		}

@@ -28,7 +28,8 @@ impl Term {
 		if intermediates == b" " {
 			match byte {
 				b'F' => self.eight_bit_controls = false,
-				b'G' => self.eight_bit_controls = true,
+				// A VT100 (level 1) has no 8-bit controls.
+				b'G' => self.eight_bit_controls = self.conformance >= 2,
 				_ => {}
 			}
 			return;
