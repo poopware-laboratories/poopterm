@@ -74,14 +74,9 @@ impl App {
 		}
 	}
 
-	/// Where the active terminal's grid sits in the window.
-	pub(super) fn grid_geometry(&self) -> GridGeometry {
-		let place = self.grid_place();
-		place.geometry(&self.active_term())
-	}
-
+	/// The cell drawn under `(x, y)`, one per two columns on double-size rows.
 	pub(super) fn point_at(&self, x: f64, y: f64) -> Option<CellPoint> {
-		self.grid_geometry().point_at(x, y)
+		self.grid_place().cell_at(&self.active_term(), x, y)
 	}
 
 	/// `point`, a row of the current scrollback and screen, as a line that
@@ -278,7 +273,8 @@ impl App {
 		let Some((anchor, block)) = self.drag_anchor else {
 			return;
 		};
-		let point = self.to_line(self.grid_geometry().nearest(x, y));
+		let point = self.grid_place().nearest_cell(&self.active_term(), x, y);
+		let point = self.to_line(point);
 		let selection = Selection::dragged(anchor, point, self.selection, block);
 		if selection.map(Selection::ordered) != self.selection.map(Selection::ordered) {
 			self.selection = selection;

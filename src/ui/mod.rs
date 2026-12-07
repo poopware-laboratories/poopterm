@@ -81,6 +81,8 @@ mod hints_property_tests;
 mod hints_tests;
 pub(crate) mod hover;
 #[cfg(test)]
+mod hover_double_tests;
+#[cfg(test)]
 mod hover_tests;
 pub(crate) mod insets;
 pub(crate) mod key_bar;
