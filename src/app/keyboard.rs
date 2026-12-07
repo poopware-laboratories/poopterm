@@ -32,7 +32,9 @@ impl App {
 	}
 
 	pub(super) fn handle_key(&mut self, event_loop: &ActiveEventLoop, event: KeyEvent) {
+		// pr-check: window glue: winit's key presses show a blinking cursor at once
 		self.cursor_blink.restart(std::time::Instant::now());
+		// pr-check: end window glue
 		let typed = Typed {
 			// The on-screen keyboard's Return comes as a character.
 			key: crate::input::commit::soft_key(event.logical_key),

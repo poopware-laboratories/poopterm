@@ -201,6 +201,7 @@ impl ApplicationHandler<UserEvent> for App {
 		let (mut expired, mut animated) = (false, false);
 		// The earliest synchronized-output timeout or animation frame.
 		let mut term_wake = None;
+		// pr-check: window glue: winit calls this before the event loop sleeps; blink timing is ui::cursor_blink's
 		let blinking = {
 			let term = self.active_term();
 			crate::ui::cursor_blink::blinks(term.cursor_blink, self.focused, term.reduce_motion)
@@ -210,6 +211,7 @@ impl ApplicationHandler<UserEvent> for App {
 		if due {
 			self.schedule_redraw();
 		}
+		// pr-check: end window glue
 		for session in self.all_sessions() {
 			let mut term = session.term();
 			expired |= term.finish_sync_if_expired(now);
