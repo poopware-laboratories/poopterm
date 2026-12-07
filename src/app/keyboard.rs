@@ -32,6 +32,7 @@ impl App {
 	}
 
 	pub(super) fn handle_key(&mut self, event_loop: &ActiveEventLoop, event: KeyEvent) {
+		self.cursor_blink.restart(std::time::Instant::now());
 		let typed = Typed {
 			// The on-screen keyboard's Return comes as a character.
 			key: crate::input::commit::soft_key(event.logical_key),
