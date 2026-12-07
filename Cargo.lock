@@ -1255,7 +1255,7 @@ checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
 
 [[package]]
 name = "poopterm"
-version = "26.12.0"
+version = "26.12.1"
 dependencies = [
  "fontdue",
  "image",

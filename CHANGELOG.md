@@ -1,5 +1,48 @@
 # Changelog
 
+## 26.12.1 "Frosty Firefly" — 2026-12-07
+
+### Added
+
+- Spare ISO guarded areas in ED, EL and ECH (SPA, EPA) (#394) (parser).
+- Touch UI for phones running mobile Linux (#392) (app).
+- Add seventeen community themes (#390) (theme).
+- Reflow lines when the window's width changes (#395) (term).
+- Put the tab bar on one center line (#398) (ui).
+- Fill, erase and copy rectangles (DECFRA, DECERA, DECSERA, DECCRA) (#399) (parser).
+- Change and reverse attributes in rectangles (DECCARA, DECRARA) (#400) (parser).
+- Report the rendition a rectangle shares (XTREPORTSGR) (#401) (parser).
+- Designate g2 and g3 with locking and single shifts (#404) (parser).
+- Draw concealed text hidden instead of baking it into its colors (#403) (render).
+- Show national replacement sets while DECNRCM is set (#406) (parser).
+- Accept the CIE color specifications of XParseColor (#407) (parser).
+- Blink the cursor when programs ask for it (#409) (render).
+- Send 8-bit controls in replies after S8C1T or DECSCL (#412) (parser).
+- Add VT52 mode (#413) (parser).
+- Apply DECCOLM's screen effects behind mode 40 (#411) (parser).
+- Keep double-size line attributes and their half-width rows (#414) (parser).
+- Send VT52 key escapes in VT52 mode (#415) (input).
+- Draw double-size lines double (#416) (render).
+
+### Fixed
+
+- Center chrome text on its letters, not its line box (#397) (render).
+- Run DECCARA streams through whole rows in origin mode (#402) (parser).
+- Give each screen its own saved cursor and 47, 1047 and 1049 their own rules (#405) (parser).
+- Report the DECSACE value that was set (#410) (parser).
+- Select the cells drawn on double-size lines (#418) (ui).
+
+### Maintenance
+
+- Update the lockfile to the latest compatible versions (#393) (deps).
+- Keep the shell until its resize report is read (#387) (pty).
+- Plan discord rich presence through the local ipc socket (#389) (rpc).
+- Attach an unsigned ios app to every release (#388) (release).
+- Add the Dracula and Gruvbox license notices (#391) (theme).
+- Share one macos runner per run, cache rust builds and pin the nightly (#396).
+- Run with the DEC margin options (#408) (esctest).
+- Close the xterm list (#417) (todo).
+
 ## 26.12.0 "Frosty Firefly" — 2026-12-01
 
 ### Added
