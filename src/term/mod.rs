@@ -41,6 +41,8 @@ pub(crate) use colors::STACK_DEPTH;
 #[cfg(test)]
 mod conemu_tests;
 #[cfg(test)]
+mod conformance_tests;
+#[cfg(test)]
 mod context_tests;
 pub(crate) mod contexts;
 #[cfg(test)]
@@ -459,6 +461,9 @@ pub(crate) struct Term {
 	/// DECCOLM (`?3`): 132-column mode was selected. The window keeps its
 	/// size; only DEC's effects on the screen apply.
 	pub(crate) wide_columns: bool,
+	/// DECSCL's conformance level, 1 (VT100) to 5 (VT500): lower levels
+	/// leave out what later terminals added.
+	pub(crate) conformance: u8,
 	/// `?40`: DECCOLM may switch columns at all.
 	pub(crate) column_switching: bool,
 	/// `?41`: xterm's more(1) fix; a TAB after a full line wraps first.
@@ -689,6 +694,7 @@ impl Term {
 			wide_columns: false,
 			column_switching: false,
 			more_fix: false,
+			conformance: 5,
 			keep_text_on_columns: false,
 			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
 			attrs: 0,

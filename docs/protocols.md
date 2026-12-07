@@ -196,7 +196,11 @@ with `font_path` or `POOPTERM_FONT`.
   with C1 controls; the stream is UTF-8, so each goes out as its code
   point (CSI as `C2 9B`). S7C1T, DECSCL `;1`, level 61 and RIS go back
   to 7-bit; DECSTR keeps the choice, as in xterm. DECSCL soft-resets as
-  DECSTR does; the level itself stays 5.
+  DECSTR does and sets the conformance level, which DECRQSS reports:
+  level 1 (VT100) takes no 8-bit controls, level 2 (VT200) leaves DECRQM
+  unanswered, level 3 (VT300) ignores DECSLRM (`CSI s` saves the cursor),
+  level 4 (VT400) ignores DECNCSM, and level 5, the default, has
+  everything. DECSTR keeps the level; RIS returns to 5.
   VT52 mode (DECANM, `CSI ? 2 l`, left with `ESC <`) understands only the
   VT52's escapes: `ESC A`–`D` and `H` move, `ESC Y` takes a row and column
   offset by 32, `ESC J`/`K` erase, `ESC I` is a reverse line feed,

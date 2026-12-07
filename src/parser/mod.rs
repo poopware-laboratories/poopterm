@@ -222,6 +222,10 @@ impl Term {
 		intermediates: &[u8],
 		action: char,
 	) {
+		// DECRQM came with the VT300 (level 3).
+		if action == 'p' && matches!(intermediates, b"?$" | b"$") && self.conformance < 3 {
+			return;
+		}
 		if intermediates == b"?$" && action == 'p' {
 			for param in params.iter() {
 				let mode = param[0];

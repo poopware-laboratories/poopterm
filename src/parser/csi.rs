@@ -342,7 +342,9 @@ impl Term {
 			}
 			'S' => self.scroll_region_up(p(0, 1)),
 			'T' => self.scroll_region_down(p(0, 1)),
-			's' if self.lr_margin_mode => self.set_lr_margins(p(0, 1), p(1, self.cols as u16)),
+			's' if self.lr_margin_mode && self.conformance >= 4 => {
+				self.set_lr_margins(p(0, 1), p(1, self.cols as u16))
+			}
 			's' => self.save_cursor(),
 			'u' => self.restore_cursor(),
 			'J' if self.iso_guard && raw0 <= 2 => self.guarded_erase_display(raw0),
@@ -521,15 +523,16 @@ impl Term {
 		(self.origin_column() + column - 1).min(last)
 	}
 
-	/// DECSCL: levels 61 to 65 soft-reset the terminal; the second
-	/// parameter picks 7-bit (1) or 8-bit (0, 2) controls, and level 61 has
-	/// only 7-bit ones. Poopterm stays a level 5 terminal.
+	/// DECSCL: levels 61 to 65 soft-reset the terminal and set the
+	/// conformance level; the second parameter picks 7-bit (1) or 8-bit
+	/// (0, 2) controls, and level 61 has only 7-bit ones.
 	fn select_conformance(&mut self, params: &(impl ParamList + ?Sized)) {
 		let level = params.get(0).map_or(0, |p| p[0]);
 		if !(61..=65).contains(&level) {
 			return;
 		}
 		self.soft_reset();
+		self.conformance = (level - 60) as u8;
 		let controls = params.get(1).map_or(0, |p| p[0]);
 		self.eight_bit_controls = level > 61 && controls != 1;
 	}
