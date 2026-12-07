@@ -133,9 +133,9 @@ ESCTEST=~/src/esctest2/esctest ESCTEST_NAMES=names.txt \
 cargo test --release -- --ignored --nocapture vttest_pages
 ```
 
-esctest reads cells back with DECRQCRA checksums, which Poopterm never
-answers; the harness answers them from the grid itself, so its screen
-checks still work. Quote the pass and fail counts before and after in
+esctest reads cells back with DECRQCRA checksums; the harness turns
+`screen_checksums` on, so the terminal answers them itself, in release
+builds too. Quote the pass and fail counts before and after in
 pull requests that change emulation.
 
 ## Pure functions over UI state

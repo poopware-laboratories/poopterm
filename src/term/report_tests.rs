@@ -132,10 +132,12 @@ fn a_soft_reset_keeps_the_cursor_style_and_a_full_reset_stops_the_blink() {
 }
 
 #[test]
-fn rectangle_checksums_are_never_answered() {
+fn rectangle_checksums_are_not_answered_when_off() {
 	// DECRQCRA would let any program read the screen back a checksum at a
-	// time, so it is blocked, whatever its parameters.
+	// time, so with `screen_checksums = "off"` (release builds' default) it
+	// is blocked, whatever its parameters.
 	let mut t = terminal();
+	t.screen_checksums = crate::term::checksums::ScreenChecksums::Off;
 	let requests = [
 		"\x1b[1;1;1;1;6;20*y",
 		"\x1b[1*y",
