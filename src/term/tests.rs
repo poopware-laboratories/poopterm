@@ -536,7 +536,9 @@ fn text_styles_are_set_and_reset_independently() {
 	feed(&mut t, b"\x1b[2;3;4;9mA\x1b[22;23;24;29mB\x1b[8mC\x1b[0mD");
 	assert_eq!(cell(&t, 0).attrs, 1 | 2 | 4 | 16);
 	assert_eq!(cell(&t, 1).attrs, 0);
-	assert_eq!(cell(&t, 2).fg, cell(&t, 2).bg);
+	// Concealed text keeps its colors; drawing hides it.
+	assert_eq!(cell(&t, 2).attrs, crate::term::attr::CONCEAL);
+	assert_eq!(cell(&t, 2).fg, cell(&t, 1).fg);
 	assert_eq!(cell(&t, 3).attrs, 0);
 }
 

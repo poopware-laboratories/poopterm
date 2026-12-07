@@ -111,9 +111,13 @@ fn default_colors_are_left_out() {
 }
 
 #[test]
-fn colors_baked_away_by_dim_or_conceal_are_left_out() {
+fn the_foreground_dim_blends_away_is_left_out() {
 	assert_eq!(report("\x1b[2;31;42m"), "0;2;42");
-	assert_eq!(report("\x1b[8;31;42m"), "0;8;42");
+	assert_eq!(
+		report("\x1b[8;31;42m"),
+		"0;8;31;42",
+		"concealed text keeps its colors"
+	);
 }
 
 #[test]

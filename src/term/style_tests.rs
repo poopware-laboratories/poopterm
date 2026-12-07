@@ -3,7 +3,7 @@
 //! links, protection and underline colors, for DECCARA and DECRARA.
 use crate::{
 	parser::Parser,
-	term::{Term, style},
+	term::{Cell, Term, style},
 	theme::{Theme, ThemeKind},
 };
 
@@ -242,4 +242,23 @@ fn styles_of_other_extras_leave_the_plain_cache_alone() {
 	assert_ne!(plain, styled);
 	assert_eq!(extras.remembered_style(style::BOLD), Some(plain));
 	assert_eq!(extras.remembered_style(8), None, "out of range");
+}
+
+#[test]
+fn concealed_text_keeps_its_colors() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[31;42ma\x1b[8mb\x1b[28mc");
+	let cells: Vec<_> = (0..3).map(|x| t.grid[0][x]).collect();
+	assert_eq!((cells[1].fg, cells[1].bg), (cells[0].fg, cells[0].bg));
+	assert_eq!(
+		cells[1].attrs & crate::term::attr::CONCEAL,
+		crate::term::attr::CONCEAL
+	);
+	assert_eq!(
+		cells[2],
+		Cell {
+			ch: 'c',
+			..cells[0]
+		}
+	);
 }

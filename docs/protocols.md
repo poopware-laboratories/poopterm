@@ -141,10 +141,11 @@ with `font_path` or `POOPTERM_FONT`.
   not matter). Missing or 0 corners mean the screen's edges, values past
   it its last row or column. The margins only matter in origin mode, which
   counts corners from them and keeps rectangles inside them. DECCARA
-  (`CSI Pt ; Pl ; Pb ; Pr ; Ps $ r`) sets (1, 4, 5, 7) or clears (22, 24,
-  25, 27; 0 or none clears all four) bold, underline, blink and inverse, the
-  last code winning; DECRARA (`CSI Pt ; Pl ; Pb ; Pr ; Ps $ t`) reverses
-  them (0 or none reverses all four). Both recolor as SGR would have: bold
+  (`CSI Pt ; Pl ; Pb ; Pr ; Ps $ r`) sets (1, 4, 5, 7, and xterm's 8) or
+  clears (22, 24, 25, 27, 28; 0 or none clears them all) bold, underline,
+  blink, inverse and concealment, the last code winning; DECRARA
+  (`CSI Pt ; Pl ; Pb ; Pr ; Ps $ t`) reverses them (0 or none reverses
+  all five). Both recolor as SGR would have: bold
   brightens the eight base colors and undoes only its own brightening,
   inverse swaps the colors once. DECSACE (`CSI Ps * x`) makes them change
   the stream of characters from one corner to the other (0, 1: through
@@ -155,7 +156,7 @@ with `font_path` or `POOPTERM_FONT`.
   how text looks, never what it says. Cells hold colors as RGB, so each is
   traced back to the palette: a direct color equal to a palette entry, or
   to the default colors, is reported as that entry, and the foreground of
-  dim or concealed text is left out.
+  dim text is left out.
 - **Queries:** DECRQSS (`DCS $ q`) reports SGR, margins, cursor style,
   conformance level, page size and DECSACE; XTGETTCAP (`DCS + q`) answers
   from poopterm's terminfo entry; XTWINOPS reports sizes in cells and pixels

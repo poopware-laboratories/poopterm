@@ -484,3 +484,32 @@ mod block_selection {
 		}
 	}
 }
+
+#[test]
+fn concealing_and_revealing_text_matches_a_full_redraw_pixel_for_pixel() {
+	let mut term = Term::new(6, 2, Theme::from_kind(ThemeKind::Poop), "/".into());
+	let mut parser = Parser::new();
+	let mut fonts = fonts();
+	let mut canvas = Canvas::new();
+	let selected = Some(Selection {
+		start: CellPoint { row: 0, col: 1 },
+		end: CellPoint { row: 0, col: 2 },
+		block: false,
+	});
+	for (input, selection) in [
+		("\x1b[8;4;31mabc\x1b[m\x1b[H", None),
+		("", selected),
+		("\x1b[1;1;1;3;28$r", selected),
+		("\x1b[1;1;1;2;8$t", None),
+		("\x1b[1;1;1;3;0$r", None),
+	] {
+		parser.advance(&mut term, input.as_bytes());
+		let key = DrawKey { selection, ..KEY };
+		let mut frame = Frame::default();
+		term.snapshot(&mut frame);
+		let mut expected = vec![0; 6 * 10 * 2 * 20];
+		draw(&mut expected, &mut fonts, &frame, key, None);
+		update(&mut canvas, &mut fonts, &mut frame, key);
+		assert!(canvas.pixels == expected, "input {input:?}");
+	}
+}
