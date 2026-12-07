@@ -17,7 +17,7 @@ impl App {
 			newline: term.newline_mode,
 			options: term.key_options,
 			keyboard: term.keyboard,
-			kitty: term.kitty_keyboard,
+			kitty: term.keyboard_flags.disambiguate(),
 			vt52: term.vt52.on,
 		}
 	}
