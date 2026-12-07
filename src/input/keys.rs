@@ -19,7 +19,8 @@ pub(crate) struct KeyModes {
 	pub application_cursor: bool,
 	/// DECKPAM (`ESC =`): the numeric keypad sends `SS3` sequences.
 	pub application_keypad: bool,
-	/// Kitty keyboard protocol disambiguation (`CSI > 1 u`).
+	/// Kitty keyboard protocol disambiguation, for the keys its encoder
+	/// leaves to this one: cursor and function keys always carry modifiers.
 	pub kitty: bool,
 	/// LNM (`CSI 20 h`): Enter sends CR LF.
 	pub newline: bool,
@@ -59,11 +60,6 @@ pub(crate) fn encode_key(key: &Key, mods: Modifiers, modes: KeyModes) -> Option<
 	}
 	if let Key::Named(named) = key
 		&& let Some(sequence) = special_key(*named, param, modes.application_cursor, levels)
-	{
-		return Some(sequence);
-	}
-	if modes.kitty
-		&& let Some(sequence) = kitty_key(key, mods, param)
 	{
 		return Some(sequence);
 	}
@@ -155,18 +151,6 @@ fn special_key(
 	};
 	let plain = format!("\x1b[{number}~").into_bytes();
 	Some(with_modifiers(function, Some(number), param, '~', plain))
-}
-
-/// Kitty "disambiguate escape codes": modified text keys and Escape become `CSI u`.
-fn kitty_key(key: &Key, mods: Modifiers, param: u8) -> Option<Vec<u8>> {
-	match key {
-		Key::Named(NamedKey::Escape) if param > 1 => Some(format!("\x1b[27;{param}u").into_bytes()),
-		Key::Character(text) if mods.ctrl || mods.alt || mods.super_key => {
-			let ch = text.chars().next()?.to_ascii_lowercase();
-			Some(format!("\x1b[{};{param}u", ch as u32).into_bytes())
-		}
-		_ => None,
-	}
 }
 
 /// Keys that produce plain characters or C0 controls.
@@ -290,26 +274,5 @@ mod tests {
 		assert_eq!(legacy(Key::Character("c".into()), CTRL), b"\x03");
 		assert_eq!(legacy(named(NamedKey::ArrowLeft), none), b"\x1b[D");
 		assert_eq!(legacy(named(NamedKey::Enter), none), b"\r");
-	}
-
-	#[test]
-	fn kitty_mode_disambiguates_modified_text_keys() {
-		let kitty = KeyModes {
-			kitty: true,
-			..KeyModes::default()
-		};
-		let shift = Modifiers {
-			shift: true,
-			..Default::default()
-		};
-		let encode = |key: Key, mods| encode_key(&key, mods, kitty).unwrap();
-		assert_eq!(encode(Key::Character("c".into()), CTRL), b"\x1b[99;5u");
-		assert_eq!(encode(Key::Character("x".into()), ALT), b"\x1b[120;3u");
-		assert_eq!(encode(named(NamedKey::Escape), shift), b"\x1b[27;2u");
-		assert_eq!(
-			encode(named(NamedKey::Escape), Modifiers::default()),
-			b"\x1b"
-		);
-		assert_eq!(encode(named(NamedKey::ArrowUp), CTRL), b"\x1b[1;5A");
 	}
 }

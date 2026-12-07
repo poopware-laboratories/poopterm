@@ -13,6 +13,12 @@ pub(crate) mod keyboard_modes;
 mod keyboard_modes_tests;
 pub(crate) mod keypad;
 pub(crate) mod keys;
+pub(crate) mod kitty_key_codes;
+#[cfg(test)]
+mod kitty_key_codes_tests;
+pub(crate) mod kitty_keys;
+#[cfg(test)]
+mod kitty_keys_tests;
 pub(crate) mod modify;
 #[cfg(test)]
 mod modify_tests;

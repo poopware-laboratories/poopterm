@@ -158,6 +158,9 @@ impl ApplicationHandler<UserEvent> for App {
 				}
 				self.handle_key(event_loop, event)
 			}
+			// pr-check: window glue: winit sends this when a key is let go
+			WindowEvent::KeyboardInput { event, .. } => self.handle_key_release(event),
+			// pr-check: end window glue
 			// pr-check: window glue: winit sends this when a mouse or touchpad moves; touches do not
 			WindowEvent::CursorMoved { position, .. } => {
 				self.with_phone(|phone| phone.device.seen.pointer = true);

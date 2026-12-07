@@ -10,9 +10,6 @@ pub(crate) const MAX_KEYBOARD_STACK: usize = 16;
 /// alternate keys (4), all keys as escape codes (8), associated text (16).
 const DEFINED: u8 = 0b1_1111;
 
-/// The flags keys are encoded with, and so the ones a query reports.
-const SUPPORTED: u8 = 0b1;
-
 /// The flags in effect and the ones pushes saved, oldest first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct KeyboardFlags {
@@ -21,7 +18,7 @@ pub(crate) struct KeyboardFlags {
 }
 
 impl KeyboardFlags {
-	/// The flags in effect, as the program set them.
+	/// The flags in effect, as the program set them and `CSI ? u` reports.
 	pub(crate) fn current(&self) -> u8 {
 		self.current
 	}
@@ -32,14 +29,9 @@ impl KeyboardFlags {
 		self.saved.len()
 	}
 
-	/// What `CSI ? u` reports: the flags in effect that keys are encoded with.
-	pub(crate) fn reported(&self) -> u8 {
-		self.current() & SUPPORTED
-	}
-
-	/// Whether keys are sent disambiguated (flag 1).
+	/// Whether keys are sent disambiguated: flag 1, or 8, which implies it.
 	pub(crate) fn disambiguate(&self) -> bool {
-		self.reported() & 1 != 0
+		self.current & 0b1001 != 0
 	}
 
 	/// `CSI = flags ; mode u`: mode 1 replaces the flags, 2 sets the bits
