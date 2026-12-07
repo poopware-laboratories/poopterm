@@ -117,3 +117,133 @@ fn chromaticities_with_no_luminance_divisor_are_black() {
 	assert_eq!(parse_cie("CIExyY:0.3/0/1"), Some(0));
 	assert_eq!(parse_cie("CIEuvY:0/0.75/1"), Some(0), "6u − 16v + 12 = 0");
 }
+
+/// sRGB to linear light, the inverse of the encoding [`srgb`] applies.
+fn linear(channel: u32) -> f64 {
+	let c = f64::from(channel) / 255.0;
+	if c <= 0.04045 {
+		c / 12.92
+	} else {
+		((c + 0.055) / 1.055).powf(2.4)
+	}
+}
+
+/// An sRGB color as XYZ, by the forward sRGB matrix.
+fn to_xyz(rgb: u32) -> [f64; 3] {
+	let [r, g, b] = [
+		linear(rgb >> 16 & 0xff),
+		linear(rgb >> 8 & 0xff),
+		linear(rgb & 0xff),
+	];
+	[
+		0.4124564 * r + 0.3575761 * g + 0.1804375 * b,
+		0.2126729 * r + 0.7151522 * g + 0.0721750 * b,
+		0.0193339 * r + 0.1191920 * g + 0.9503041 * b,
+	]
+}
+
+/// CIE's lightness function `f`.
+fn f(t: f64) -> f64 {
+	const DELTA: f64 = 6.0 / 29.0;
+	if t > DELTA * DELTA * DELTA {
+		t.cbrt()
+	} else {
+		t / (3.0 * DELTA * DELTA) + 4.0 / 29.0
+	}
+}
+
+fn to_lab(rgb: u32) -> [f64; 3] {
+	let [x, y, z] = to_xyz(rgb);
+	let (fx, fy, fz) = (f(x / WHITE[0]), f(y / WHITE[1]), f(z / WHITE[2]));
+	[116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
+}
+
+fn to_uv([x, y, z]: [f64; 3]) -> (f64, f64) {
+	let d = x + 15.0 * y + 3.0 * z;
+	if d == 0.0 {
+		(0.0, 0.0)
+	} else {
+		(4.0 * x / d, 9.0 * y / d)
+	}
+}
+
+fn to_luv(rgb: u32) -> [f64; 3] {
+	let xyz = to_xyz(rgb);
+	let l = 116.0 * f(xyz[1] / WHITE[1]) - 16.0;
+	let (u, v) = to_uv(xyz);
+	let (un, vn) = to_uv(WHITE);
+	[l, 13.0 * l * (u - un), 13.0 * l * (v - vn)]
+}
+
+/// Every 17th level of each channel: 16³ colors across the cube.
+fn cube() -> impl Iterator<Item = u32> {
+	let levels = || (0..=255).step_by(17);
+	levels()
+		.flat_map(move |r| levels().flat_map(move |g| levels().map(move |b| r << 16 | g << 8 | b)))
+}
+
+fn spec(space: &str, [a, b, c]: [f64; 3]) -> String {
+	format!("{space}:{a:.9}/{b:.9}/{c:.9}")
+}
+
+#[test]
+fn lab_round_trips_every_color_of_the_cube() {
+	for rgb in cube() {
+		assert_eq!(
+			parse_cie(&spec("CIELab", to_lab(rgb))),
+			Some(rgb),
+			"{rgb:06x}"
+		);
+	}
+}
+
+#[test]
+fn luv_round_trips_every_color_of_the_cube() {
+	for rgb in cube().filter(|&rgb| rgb != 0) {
+		assert_eq!(
+			parse_cie(&spec("CIELuv", to_luv(rgb))),
+			Some(rgb),
+			"{rgb:06x}"
+		);
+	}
+}
+
+#[test]
+fn xyz_xyy_and_uvy_round_trip_every_color_of_the_cube() {
+	for rgb in cube().filter(|&rgb| rgb != 0) {
+		let xyz = to_xyz(rgb);
+		assert_eq!(parse_cie(&spec("CIEXYZ", xyz)), Some(rgb), "XYZ {rgb:06x}");
+		let sum = xyz[0] + xyz[1] + xyz[2];
+		let xyy = [xyz[0] / sum, xyz[1] / sum, xyz[1]];
+		assert_eq!(parse_cie(&spec("CIExyY", xyy)), Some(rgb), "xyY {rgb:06x}");
+		let (u, v) = to_uv(xyz);
+		assert_eq!(
+			parse_cie(&spec("CIEuvY", [u, v, xyz[1]])),
+			Some(rgb),
+			"uvY {rgb:06x}"
+		);
+	}
+}
+
+#[test]
+fn lightness_alone_gives_grays_that_never_get_darker() {
+	let grays: Vec<u32> = (0..=100)
+		.map(|l| parse_cie(&format!("CIELab:{l}/0/0")).unwrap())
+		.collect();
+	assert!(
+		grays
+			.iter()
+			.all(|&gray| gray >> 16 == gray & 0xff && gray >> 8 & 0xff == gray & 0xff)
+	);
+	assert!(grays.windows(2).all(|pair| pair[0] <= pair[1]));
+	assert_eq!((grays[0], grays[100]), (0, 0xff_ff_ff));
+}
+
+#[test]
+fn signs_exponents_and_points_are_numbers() {
+	assert_eq!(parse_cie("CIELab:+1e2/-0.0/.0"), Some(0xff_ff_ff));
+	assert_eq!(
+		parse_cie("CIEXYZ:0.95047/1.0e0/108.883E-2"),
+		Some(0xff_ff_ff)
+	);
+}

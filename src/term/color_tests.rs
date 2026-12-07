@@ -221,3 +221,32 @@ fn osc_colors_take_cie_specifications() {
 		"TekHVC is not supported: unchanged"
 	);
 }
+
+#[test]
+fn colors_set_from_cie_specifications_are_reported_as_rgb() {
+	let mut t = terminal();
+	Parser::new().advance(
+		&mut t,
+		b"\x1b]4;3;CIELab:100/0/0\x07\x1b]4;3;?\x07\x1b]12;CIExyY:0.3/0/1\x07\x1b]12;?\x07",
+	);
+	let replies: Vec<String> = t
+		.responses
+		.drain(..)
+		.map(|reply| String::from_utf8(reply).unwrap())
+		.collect();
+	assert_eq!(
+		replies,
+		[
+			"\x1b]4;3;rgb:ffff/ffff/ffff\x07",
+			"\x1b]12;rgb:0000/0000/0000\x07"
+		]
+	);
+}
+
+#[test]
+fn a_malformed_cie_specification_changes_nothing() {
+	let mut t = terminal();
+	let before = t.indexed_color(5);
+	Parser::new().advance(&mut t, b"\x1b]4;5;CIELab:50/0\x07\x1b]4;5;CIELab:x/0/0\x07");
+	assert_eq!(t.indexed_color(5), before);
+}
