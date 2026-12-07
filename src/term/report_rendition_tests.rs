@@ -280,3 +280,25 @@ fn a_private_marker_makes_it_another_sequence() {
 	let mut t = terminal(3, 1);
 	assert!(ask(&mut t, "\x1b[?1;1;1;1#|\x1b[>#|").is_empty());
 }
+
+#[test]
+fn links_protection_and_marks_do_not_hide_the_style() {
+	let mut t = terminal(4, 1);
+	feed(
+		&mut t,
+		"\x1b[1;7;32m\x1b]8;;https://a.example\x1b\\a\x1b]8;;\x1b\\",
+	);
+	feed(&mut t, "\x1b[1\"qb\x1b[0\"qe\u{301}\x1b[m");
+	assert_eq!(ask(&mut t, "\x1b[1;1;1;3#|"), ["\x1b[0;1;7;32m"]);
+}
+
+#[test]
+fn a_whole_large_screen_reduces_to_one_reply() {
+	let mut t = terminal(300, 100);
+	feed(&mut t, "\x1b[4;38;5;100;48;2;9;8;7m\x1b[2J");
+	feed(&mut t, &"x".repeat(300 * 100));
+	feed(&mut t, "\x1b[m");
+	assert_eq!(ask(&mut t, "\x1b[#|"), ["\x1b[0;4;38:5:100;48:2::9:8:7m"]);
+	feed(&mut t, "\x1b[100;300H\x1b[38;5;100;48;2;9;8;7mz\x1b[m");
+	assert_eq!(ask(&mut t, "\x1b[#|"), ["\x1b[0;38:5:100;48:2::9:8:7m"]);
+}
