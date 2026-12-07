@@ -18,6 +18,7 @@ mod chrome_scene_tests;
 pub(crate) mod damage;
 #[cfg(test)]
 mod dim_tests;
+mod double_line;
 pub(crate) mod fit;
 pub(crate) mod fxhash;
 pub(crate) mod glyphs;

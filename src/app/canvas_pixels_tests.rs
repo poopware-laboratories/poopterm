@@ -538,3 +538,125 @@ fn a_blinking_cursor_redraws_partially_as_a_full_redraw_would() {
 		assert!(canvas.pixels == expected, "{millis} ms");
 	}
 }
+
+/// The frame after `input`, drawn whole into a fresh buffer.
+fn drawn(cols: usize, rows: usize, input: &str) -> (Frame, Vec<u32>) {
+	let mut term = Term::new(cols, rows, Theme::from_kind(ThemeKind::Poop), "/".into());
+	Parser::new().advance(&mut term, input.as_bytes());
+	let mut frame = Frame::default();
+	term.snapshot(&mut frame);
+	let mut pixels = vec![0; cols * 10 * rows * 20];
+	draw(&mut pixels, &mut fonts(), &frame, KEY, None);
+	(frame, pixels)
+}
+
+/// Whether any pixel of the box `x`, `y`, `w` by `h` differs from the
+/// default background, in a buffer `width` pixels wide.
+fn inked(pixels: &[u32], width: usize, (x, y, w, h): (usize, usize, usize, usize)) -> bool {
+	let bg = Theme::from_kind(ThemeKind::Poop).bg;
+	(y..y + h).any(|row| pixels[row * width + x..][..w].iter().any(|&px| px != bg))
+}
+
+#[test]
+fn double_size_rows_redraw_partially_as_a_full_redraw_would() {
+	let mut term = Term::new(8, 4, Theme::from_kind(ThemeKind::Poop), "/".into());
+	let mut parser = Parser::new();
+	let mut fonts = fonts();
+	let mut canvas = Canvas::new();
+	for input in [
+		"abc\r\nBig\r\nBig\r\nxyz",
+		"\x1b[1;1H\x1b#6",
+		"\x1b[2;1H\x1b#3\x1b[3;1H\x1b#4",
+		"\x1b[41m\x1b[1;2HQ\x1b[m",
+		"\x1b[1;1H\x1b#5",
+		"\x1b[4;1H\n",
+		"\x1b[2J",
+	] {
+		parser.advance(&mut term, input.as_bytes());
+		let mut frame = Frame::default();
+		term.snapshot(&mut frame);
+		let mut expected = vec![0; 8 * 10 * 4 * 20];
+		draw(&mut expected, &mut fonts, &frame, KEY, None);
+		update(&mut canvas, &mut fonts, &mut frame, KEY);
+		assert!(canvas.pixels == expected, "after {input:?}");
+	}
+}
+
+#[test]
+fn a_double_width_row_gives_each_character_two_cells() {
+	let (_, pixels) = drawn(8, 1, "\x1b[?25l\x1b#6\x1b[41mA\x1b[mB");
+	let width = 80;
+	// A's red background covers its two cells, and B starts after them.
+	let bg = pixels[19 * width];
+	assert!(
+		(0..20).all(|x| pixels[19 * width + x] == bg),
+		"two cells of red"
+	);
+	assert_ne!(
+		pixels[19 * width + 20],
+		bg,
+		"B's cell has the default background"
+	);
+	assert!(
+		inked(&pixels, width, (20, 0, 20, 20)),
+		"B is drawn in cells 2 and 3"
+	);
+	assert!(
+		!inked(&pixels, width, (40, 0, 40, 20)),
+		"the second half stays empty"
+	);
+}
+
+#[test]
+fn a_double_width_glyph_is_centered_in_its_wide_cell() {
+	let (_, pixels) = drawn(8, 1, "\x1b#6I");
+	let width = 80;
+	let columns: Vec<usize> = (0..20)
+		.filter(|&x| (0..20).any(|y| pixels[y * width + x] != Theme::from_kind(ThemeKind::Poop).bg))
+		.collect();
+	let (first, last) = (columns[0], *columns.last().unwrap());
+	assert!(
+		first >= 5 && last <= 14,
+		"ink from {first} to {last} sits in the middle"
+	);
+}
+
+#[test]
+fn decdhl_halves_show_the_top_and_bottom_of_a_tall_glyph() {
+	let (_, pixels) = drawn(8, 2, "\x1b#3E\r\n\x1b#4E");
+	let width = 80;
+	// The top half's ink runs down to its bottom edge, and the bottom
+	// half's starts at its top edge: one glyph across both rows.
+	assert!(
+		inked(&pixels, width, (0, 19, 20, 1)),
+		"top half reaches its last line"
+	);
+	assert!(
+		inked(&pixels, width, (0, 20, 20, 1)),
+		"bottom half starts at its first line"
+	);
+	// The glyph is twice as wide as a normal E: it reaches past one cell.
+	assert!(inked(&pixels, width, (10, 0, 10, 40)));
+	let (_, single) = drawn(8, 2, "E");
+	assert!(
+		!inked(&single, width, (0, 19, 10, 2)),
+		"a normal E stays inside its row"
+	);
+}
+
+#[test]
+fn the_cursor_on_a_double_row_is_two_cells_wide() {
+	let (frame, pixels) = drawn(8, 1, "\x1b#6ab");
+	assert_eq!(frame.cursor, Some((2, 0)));
+	let width = 80;
+	// The focused block cursor fills cells 4 and 5 of the screen.
+	let cursor = pixels[10 * width + 40];
+	assert!((40..60).all(|x| pixels[10 * width + x] == cursor));
+	assert_ne!(pixels[10 * width + 60], cursor);
+}
+
+#[test]
+fn the_cursor_past_a_double_rows_half_shows_at_its_end() {
+	let (frame, _) = drawn(8, 1, "\x1b#6\x1b[1;7H");
+	assert_eq!(frame.cursor, Some((3, 0)));
+}

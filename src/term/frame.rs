@@ -2,7 +2,7 @@
 //! render without blocking the parser thread.
 use std::collections::HashMap;
 
-use super::{Cell, CursorShape, NO_EXTRA, Term, multicell::Multicell};
+use super::{Cell, CursorShape, LineSize, NO_EXTRA, Term, multicell::Multicell};
 use crate::graphics::{
 	PlaceholderCell, Placement,
 	kitty::{PLACEHOLDER, PlaceholderInput, resolve_row},
@@ -25,6 +25,8 @@ pub(crate) struct Frame {
 	pub rows: usize,
 	/// `rows * cols` cells, row-major.
 	cells: Vec<Cell>,
+	/// How each row is drawn (DECDWL, DECDHL); history rows are single.
+	line_sizes: Vec<LineSize>,
 	/// Row index (as used by [`Term::row_cells`] and selections) of the top row.
 	pub first_row: usize,
 	/// A number that grows by one each time a line scrolls into history;
@@ -58,6 +60,11 @@ impl Frame {
 		&self.cells[row * self.cols..][..self.cols]
 	}
 
+	/// How visible row `row` is drawn.
+	pub(crate) fn line_size(&self, row: usize) -> LineSize {
+		self.line_sizes.get(row).copied().unwrap_or_default()
+	}
+
 	/// Combining marks attached to `cell`.
 	pub(crate) fn marks(&self, cell: &Cell) -> &[char] {
 		self
@@ -81,6 +88,9 @@ impl Frame {
 	/// compared by content.
 	pub(crate) fn row_matches(&self, row: usize, other: &Frame, other_row: usize) -> bool {
 		let (mine, theirs) = (self.row(row), other.row(other_row));
+		if self.line_size(row) != other.line_size(other_row) {
+			return false;
+		}
 		mine.iter().zip(theirs).all(|(a, b)| {
 			let same_cell = Cell { extra: 0, ..*a } == Cell { extra: 0, ..*b };
 			same_cell
@@ -129,8 +139,10 @@ impl Term {
 		frame.guide =
 			Some(self.cy + self.scroll_offset).filter(|&row| self.iterm.cursor_guide && row < rows);
 		frame.colors = self.drawn_colors();
+		// On a double line the cursor shows at most at the half's end, where
+		// the next character goes.
 		frame.cursor = (self.cursor_visible && self.scroll_offset == 0 && self.cx < cols)
-			.then_some((self.cx, self.cy));
+			.then_some((self.cx.min(self.row_end(self.cy)), self.cy));
 		let cell = self.cell_size();
 		frame.cell = cell;
 		frame.images.clear();
@@ -145,6 +157,14 @@ impl Term {
 				.cloned(),
 		);
 
+		frame.line_sizes.clear();
+		let history = self.scrollback.len();
+		frame.line_sizes.extend((first_row..first_row + rows).map(
+			|row| match row.checked_sub(history) {
+				Some(y) if self.has_double_lines => self.grid.line_size(y),
+				_ => LineSize::Single,
+			},
+		));
 		frame.cells.clear();
 		// History rows are stored without their trailing default blanks.
 		let blank = self.padding();
