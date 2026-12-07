@@ -195,6 +195,9 @@ with `font_path` or `POOPTERM_FONT`.
   stops and reports at the half, and a row turning double loses its
   second half. Erasing a whole row with ED, DECALN and RIS make rows
   single again; sizes scroll with their rows.
+  answers `ESC / Z`. ANSI sequences do nothing until it is left. Its
+  keys: arrows send `ESC A`–`D`, F1–F4 the PF keys `ESC P`–`S`, and the
+  application keypad `ESC ? x`.
   Window moves, resizes and title reports are ignored on purpose, and so is
   DECRQCRA (`CSI * y`): its checksums would let any program read the
   screen back.

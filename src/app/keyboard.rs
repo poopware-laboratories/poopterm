@@ -18,6 +18,7 @@ impl App {
 			options: term.key_options,
 			keyboard: term.keyboard,
 			kitty: term.kitty_keyboard,
+			vt52: term.vt52.on,
 		}
 	}
 
