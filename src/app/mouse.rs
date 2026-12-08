@@ -12,6 +12,7 @@ use crate::ui::{
 	header_target::{HeaderTarget, header_target},
 	hover::{GridPlace, Hover, hover},
 	links::{LinkAction, link_action},
+	locator::locator_input,
 	mouse_report::{Report, mouse_report},
 	window_pointer::pointer_icon,
 };
@@ -199,6 +200,15 @@ impl App {
 		(x, y): (f64, f64),
 	) -> bool {
 		let place = self.grid_place();
+		// pr-check: window glue: sends what the tested locator_input decided
+		let locator = locator_input(&mut self.active_term(), place, button, kind, (x, y));
+		if let Some(sent) = locator {
+			if let Some(bytes) = sent {
+				self.active_session().write(&bytes);
+			}
+			return true;
+		}
+		// pr-check: end window glue
 		let report = mouse_report(&self.active_term(), place, button, kind, (x, y), self.mods);
 		let Report::Program(bytes) = report else {
 			return false;

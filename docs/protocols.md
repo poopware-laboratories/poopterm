@@ -182,6 +182,15 @@ with `font_path` or `POOPTERM_FONT`.
   traced back to the palette: a direct color equal to a palette entry, or
   to the default colors, is reported as that entry, and the foreground of
   dim text is left out.
+- **DEC locator:** DECELR (`CSI Ps ; Pu ' z`) turns locator reports on
+  (1), on for one report (2) or off (0), in cells or pixels (`Pu` 1);
+  DECSLE (`CSI Pm ' {`) reports buttons going down (1) or up (3), 2 and 4
+  turn those off and 0 leaves only requests; DECRQLP (`CSI ' |`) asks
+  where the locator is; DECEFR (`CSI Pt ; Pl ; Pb ; Pr ' w`) reports once
+  when it leaves a rectangle, edges left out being its position. Every
+  report is DECLRP (`CSI Pe ; Pb ; Pr ; Pc ; 1 & w`) with the buttons held
+  (right 1, middle 2, left 4), or `CSI 0 & w` outside the grid. While the
+  locator is on, clicks and motion are its own, and the wheel scrolls.
 - **Queries:** DECRQSS (`DCS $ q`) reports SGR, margins, cursor style,
   conformance level, page size and DECSACE; XTGETTCAP (`DCS + q`) answers
   from poopterm's terminfo entry; XTWINOPS reports sizes in cells and pixels

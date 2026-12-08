@@ -149,8 +149,8 @@ fn other_intermediates_with_g_and_f_change_nothing() {
 const REPLIES: [(&str, &str, &str); 22] = [
 	(
 		"\x1b[c",
-		"\x1b[?65;4;6;9;15;21;22;28c",
-		"\u{9b}?65;4;6;9;15;21;22;28c",
+		"\x1b[?65;4;6;9;15;16;21;22;28c",
+		"\u{9b}?65;4;6;9;15;16;21;22;28c",
 	),
 	("\x1b[>c", "\x1b[>64;VERSION;0c", "\u{9b}>64;VERSION;0c"),
 	("\x1b[=c", "\x1bP!|00000000\x1b\\", "\u{90}!|00000000\u{9c}"),
