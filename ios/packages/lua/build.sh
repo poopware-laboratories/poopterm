@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 source="$root/target/ios-ports/lua-5.4.7"
 [ -d "$source" ] || { echo "missing $source: unpack lua-5.4.7.tar.gz there" >&2; exit 1; }
-sources=$(ls "$source"/src/*.c | grep -v '/luac\.c$')
+sources=$(printf '%s\n' "$source"/src/*.c | grep -v '/luac\.c$')
 "$here/../cc.sh" "$1" "$2" -DLUA_USE_POSIX -DLUA_USE_DLOPEN -DLUA_USE_IOS $sources
 license="$(dirname "$2")/../share/doc/lua"
 mkdir -p "$license"

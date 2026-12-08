@@ -51,8 +51,11 @@ loginrec tcp-accept listener process-packet dh_groups common-runopts circbuffer 
 gcm kex-x25519 kex-dh kex-ecdh kex-pqhybrid sntrup761 mlkem768"
 sources() { for name in "$@"; do printf '%s ' "$source/src/$name.c"; done; }
 
+# sources prints one word per file, split here on purpose.
+# shellcheck disable=SC2046
 # ssh keeps main's name for C's implicit return 0? No: it exits itself.
 "$here/../cc.sh" "$sdk" "$bin/ssh" $flags $(sources $client $shared $common) "$work/libtomcrypt.a" "$work/libtommath.a" -lz
+# shellcheck disable=SC2046
 "$here/../cc.sh" "$sdk" "$bin/dropbearkey" $flags $(sources dropbearkey $shared $common) "$work/libtomcrypt.a" "$work/libtommath.a" -lz
 # The ssh server, a library the app calls (sshd.sh).
 "$here/sshd.sh" "$sdk" "$bin/sshd"

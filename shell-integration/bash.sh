@@ -29,7 +29,7 @@ __poopterm_url_encode() {
 # `set +o history` add none.
 __poopterm_preexec() {
 	local next='\!' entry REPLY
-	[[ ${next@P} != "${__poopterm_history-}" ]] && entry=$(HISTTIMEFORMAT= builtin history 1)
+	[[ ${next@P} != "${__poopterm_history-}" ]] && entry=$(HISTTIMEFORMAT='' builtin history 1)
 	if [[ -z $entry ]]; then
 		printf '\033]133;C\007'
 		return

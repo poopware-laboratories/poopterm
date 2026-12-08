@@ -174,7 +174,9 @@ for entry in $all; do
 	# (but `test` itself is not).
 	sources=$(find "$dir" -maxdepth 1 -name '*.c' \( ! -name '*test*' -o -name "$name.c" \) | sort)
 	# Grammars become C first.
-	for grammar in $(find "$dir" -maxdepth 1 -name '*.y'); do
+	# Source paths hold no spaces: target/ios-ports and the archives' own names.
+	grammars=$(find "$dir" -maxdepth 1 -name '*.y')
+	for grammar in $grammars; do
 		generated="$logs/$(basename "$grammar" .y).c"
 		yacc -o "$generated" "$grammar"
 		sources="$sources $generated"
@@ -227,9 +229,13 @@ for entry in $all; do
 		# GNU's regex.h, made from its template, ahead of the system's.
 		mkdir -p "$logs/gnudiff-include"
 		cp "$top/lib/regex.hin" "$logs/gnudiff-include/regex.h"
+		# The escaped quotes stay in the word on purpose: they make the
+		# macros C strings.
+		# shellcheck disable=SC2089
 		extra="-DHAVE_CONFIG_H -I $logs/gnudiff-include -I $top -I $top/lib -DDEFAULT_DIFF_PROGRAM=\"diff\" -DLOCALEDIR=\"/usr/share/locale\""
 		;;
 	esac
+	# shellcheck disable=SC2090 # $extra's quotes are the macros' own (above).
 	if xcrun -sdk "$sdk" clang -target "$target" -dynamiclib -Os -w \
 		-include "$here/poopterm_cmd.h" $ios -I "$here/compat" -I "$dir" \
 		-D__FBSDID\(x\)= -D_DARWIN_C_SOURCE $extra \

@@ -66,7 +66,7 @@ for data in target/ios-packages/work-iphonesimulator/*/share/*/; do
 	[ -d "$data" ] && [ "$(basename "$data")" != doc ] || continue
 	package=$(basename "$(dirname "$(dirname "$data")")")
 	[ -f "$base" ] && ! grep -qx "$package" "$base" && continue
-	rm -rf "$app/$(basename "$data")"
+	rm -rf "${app:?}/$(basename "$data")"
 	cp -R "$data" "$app/$(basename "$data")"
 done
 codesign --force --sign - "$app" 2>/dev/null

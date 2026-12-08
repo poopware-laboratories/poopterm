@@ -681,10 +681,29 @@ class Lint(unittest.TestCase):
         self.assertIn('persist-credentials: false', lint)
         self.assertNotIn('permissions:', lint)
 
-    def test_shellcheck_is_on_the_runner_for_it(self):
-        # actionlint runs shellcheck only when it finds it; the Ubuntu image
-        # ships it, so nothing installs it here.
-        self.assertNotIn('shellcheck', job('lint'))
+    def test_shellcheck_is_pinned_checked_and_on_the_path_before_actionlint(self):
+        # actionlint runs whichever shellcheck it finds first on the PATH.
+        install = step('Install shellcheck')
+        version = re.findall(r'shellcheck-(v\d+\.\d+\.\d+)', install)
+        self.assertEqual(len(set(version)), 1, version)
+        self.assertRegex(install, r'echo "[0-9a-f]{64}  /tmp/shellcheck\.tar\.xz" \| sha256sum -c')
+        self.assertLess(install.index('sha256sum -c'), install.index('tar -xJf'))
+        self.assertIn('>> "$GITHUB_PATH"', install)
+        lint = job('lint')
+        self.assertLess(lint.index('- name: Install shellcheck'), lint.index('- name: Check the workflows'))
+
+    def test_every_tracked_shell_script_is_checked(self):
+        # git ls-files: new scripts are checked without being listed here.
+        check = step('Check the shell scripts')
+        self.assertIn("git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning", check)
+
+    def test_the_sourced_bash_files_are_checked_as_bash(self):
+        # bash.sh and bash-loader.sh have no shebang: users source them.
+        rc = (Path(__file__).parents[1] / 'shell-integration/.shellcheckrc').read_text()
+        self.assertIn('\nshell=bash\n', rc)
+        for name in ['bash.sh', 'bash-loader.sh']:
+            first = (Path(__file__).parents[1] / 'shell-integration' / name).read_text().split('\n', 1)[0]
+            self.assertFalse(first.startswith('#!'), name)
 
     def test_no_run_script_pipes_into_an_early_exiting_grep(self):
         # Under pipefail, grep -q exiting first can fail the writer (SC2337).

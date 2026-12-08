@@ -16,8 +16,8 @@ out=$(cd "$2" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 rm -rf "$out/include" "$out/ncurses"
 mkdir -p "$out/include" "$out/ncurses"
-awk=awk
-sh=/bin/sh
+awk='awk'
+sh='/bin/sh'
 version=$(sed -n 's/^[0-9]*:[0-9]*:[0-9]*[[:space:]]*\([0-9.]*\)[[:space:]]*\([0-9]*\)/\1 \2/p' "$src/VERSION" | head -1)
 major=${version%%.*}; rest=${version#*.}; minor=${rest%% *}; patch=${version##* }
 

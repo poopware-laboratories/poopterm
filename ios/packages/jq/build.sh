@@ -17,7 +17,7 @@ mkdir -p "$generated"
 # builtin.jq as C string lines, as the Makefile's sed writes them.
 sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$/\\n"/' "$source/src/builtin.jq" >"$generated/builtin.inc"
 echo '#define JQ_CONFIG "poopterm"' >"$generated/config_opts.inc"
-sources=$(ls "$source"/src/*.c | grep -v '/inject_errors\.c$')
+sources=$(printf '%s\n' "$source"/src/*.c | grep -v '/inject_errors\.c$')
 "$here/../cc.sh" "$1" "$2" -include "$here/jq_config.h" -I "$generated/.." -I "$source" -I "$source/src" \
 	$sources "$source/src/decNumber/decContext.c" "$source/src/decNumber/decNumber.c"
 license="$(dirname "$2")/../share/doc/jq"

@@ -74,7 +74,7 @@ echo "$packages" | while IFS='|' read -r name version commands summary; do
 	if [ -n "$wanted" ] && ! printf ' %s ' "$wanted" | grep -q " $name "; then
 		continue
 	fi
-	rm -rf "$work/$name"
+	rm -rf "${work:?}/$name"
 	mkdir -p "$work/$name/bin"
 	if [ "$commands" = port ]; then
 		"$here/$name/build.sh" "$sdk" "$work/$name/bin/$name" >/dev/null
