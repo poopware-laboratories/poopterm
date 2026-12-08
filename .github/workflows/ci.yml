@@ -18,6 +18,9 @@ permissions:
 env:
   # Every CI build starts cold: incremental data only costs time and cache space.
   CARGO_INCREMENTAL: 0
+  # Python leaves no bytecode in the checkout, where it would change the
+  # cache keys hashed from it.
+  PYTHONDONTWRITEBYTECODE: 1
   # The Rust build caches (see the restore and save steps): dependencies,
   # without Poopterm's own builds, which every run redoes, or the iOS
   # ports, which have caches of their own.
@@ -146,14 +149,12 @@ jobs:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
-  # The one macOS job of a run. The free plan runs few macOS jobs at a time
-  # across the organization, so the macOS checks and the iPhone and iPad app
-  # share one runner instead of waiting for two.
+  # The macOS checks. The iPhone and iPad app builds in a job of its own
+  # (ios, below), side by side with this one: together they took a quarter
+  # of an hour on one runner, and every other job is done in five minutes.
   macos:
     runs-on: macos-latest
-    # The checks take about five minutes; the app's ports ten more when their
-    # cache misses.
-    timeout-minutes: 60
+    timeout-minutes: 30
     # A newer push to main replaces an older push's job here, waiting or
     # running: that run's CI passed fails, and the newer run releases what it
     # would have, since due() counts every commit since the last tag. Pull
@@ -171,15 +172,13 @@ jobs:
       # The dated nightly rust-toolchain.toml names, read from the checkout.
       # rustup ignores --component and --target on an install without a
       # toolchain name, so they are added to it afterwards.
-      - name: Install nightly Rust for macOS and iOS
+      - name: Install nightly Rust for macOS
         run: |
           rustup toolchain install --profile minimal
           rustup component add clippy
-          rustup target add aarch64-apple-ios
 
-      # tomllib (3.11) for the release scripts, the tar data filter for the
-      # ports' sources.
-      - name: Install Python for the iOS scripts
+      # Some Rust tests run Python scripts.
+      - name: Install Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -192,22 +191,63 @@ jobs:
           key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
-      # Some of them patch and build ports with Apple's tools.
-      - name: Test release tools and PTY benchmark
-        run: python3 -m unittest discover -s tests
-
       - name: Run tests
         run: cargo test --locked
 
       - name: Run clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
-      # The IPA below links a fat LTO release build for an Apple target; this
+      # The ios job links a fat LTO release build for an Apple target; this
       # only checks the macOS binary starts.
       - name: Build and run the binary
         run: |
           cargo build --locked
           ./target/debug/poopterm --version
+
+      - name: Save the Rust build
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
+  # The unsigned iPhone and iPad app, and the release tools' tests, some of
+  # which patch and build ports with Apple's tools.
+  ios:
+    runs-on: macos-latest
+    # About five minutes once the ports are cached; ten more when they are not.
+    timeout-minutes: 45
+    # As the macos job's, for the same reasons.
+    concurrency:
+      group: ci-ios-${{ github.event_name == 'push' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Nothing here pushes: keep the token out of .git/config.
+          persist-credentials: false
+
+      - name: Install nightly Rust for iOS
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add aarch64-apple-ios
+
+      # tomllib (3.11) for the release scripts, the tar data filter for the
+      # ports' sources.
+      - name: Install Python for the iOS scripts
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      # The app's release build for aarch64-apple-ios, which no other job
+      # builds, so it has a cache of its own.
+      - name: Restore the Rust build
+        id: rust-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
       # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
       # archive is downloaded once, then checked again when it is unpacked.
@@ -224,15 +264,22 @@ jobs:
 
       # The ports' commands and packages took ten of the app's thirteen
       # minutes. They are built only from ios/ and the pinned sources, with
-      # the runner's Xcode; releases always build their own.
-      - name: Cache the built iOS ports
+      # the runner's Xcode; releases always build their own. The key leaves
+      # out __pycache__: the tests import the ports' Python scripts, and the
+      # bytecode they leave behind holds the checkout's times, so a key with
+      # it never matched twice. Restored before any Python runs, and saved
+      # only by main, like the Rust build.
+      - name: Restore the built iOS ports
         id: built-ports
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             target/ios-commands
             target/ios-packages
-          key: ios-built-ports-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/bundle-ipa.sh', 'ios/commands/**', 'ios/packages/**', 'ios/ports/**') }}
+          key: ios-built-ports-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/bundle-ipa.sh', 'ios/commands/**', 'ios/packages/**', 'ios/ports/**', '!**/__pycache__/**') }}
+
+      - name: Test release tools and PTY benchmark
+        run: python3 -m unittest discover -s tests
 
       - name: Build the IPA
         env:
@@ -248,6 +295,15 @@ jobs:
           path: target/ios/Poopterm.ipa
           if-no-files-found: error
           retention-days: 7
+
+      - name: Save the built iOS ports
+        if: github.ref == 'refs/heads/main' && steps.built-ports.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            target/ios-commands
+            target/ios-packages
+          key: ${{ steps.built-ports.outputs.cache-primary-key }}
 
       - name: Save the Rust build
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
@@ -440,7 +496,7 @@ jobs:
   # here, and a skipped or cancelled one cannot pass for green.
   ci-passed:
     name: CI passed
-    needs: [check, macos, freebsd, alpine, debian-package, fedora-package, arch-package]
+    needs: [check, macos, ios, freebsd, alpine, debian-package, fedora-package, arch-package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -551,13 +607,13 @@ jobs:
           path: target/ios-ports-cache
           key: ios-ports-${{ hashFiles('ios/ports/sources') }}
           restore-keys: ios-ports-
-      # The macos job's dependencies; the ports are built from scratch.
+      # The ios job's dependencies; the ports are built from scratch.
       - name: Restore the Rust build
         uses: actions/cache/restore@v6
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
-          key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-
+          key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Attach the iOS app and publish the release
         env:
           GH_TOKEN: ${{ github.token }}

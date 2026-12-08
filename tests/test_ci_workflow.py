@@ -191,6 +191,7 @@ class CiPassed(unittest.TestCase):
         jobs = set(re.findall(r'(?m)^  ([a-z-]+):$', WORKFLOW.split('\njobs:\n', 1)[1]))
         self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release', 'release-ios'})
         self.assertIn('macos', self.needs('ci-passed'))
+        self.assertIn('ios', self.needs('ci-passed'))
 
     def test_it_is_the_name_the_ruleset_requires(self):
         self.assertRegex(job('ci-passed'), r'(?m)^    name: CI passed$')
@@ -211,12 +212,18 @@ class CiPassed(unittest.TestCase):
 class IosApp(unittest.TestCase):
     """The unsigned IPA: built for every pull request, and attached to releases."""
 
-    def test_pull_requests_build_the_ipa_in_the_macos_job(self):
-        macos = job('macos')
-        self.assertIn('runs-on: macos-latest', macos)
+    def test_pull_requests_build_the_ipa_in_the_ios_job(self):
+        ios = job('ios')
+        self.assertIn('runs-on: macos-latest', ios)
         self.assertIn('run: ios/bundle-ipa.sh', step('Build the IPA'))
-        self.assertIn('- name: Build the IPA', macos)
-        self.assertIn('rustup target add aarch64-apple-ios', step('Install nightly Rust for macOS and iOS'))
+        self.assertIn('- name: Build the IPA', ios)
+        self.assertNotIn('- name: Build the IPA', job('macos'))
+        self.assertIn('rustup target add aarch64-apple-ios', ios.split('- name: Install nightly Rust for iOS', 1)[1])
+
+    def test_the_app_builds_beside_the_macos_checks_not_after_them(self):
+        # A `needs` would put the two back in a row, as long as before.
+        self.assertNotIn('needs:', job('ios'))
+        self.assertNotIn('needs:', job('macos'))
 
     def test_the_ipa_uploads_as_itself_and_must_exist(self):
         upload = step('Upload the IPA')
@@ -226,12 +233,13 @@ class IosApp(unittest.TestCase):
         self.assertRegex(upload, r'if-no-files-found: error\n')
 
     def test_the_pull_request_build_cannot_write_or_sign(self):
-        macos = job('macos')
-        self.assertNotIn('permissions:', macos)
-        self.assertIn('persist-credentials: false', macos)
+        for name in ['macos', 'ios']:
+            body = job(name)
+            self.assertNotIn('permissions:', body, name)
+            self.assertIn('persist-credentials: false', body, name)
 
     def test_both_builds_cache_the_ports_sources_by_their_pins(self):
-        for name in ['macos', 'release-ios']:
+        for name in ['ios', 'release-ios']:
             body = job(name)
             self.assertIn('path: target/ios-ports-cache', body, name)
             self.assertIn("key: ios-ports-${{ hashFiles('ios/ports/sources') }}", body, name)
@@ -276,11 +284,47 @@ class BuiltPorts(unittest.TestCase):
     changed."""
 
     def cache(self):
-        return step('Cache the built iOS ports')
+        return step('Restore the built iOS ports')
+
+    def save(self):
+        return step('Save the built iOS ports')
 
     def test_the_cache_holds_what_the_port_builds_write(self):
-        self.assertRegex(self.cache(), r'path: \|\n +target/ios-commands\n +target/ios-packages\n')
+        for body in [self.cache(), self.save()]:
+            self.assertRegex(body, r'path: \|\n +target/ios-commands\n +target/ios-packages\n')
         self.assertIn('id: built-ports', self.cache())
+
+    def test_only_main_saves_them_and_only_after_a_miss(self):
+        # Pull requests' caches cannot be shared: each push left 21 MB that
+        # no other run could read.
+        self.assertIn('uses: actions/cache/restore@v6', self.cache())
+        self.assertIn('uses: actions/cache/save@v6', self.save())
+        self.assertIn("if: github.ref == 'refs/heads/main' && steps.built-ports.outputs.cache-hit != 'true'", self.save())
+        self.assertIn('key: ${{ steps.built-ports.outputs.cache-primary-key }}', self.save())
+        self.assertNotIn('uses: actions/cache@v6\n        with:\n          path: |\n            target/ios-commands', WORKFLOW)
+
+    def test_they_are_saved_after_the_build_wrote_them(self):
+        ios = job('ios')
+        self.assertLess(ios.index('- name: Build the IPA'), ios.index('- name: Save the built iOS ports'))
+
+    def test_the_key_leaves_out_python_bytecode(self):
+        # The tests import the ports' Python scripts; the bytecode holds the
+        # checkout's times, so a key that hashed it never matched twice.
+        key = re.search(r'key: (.*)', self.cache())[1]
+        self.assertTrue(key.endswith("'!**/__pycache__/**') }}"), key)
+        top = WORKFLOW.split('\njobs:', 1)[0]
+        self.assertIn('\n  PYTHONDONTWRITEBYTECODE: 1\n', top)
+
+    def test_the_key_is_hashed_before_any_python_runs(self):
+        ios = job('ios')
+        self.assertLess(ios.index('- name: Restore the built iOS ports'),
+                        ios.index('python3 -m unittest discover -s tests'))
+
+    def test_the_ports_python_scripts_sit_inside_the_hashed_paths(self):
+        # So their bytecode would land there too, without the exclusion.
+        root = Path(__file__).parents[1]
+        self.assertTrue((root / 'ios/ports/fetch.py').exists())
+        self.assertTrue(list((root / 'ios/packages').glob('*/*.py')))
 
     def test_the_key_names_everything_the_ports_are_built_from(self):
         # Their scripts and patches, the pinned sources, the deployment
@@ -303,8 +347,8 @@ class BuiltPorts(unittest.TestCase):
     def test_only_a_cache_hit_lets_the_bundle_reuse_them(self):
         build = step('Build the IPA')
         self.assertIn("POOPTERM_REUSE_PORTS: ${{ steps.built-ports.outputs.cache-hit == 'true' && '1' || '' }}", build)
-        macos = job('macos')
-        self.assertLess(macos.index('- name: Cache the built iOS ports'), macos.index('- name: Build the IPA'))
+        ios = job('ios')
+        self.assertLess(ios.index('- name: Restore the built iOS ports'), ios.index('- name: Build the IPA'))
 
     def test_the_bundle_rebuilds_unless_asked_and_the_builds_are_there(self):
         reuse = BUNDLE.split('if [ "${POOPTERM_REUSE_PORTS:-}" = 1 ]', 1)
@@ -325,45 +369,49 @@ class BuiltPorts(unittest.TestCase):
 
 
 class Macos(unittest.TestCase):
-    """The free plan runs few macOS jobs at a time across the organization,
-    so every run asks for one macOS runner, not two, and spends little on it."""
+    """The free plan runs few macOS jobs at a time across the organization:
+    each run asks for two, the checks and the app, side by side."""
 
-    def test_only_one_job_of_a_pull_request_runs_on_macos(self):
+    def test_only_the_checks_the_app_and_its_release_run_on_macos(self):
         jobs = WORKFLOW.split('\njobs:\n', 1)[1]
         names = re.findall(r'(?m)^  ([a-z-]+):$', jobs)
         on_macos = [name for name in names if 'runs-on: macos' in job(name)]
-        self.assertEqual(on_macos, ['macos', 'release-ios'])
+        self.assertEqual(on_macos, ['macos', 'ios', 'release-ios'])
 
     def test_it_checks_the_macos_code(self):
         macos = job('macos')
-        for command in ['cargo test --locked', 'cargo clippy --locked --all-targets -- -D warnings',
-                        'python3 -m unittest discover -s tests']:
+        for command in ['cargo test --locked', 'cargo clippy --locked --all-targets -- -D warnings']:
             self.assertIn(command, macos)
         self.assertIn('./target/debug/poopterm --version', step('Build and run the binary'))
+
+    def test_the_release_tools_are_tested_on_macos_once(self):
+        # Some of them build ports with Apple's tools; the app's job has the
+        # Python they need.
+        self.assertIn('python3 -m unittest discover -s tests', job('ios'))
+        self.assertNotIn('unittest', job('macos'))
 
     def test_it_leaves_formatting_and_fat_lto_to_others(self):
         # rustfmt gives the same answer on Linux; the IPA's release build
         # already links with fat LTO for an Apple target.
         macos = job('macos')
         self.assertNotIn('cargo fmt', macos)
-        self.assertNotIn('--release', macos.replace('ios/bundle-ipa.sh', ''))
+        self.assertNotIn('--release', macos)
+        self.assertNotIn('aarch64-apple-ios', macos)
         self.assertIn('cargo build --release --target aarch64-apple-ios', BUNDLE)
 
-    def test_it_runs_the_quick_checks_before_the_app(self):
-        macos = job('macos')
-        self.assertLess(macos.index('- name: Run clippy'), macos.index('- name: Build the IPA'))
-
-    def test_a_newer_push_to_main_replaces_an_older_ones_macos_job(self):
+    def test_a_newer_push_to_main_replaces_an_older_ones_macos_jobs(self):
         # due() releases every commit since the last tag, so the newer run
         # releases whatever the replaced one would have.
-        macos = job('macos')
-        self.assertIn("group: ci-macos-${{ github.event_name == 'push' && github.ref || github.run_id }}", macos)
-        self.assertIn("cancel-in-progress: ${{ github.event_name == 'push' }}", macos)
+        for name in ['macos', 'ios']:
+            body = job(name)
+            self.assertIn(f"group: ci-{name}-${{{{ github.event_name == 'push' && github.ref || github.run_id }}}}", body)
+            self.assertIn("cancel-in-progress: ${{ github.event_name == 'push' }}", body)
         self.assertIn('since `last_release`', (Path(__file__).parents[1] / 'scripts/release.py').read_text())
 
-    def test_weekly_and_manual_runs_never_share_its_group(self):
+    def test_weekly_and_manual_runs_never_share_their_groups(self):
         # They release: github.run_id gives each its own group.
-        self.assertIn('|| github.run_id }}', job('macos'))
+        for name in ['macos', 'ios']:
+            self.assertIn('|| github.run_id }}', job(name), name)
 
     def test_the_lookup_of_macos_jobs_sees_the_linux_ones(self):
         self.assertIn('runs-on: ubuntu-latest', job('check'))
@@ -456,12 +504,13 @@ class RustCache(unittest.TestCase):
         self.assertLess(paths.index('target'), paths.index('!target/**/*poopterm*'))
 
     def test_each_job_restores_before_building_and_saves_last(self):
-        for name, prefix in [('check', 'linux'), ('macos', 'macos')]:
+        for name, prefix, build in [('check', 'linux', 'cargo test --locked'), ('macos', 'macos', 'cargo test --locked'),
+                                    ('ios', 'ios', 'ios/bundle-ipa.sh')]:
             body = job(name)
-            restore = body.index('uses: actions/cache/restore@v6')
-            save = body.index('uses: actions/cache/save@v6')
-            self.assertLess(restore, body.index('cargo test --locked'), name)
-            self.assertGreater(save, body.rindex('cargo '), name)
+            restore = body.index('id: rust-cache')
+            save = body.index('- name: Save the Rust build')
+            self.assertLess(restore, body.index(build), name)
+            self.assertGreater(save, body.rindex(build), name)
             self.assertEqual(body.count('path: ${{ env.RUST_CACHE_PATHS }}'), 2, name)
             self.assertIn(f"key: {prefix}-cargo-${{{{ hashFiles('rust-toolchain.toml') }}}}-${{{{ hashFiles('Cargo.lock') }}}}",
                           body, name)
@@ -470,8 +519,8 @@ class RustCache(unittest.TestCase):
     def test_only_main_saves_and_only_after_a_miss(self):
         # Pull requests cannot share their caches; theirs would only crowd
         # main's out of the repository's 10 GB.
-        for name in ['check', 'macos']:
-            saves = [s for s in re.split(r'\n      - ', job(name)) if 'actions/cache/save@v6' in s]
+        for name in ['check', 'macos', 'ios']:
+            saves = [s for s in re.split(r'\n      - ', job(name)) if 'actions/cache/save@v6' in s and 'RUST_CACHE' in s]
             self.assertEqual(len(saves), 1, name)
             self.assertIn("if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'",
                           saves[0], name)
@@ -480,7 +529,7 @@ class RustCache(unittest.TestCase):
 
     def test_a_new_toolchain_starts_a_new_cache(self):
         # Artifacts of another rustc are rebuilt anyway: no fallback across pins.
-        for name in ['check', 'macos', 'release-ios']:
+        for name in ['check', 'macos', 'ios', 'release-ios']:
             for line in re.findall(r'restore-keys: .*cargo.*', job(name)):
                 self.assertIn("hashFiles('rust-toolchain.toml')", line, name)
 
@@ -488,7 +537,8 @@ class RustCache(unittest.TestCase):
         release = job('release-ios')
         self.assertIn('uses: actions/cache/restore@v6', release)
         self.assertNotIn('actions/cache/save', release)
-        self.assertIn("key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}", release)
+        # The ios job's cache, which holds the release build for iOS.
+        self.assertIn("key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}", release)
 
 
 def trigger(name):
