@@ -493,9 +493,10 @@ jobs:
           poopterm --version
           infocmp xterm-poopterm >/dev/null
 
-  # The workflows and the shell scripts: actionlint checks the workflows'
-  # syntax, expressions and job graph, and runs shellcheck on every `run:`
-  # script; shellcheck checks the repository's own.
+  # The workflows and the scripts: actionlint checks the workflows' syntax,
+  # expressions and job graph, and runs shellcheck on every `run:` script;
+  # shellcheck checks the repository's shell scripts, and ruff its Python
+  # (the rules are in ruff.toml).
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -516,6 +517,14 @@ jobs:
       - name: Check the shell scripts
         # Warnings and errors; the style notes are left to review.
         run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning
+      # Not on the runner image; pinned by version and SHA-256 like glslc.
+      - name: Install ruff
+        run: |
+          curl -fsSL -o /tmp/ruff.tar.gz https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz
+          echo "94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3  /tmp/ruff.tar.gz" | sha256sum -c
+          tar -xzf /tmp/ruff.tar.gz -C "$RUNNER_TEMP/bin" --strip-components=1 ruff-x86_64-unknown-linux-gnu/ruff
+      - name: Check the Python scripts
+        run: ruff check --no-cache --output-format=github .
       # Not on the runner image; pinned by version and SHA-256 like glslc.
       - name: Install actionlint
         run: |

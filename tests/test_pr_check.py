@@ -3,10 +3,11 @@ test lines to production lines."""
 import contextlib
 import importlib.util
 import io
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+from typing import ClassVar
 
 spec = importlib.util.spec_from_file_location('pr_check', Path(__file__).parents[1] / 'scripts/pr_check.py')
 pr_check = importlib.util.module_from_spec(spec)
@@ -183,7 +184,7 @@ class Added(unittest.TestCase):
         self.assertEqual(pr_check.added_lines(diff), {'x.rs': [2, 10, 11], 'y.rs': [1]})
 
 class Count(unittest.TestCase):
-    FILES = {
+    FILES: ClassVar[dict[str, str]] = {
         'src/a.rs': 'fn a() {}\n// a comment\n\nfn b() {}\n#[cfg(test)]\nmod tests {\n\t#[test]\n\tfn t() {}\n}\n',
         'tests/test_b.py': 'import x\n# comment\nclass B:\n    pass\n',
         'README.md': 'words\n',
@@ -281,7 +282,7 @@ class Glue(unittest.TestCase):
     def test_glue_is_only_allowed_in_window_code(self):
         text = self.region('\tx();\n')
         for path in ['src/term/a.rs', 'src/ui/a.rs', 'scripts/a.py', 'src/appendix.rs']:
-            (_, code), (lines, problems) = self.check(path, text)
+            (_, _code), (lines, problems) = self.check(path, text)
             self.assertEqual(lines, 0, path)
             self.assertIn('allowed only in src/app/', problems[0], path)
 

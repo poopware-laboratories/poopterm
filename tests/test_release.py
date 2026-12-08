@@ -2,11 +2,11 @@
 import datetime
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 spec = importlib.util.spec_from_file_location('release', Path(__file__).parents[1] / 'scripts/release.py')
 release = importlib.util.module_from_spec(spec)
@@ -239,7 +239,7 @@ class State(unittest.TestCase):
 
     def test_the_command_line_fails_on_a_listing_that_is_not_json(self):
         result = subprocess.run([sys.executable, Path(__file__).parents[1] / 'scripts/release.py', '--state',
-                                 self.VERSION], input='HTTP 503', capture_output=True, text=True)
+                                 self.VERSION], input='HTTP 503', capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, '')
 

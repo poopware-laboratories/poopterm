@@ -1,9 +1,9 @@
 """The RPM package: version, file list, dependencies, and the untouched binary."""
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / 'scripts/package-rpm.sh'
@@ -19,7 +19,7 @@ class Package(unittest.TestCase):
         cls.binary.write_text('#!/bin/sh\necho "poopterm 26.10.7"\n')
         cls.binary.chmod(0o755)
         cls.result = subprocess.run(['bash', str(SCRIPT), str(cls.binary)], cwd=ROOT,
-                                    capture_output=True, text=True)
+                                    capture_output=True, text=True, check=False)
         cls.package = ROOT / f'dist/poopterm-26.10.7-1.{subprocess.check_output(["uname", "-m"], text=True).strip()}.rpm'
 
     @classmethod
@@ -82,7 +82,7 @@ class Package(unittest.TestCase):
 
     def test_a_missing_binary_fails_with_a_message(self):
         result = subprocess.run(['bash', str(SCRIPT), str(self.temp / 'missing')], cwd=ROOT,
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('executable not found', result.stderr)
 
@@ -90,7 +90,7 @@ class Package(unittest.TestCase):
         silent = self.temp / 'silent'
         silent.write_text('#!/bin/sh\n')
         silent.chmod(0o755)
-        result = subprocess.run(['bash', str(SCRIPT), str(silent)], cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run(['bash', str(SCRIPT), str(silent)], cwd=ROOT, capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('could not read version', result.stderr)
 

@@ -4,10 +4,10 @@ commit on main, and the changelog line) and at least three added lines of
 tests for every added line of production code, and docs/unsafe.md updated
 when `unsafe` or its allow-list grows."""
 import argparse
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 TYPES = 'feat|fix|perf|refactor|docs|test|bench|build|ci|style|chore|revert'
 # The summary starts lower case and has no final period.
@@ -176,7 +176,10 @@ def main(argv, cwd=None):
     parser.add_argument('--base', required=True, help='the commit the pull request is based on')
     parser.add_argument('--title', required=True)
     args = parser.parse_args(argv)
-    git = lambda *a: subprocess.run(['git', *a], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+    def git(*a):
+        return subprocess.run(['git', *a], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
     diff = git('diff', '--unified=0', '--no-color', f'{args.base}...HEAD')
     root = Path(git('rev-parse', '--show-toplevel').strip())
     tests, code, glue, glue_problems = count(added_lines(diff), lambda path: (root / path).read_text(errors='replace'))

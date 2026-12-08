@@ -1,10 +1,10 @@
 """The system-wide installer: layout, desktop entry, icons, terminfo, and uninstall."""
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 SCRIPT = Path(__file__).parents[1] / 'scripts/install.sh'
 SIZES = ['16x16', '32x32', '64x64', '128x128', '256x256', '512x512']
@@ -36,7 +36,7 @@ class Install(unittest.TestCase):
                        'DESTDIR': str(self.stage)}
         environment.update(env)
         result = subprocess.run(['sh', str(SCRIPT), '--no-build', *args], env=environment,
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 

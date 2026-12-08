@@ -1,14 +1,22 @@
 """Exercise publication against local Git remotes and a fake GitHub API."""
 import datetime
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 SOURCE = Path(__file__).parents[1]
 
+
+
+def restore_environment(name, old):
+    """Puts back the variable `name` as it was: `old`, or unset if None."""
+    if old is None:
+        os.environ.pop(name, None)
+    else:
+        os.environ[name] = old
 
 class Publish(unittest.TestCase):
     def setUp(self):
@@ -18,7 +26,7 @@ class Publish(unittest.TestCase):
         # Like a CI runner, ignore personal Git settings such as tag.gpgsign.
         (self.root / 'gitconfig').write_text('')
         for name, value in [('GIT_CONFIG_GLOBAL', str(self.root / 'gitconfig')), ('GIT_CONFIG_NOSYSTEM', '1')]:
-            self.addCleanup(lambda name=name, old=os.environ.get(name): os.environ.pop(name) if old is None else os.environ.__setitem__(name, old))
+            self.addCleanup(restore_environment, name, os.environ.get(name))
             os.environ[name] = value
         self.repo = self.root / 'work'
         self.remote = self.root / 'remote.git'
@@ -32,7 +40,7 @@ class Publish(unittest.TestCase):
         (self.repo / 'Formula').mkdir()
         for name in ['release.py', 'release.sh', 'release-ios.sh']:
             shutil.copy(SOURCE / 'scripts' / name, self.repo / 'scripts' / name)
-        today = datetime.datetime.now(datetime.timezone.utc).date()
+        today = datetime.datetime.now(datetime.UTC).date()
         self.version = f'{today.year % 100}.{today.month}.0'
         (self.repo / 'Cargo.toml').write_text(f'[package]\nname = "poopterm"\nversion = "{self.version}"\n[package.metadata.poopterm]\ncodename = "Giga Fly"\n')
         (self.repo / 'Cargo.lock').write_text(f'version = 4\n[[package]]\nname = "poopterm"\nversion = "{self.version}"\n')
@@ -139,7 +147,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         output = self.root / 'github-output'
         output.write_text('')
         linux = subprocess.run(['bash', 'scripts/release.sh'], cwd=self.repo, capture_output=True, text=True,
-                               env=dict(self.env, GITHUB_OUTPUT=str(output)))
+                               env=dict(self.env, GITHUB_OUTPUT=str(output)), check=False)
         handed = [line.split('=', 1)[1] for line in output.read_text().splitlines() if line.startswith('version=')]
         if linux.returncode != 0 or not handed:
             return linux
@@ -149,7 +157,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
 
     def release_ios(self, version):
         return subprocess.run(['bash', 'scripts/release-ios.sh', version], cwd=self.repo, env=self.env,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, check=False)
 
     def test_release_tags_bump_then_updates_formula_and_reruns_are_idempotent(self):
         result = self.publish()
@@ -236,7 +244,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         """Commits and pushes `subject` to main as CI would check it, dated `date` days ago."""
         env = dict(os.environ)
         if date is not None:
-            when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=date)
+            when = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=date)
             env['GIT_COMMITTER_DATE'] = env['GIT_AUTHOR_DATE'] = when.isoformat()
         subprocess.check_output(['git', 'commit', '-q', '--allow-empty', '-m', subject], cwd=self.repo, env=env)
         self.git('push', '-q', 'origin', 'main')
@@ -294,7 +302,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
 
     def test_asking_with_an_empty_event_never_releases(self):
         due = subprocess.run(['python3', 'scripts/release.py', '--due', ''], cwd=self.repo,
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, check=False)
         self.assertEqual(due.returncode, 1, due.stdout + due.stderr)
         self.assertEqual(self.git('status', '--porcelain', '--untracked-files=no'), '')
 
@@ -433,7 +441,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         output = self.root / 'github-output'
         output.write_text('')
         result = subprocess.run(['bash', 'scripts/release.sh'], cwd=self.repo, capture_output=True, text=True,
-                                env=dict(self.env, GITHUB_OUTPUT=str(output)))
+                                env=dict(self.env, GITHUB_OUTPUT=str(output)), check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return output.read_text()
 

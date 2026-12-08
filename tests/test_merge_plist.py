@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ios"))
-import merge_plist  # noqa: E402
+import merge_plist
 
 
 class MergeTest(unittest.TestCase):
@@ -30,7 +30,7 @@ class MergeTest(unittest.TestCase):
     def test_files_round_trip_through_main(self):
         with tempfile.TemporaryDirectory() as folder:
             paths = [os.path.join(folder, name) for name in ("base", "partial", "out")]
-            for path, data in zip(paths, ({"CFBundleName": "P"}, {"CFBundleIcons~ipad": {"x": 1}})):
+            for path, data in zip(paths, ({"CFBundleName": "P"}, {"CFBundleIcons~ipad": {"x": 1}}), strict=False):
                 with open(path, "wb") as file:
                     plistlib.dump(data, file)
             merge_plist.main(*paths)

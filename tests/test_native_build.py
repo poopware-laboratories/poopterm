@@ -1,10 +1,10 @@
 """Host CPU tuning is local to macOS; cross builds and packages stay portable."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts/build.sh'
@@ -45,7 +45,7 @@ sys.exit(int(os.environ.get('CARGO_EXIT', '0')))
 
     def build(self, *args, **env):
         result = subprocess.run(['sh', str(SCRIPT), *args],
-                                env={**self.env, **env}, capture_output=True, text=True)
+                                env={**self.env, **env}, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(self.log.read_text())
 
@@ -160,7 +160,7 @@ class NativeBuildTests(BuildScript):
     def test_unexpected_cargo_failure_is_propagated_without_retrying(self):
         result = subprocess.run(['sh', str(SCRIPT), '--release'],
                                 env={**self.env, 'CARGO_EXIT': '47'},
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 47)
         self.assertTrue(self.log.exists())
 
@@ -170,13 +170,13 @@ class NativeBuildTests(BuildScript):
 
     def test_make_pgo_install_respects_a_portable_build_request(self):
         result = subprocess.run(['make', '-n', 'pgo-install', 'POOPTERM_PORTABLE=1'],
-                                cwd=ROOT, capture_output=True, text=True)
+                                cwd=ROOT, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('POOPTERM_PORTABLE=1 sh scripts/pgo.sh dist', result.stdout)
 
     def test_make_run_builds_with_the_shared_wrapper_before_launching(self):
         result = subprocess.run(['make', '-n', 'run'], cwd=ROOT,
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(),
                          ['sh scripts/build.sh --release --locked', './target/release/poopterm'])

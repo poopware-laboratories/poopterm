@@ -1,10 +1,10 @@
 """The Arch Linux PKGBUILD: it builds the tagged release, and releases bump it."""
-from pathlib import Path
 import importlib.util
 import re
 import tempfile
 import tomllib
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 PKGBUILD = (ROOT / 'packaging/arch/PKGBUILD').read_text()

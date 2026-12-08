@@ -1,9 +1,9 @@
 """One compiler everywhere: rust-toolchain.toml pins a dated nightly, and CI,
 the packages and the Homebrew formula build with that one, never with
 whatever nightly is newest that day."""
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 TOOLCHAIN = (ROOT / 'rust-toolchain.toml').read_text()

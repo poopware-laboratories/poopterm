@@ -4,20 +4,19 @@ import argparse
 import fcntl
 import importlib.util
 import io
-import json
 import os
-from pathlib import Path
 import pty
 import re
 import select
 import signal
-import subprocess
 import struct
+import subprocess
 import sys
-import termios
 import tempfile
+import termios
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 spec = importlib.util.spec_from_file_location('frames', Path(__file__).parents[1] / 'scripts/bench-frames.py')
@@ -114,16 +113,16 @@ class Screens(unittest.TestCase):
     def test_every_cell_changes_from_one_screen_to_the_next(self):
         for index in [0, 1, 25, 26, 299]:
             before, after = self.cells(frames.screen(index, 90, 26)), self.cells(frames.screen(index + 1, 90, 26))
-            for row, (old, new) in enumerate(zip(before, after)):
+            for row, (old, new) in enumerate(zip(before, after, strict=True)):
                 with self.subTest(index=index, row=row):
-                    self.assertTrue(all(a != b for a, b in zip(old, new)))
+                    self.assertTrue(all(a != b for a, b in zip(old, new, strict=True)))
 
     def test_every_row_has_a_color_and_the_colors_change(self):
         for index in [0, 6, 7]:
             colors = re.findall(r'\x1b\[(3[1-7])m', frames.screen(index, 4, 10).decode())
             following = re.findall(r'\x1b\[(3[1-7])m', frames.screen(index + 1, 4, 10).decode())
             self.assertEqual(len(colors), 10)
-            self.assertTrue(all(a != b for a, b in zip(colors, following)))
+            self.assertTrue(all(a != b for a, b in zip(colors, following, strict=True)))
 
     def test_one_cell(self):
         self.assertEqual(self.cells(frames.screen(0, 1, 1)), ['a'])
@@ -218,7 +217,9 @@ class Inside(unittest.TestCase):
 
     def test_keys_arrive_raw_and_the_terminal_mode_is_restored(self):
         # On Linux the master reports the slave's mode.
-        lflag = lambda fd: termios.tcgetattr(fd)[3]
+        def lflag(fd):
+            return termios.tcgetattr(fd)[3]
+
         with tempfile.TemporaryDirectory() as scratch:
             ready = os.path.join(scratch, 'ready')
             pid, fd = self.spawn(0, 1, ready)

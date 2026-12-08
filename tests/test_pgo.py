@@ -1,10 +1,10 @@
 """Profile-guided and BOLT builds: training runs, the shipped binary, and the fallbacks."""
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 SOURCE = Path(__file__).parents[1]
 HOST = 'x86_64-unknown-test'
@@ -45,7 +45,7 @@ EOF
 *) printf '#!/bin/sh\\necho plain\\n' > "$dir/poopterm" ;;
 esac
 chmod +x "$dir/poopterm"
-''' % HOST
+''' % HOST  # noqa: UP031 -- the script's ${...} read better without f-string escapes
 
 RUSTC = f'''#!/bin/sh
 case $1 in
@@ -126,7 +126,7 @@ class Pgo(unittest.TestCase):
     def pgo(self, *args, **env):
         return subprocess.run(['sh', 'scripts/pgo.sh', *args], cwd=self.repo,
                               env=dict(self.env, **env),
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, check=False)
 
     def log(self):
         return (self.fake / 'log').read_text().splitlines()
@@ -229,7 +229,7 @@ class Pgo(unittest.TestCase):
 
     def test_dist_works_from_any_directory(self):
         result = subprocess.run(['sh', './pgo.sh', 'dist'], cwd=self.repo / 'scripts', env=self.env,
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('bolted with', self.shipped())
 
@@ -254,8 +254,8 @@ class Pgo(unittest.TestCase):
         bolt = f'{self.repo}/target/pgo/bolt'
         optimized = f'{self.repo}/target/pgo/optimized/{HOST}/release/poopterm'
         self.assertEqual(log[start:], [
-            f'llvm-bolt {optimized} -o {bolt}/instrumented -instrument '
-            f'-instrumentation-file={bolt}/profile -instrumentation-file-append-pid',
+            (f'llvm-bolt {optimized} -o {bolt}/instrumented -instrument '
+             f'-instrumentation-file={bolt}/profile -instrumentation-file-append-pid'),
             'bolt-train --benchmark --repeat 1 --mib 2',
             'bolt-train --benchmark --repeat 1 --kib 64 --read 16 --frame-every 64',
             'merge-fdata 2',

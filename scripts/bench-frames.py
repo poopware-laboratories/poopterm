@@ -22,7 +22,6 @@ import argparse
 import json
 import math
 import os
-from pathlib import Path
 import select
 import shlex
 import statistics
@@ -32,12 +31,13 @@ import tempfile
 import termios
 import time
 import tty
+from pathlib import Path
 
 RENDERERS = ("software", "gpu")
 COLUMNS = ("Frame", "Paint", "Show", "Latency", "Latency p95")
 # Table column, report measure, and the percentile taken of each run.
 MEASURES = tuple(zip(COLUMNS, ("total_us", "paint_us", "show_us", "latency_us", "latency_us"),
-                     (0.5, 0.5, 0.5, 0.5, 0.95)))
+                     (0.5, 0.5, 0.5, 0.5, 0.95), strict=True))
 
 
 def parse_size(text):

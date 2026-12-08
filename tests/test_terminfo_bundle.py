@@ -21,6 +21,7 @@ class TerminfoBundleTest(unittest.TestCase):
             capture_output=True,
             text=True,
             env={**os.environ, **env},
+            check=False,
         )
 
     def test_copies_the_entries_the_programs_need_in_hex_directories(self):
@@ -47,6 +48,7 @@ class TerminfoBundleTest(unittest.TestCase):
                 ["infocmp", "-A", str(out), "xterm-256color"],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             self.assertEqual(shown.returncode, 0, shown.stderr)
             self.assertIn("colors#0x100", shown.stdout.replace("colors#256", "colors#0x100"))

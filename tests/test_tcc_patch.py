@@ -41,7 +41,7 @@ class TccPatchTest(unittest.TestCase):
             shutil.copytree(SOURCE, copy, ignore=shutil.ignore_patterns(".git"))
             done = subprocess.run(
                 ["patch", "-p1", "--dry-run"], input=PATCH.read_text(), cwd=copy, capture_output=True, text=True
-            )
+, check=False)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 

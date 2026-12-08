@@ -50,7 +50,7 @@ def tree(directory, midr=MIDR, soc=SOC):
 
 def patch(directory):
     return subprocess.run([sys.executable, "-I", str(PATCH), str(directory)],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, check=False)
 
 
 class CpufetchPatchTest(unittest.TestCase):

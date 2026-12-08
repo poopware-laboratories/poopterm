@@ -2,11 +2,11 @@
 validates it, and with --check fails unless the checked-in SPIR-V is what
 the source compiles to, which is what CI relies on."""
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 SCRIPT = Path(__file__).parents[1] / 'scripts/shaders.sh'
 
@@ -54,7 +54,7 @@ class Shaders(unittest.TestCase):
                        'SPIRV_VAL': str(self.tools / 'spirv-val'), 'LOG': str(self.log),
                        'VERSION': version, 'TMPDIR': str(self.temporary)}
         return subprocess.run(['sh', str(self.root / 'scripts/shaders.sh'), *args], env=environment,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, check=False)
 
     def calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
