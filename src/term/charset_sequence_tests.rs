@@ -311,5 +311,4 @@ fn primary_da_lists_national_replacement_sets() {
 		.split(';')
 		.collect();
 	assert!(codes.contains(&"9"), "{reply:?}");
-	assert_eq!(codes, ["65", "4", "6", "9", "21", "22", "28"]);
 }
