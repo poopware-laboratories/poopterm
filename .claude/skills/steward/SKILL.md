@@ -26,7 +26,7 @@ description: Use when driving an open Poopterm pull request to green - CI failur
 | `check` / Run clippy | `cargo clippy --locked --all-targets -- -D warnings` |
 | `check` / Check BSD-specific code | `rustup target add x86_64-unknown-freebsd && cargo clippy --locked --target x86_64-unknown-freebsd --all-targets -- -D warnings` |
 | `check` (macos-latest) | `cargo clippy --target aarch64-apple-darwin --all-targets -- -D warnings`; read the job log for `#[cfg(target_os = "macos")]` code |
-| Test release tools and PTY benchmark | `python3 -m unittest discover -s tests` |
+| Test release tools and PTY benchmark | `python3 tests/parallel.py` |
 | `freebsd` VM | Tests involving PTYs, shells and paths; check `cfg` branches and missing shells (tests must return early when a program is absent) |
 | `alpine` | musl: the binary must stay dynamically linked (`.cargo/config.toml`) |
 | `debian-package`, `fedora-package`, `arch-package` | `bash scripts/package-deb.sh`, `bash scripts/package-rpm.sh`; tests in `tests/test_package_*.py`, `tests/test_pkgbuild.py` |

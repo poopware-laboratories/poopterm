@@ -322,7 +322,7 @@ class BuiltPorts(unittest.TestCase):
     def test_the_key_is_hashed_before_any_python_runs(self):
         ios = job('ios')
         self.assertLess(ios.index('- name: Restore the built iOS ports'),
-                        ios.index('python3 -m unittest discover -s tests'))
+                        ios.index('python3 tests/parallel.py'))
 
     def test_the_ports_python_scripts_sit_inside_the_hashed_paths(self):
         # So their bytecode would land there too, without the exclusion.
@@ -388,10 +388,17 @@ class Macos(unittest.TestCase):
             self.assertIn(command, macos)
         self.assertIn('./target/debug/poopterm --version', step('Build and run the binary'))
 
+    def test_both_runs_of_the_python_suite_use_the_parallel_runner(self):
+        # Both jobs wait on it: run one test after another, it took 80
+        # seconds on macOS.
+        for name in ['check', 'ios']:
+            self.assertIn('run: python3 tests/parallel.py\n', job(name), name)
+        self.assertNotIn('unittest discover', WORKFLOW)
+
     def test_the_release_tools_are_tested_on_macos_once(self):
         # Some of them build ports with Apple's tools; the app's job has the
         # Python they need.
-        self.assertIn('python3 -m unittest discover -s tests', job('ios'))
+        self.assertIn('run: python3 tests/parallel.py', job('ios'))
         self.assertNotIn('unittest', job('macos'))
 
     def test_it_leaves_formatting_and_fat_lto_to_others(self):

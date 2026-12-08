@@ -292,7 +292,9 @@ a week, or at once for a security fix.
   may bypass the protection of `main`; its commits carry `[skip ci]` so they
   do not release again. Do not bump versions
   manually for normal work. Release logic lives in `scripts/release.py` and
-  `scripts/release.sh`; test it with `python3 -m unittest discover -s tests`.
+  `scripts/release.sh`; test it with `python3 tests/parallel.py` (the Python
+  suite, one process per CPU; `python3 -m unittest discover -s tests` runs
+  it one test at a time).
 
 ## Verifying UI changes
 
