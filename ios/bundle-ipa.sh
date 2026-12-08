@@ -80,7 +80,7 @@ for package in target/ios-packages/work-iphoneos/*/; do
 	# where the shell points the program (DATA_DIRS in src/inproc).
 	for data in "$package"share/*/; do
 		[ -d "$data" ] && [ "$(basename "$data")" != doc ] || continue
-		rm -rf "$app/$(basename "$data")"
+		rm -rf "${app:?}/$(basename "$data")"
 		cp -R "$data" "$app/$(basename "$data")"
 	done
 	if [ -d "$package/share/doc/$package_name" ]; then

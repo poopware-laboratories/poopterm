@@ -493,8 +493,9 @@ jobs:
           poopterm --version
           infocmp xterm-poopterm >/dev/null
 
-  # The workflows themselves: actionlint checks their syntax, expressions
-  # and job graph, and runs shellcheck on every `run:` script.
+  # The workflows and the shell scripts: actionlint checks the workflows'
+  # syntax, expressions and job graph, and runs shellcheck on every `run:`
+  # script; shellcheck checks the repository's own.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -503,6 +504,18 @@ jobs:
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
+      # The runner's is three years old; this one, pinned by version and
+      # SHA-256 like glslc, is what actionlint below runs too.
+      - name: Install shellcheck
+        run: |
+          curl -fsSL -o /tmp/shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  /tmp/shellcheck.tar.xz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xJf /tmp/shellcheck.tar.xz -C "$RUNNER_TEMP/bin" --strip-components=1 shellcheck-v0.11.0/shellcheck
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Check the shell scripts
+        # Warnings and errors; the style notes are left to review.
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning
       # Not on the runner image; pinned by version and SHA-256 like glslc.
       - name: Install actionlint
         run: |

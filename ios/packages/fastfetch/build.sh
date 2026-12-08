@@ -39,6 +39,8 @@ cmake -S "$source" -B "$build" -G Ninja \
 ninja -C "$build" libfastfetch CMakeFiles/fastfetch.dir/src/fastfetch.c.o >>"$build.log"
 
 objects=$(find "$build/CMakeFiles/libfastfetch.dir" "$build/CMakeFiles/fastfetch.dir" -name '*.o')
+# The iOS flags are several words, split on purpose.
+# shellcheck disable=SC2046
 xcrun -sdk "$sdk" clang -target "$target" -dynamiclib -Os -w \
 	-include "$shim/poopterm_cmd.h" $([ "$sdk" = macosx ] || echo "-I $shim/compat-ios -include $shim/compat-ios/poopterm_ios.h") \
 	"$shim/poopterm_cmd.c" $objects \

@@ -1,0 +1,4 @@
+# The bash files here are sourced, not run, so they have no shebang.
+shell=bash
+# bash-loader.sh sources the user's own startup files, wherever they are.
+disable=SC1090

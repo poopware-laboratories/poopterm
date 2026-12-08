@@ -23,9 +23,11 @@ for name in apprentice ascmagic buffer cdf cdf_time compress der encoding file f
 	funcs is_csv is_json is_simh is_tar magic print readcdf readelf softmagic; do
 	files="$files $source/src/$name.c"
 done
+# The escaped quotes stay in the word on purpose: MAGIC is a C string.
+# shellcheck disable=SC2089
 flags="-I $here -I $work -I $source/src -DHAVE_CONFIG_H -DMAGIC=\"/usr/share/file/magic\""
 # The database, by a file built to run here.
-# shellcheck disable=SC2086
+# shellcheck disable=SC2086,SC2090
 # A Mac target, whatever deployment target the caller exported.
 env -u IPHONEOS_DEPLOYMENT_TARGET xcrun -sdk macosx clang -target arm64-apple-macos13.0 \
 	-w -Os $flags $files -lz -o "$work/file-host"
@@ -33,7 +35,7 @@ env -u IPHONEOS_DEPLOYMENT_TARGET xcrun -sdk macosx clang -target arm64-apple-ma
 share="$(dirname "$2")/../share"
 mkdir -p "$share/file" "$share/doc/file"
 mv "$work/Magdir.mgc" "$share/file/magic.mgc"
-# shellcheck disable=SC2086
+# shellcheck disable=SC2086,SC2090
 "$here/../cc.sh" "$1" "$2" $flags $files -lz
 cp "$source/COPYING" "$share/doc/file/COPYING"
 rm -rf "$work"

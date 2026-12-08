@@ -45,7 +45,7 @@ for entry in $sources; do
 	files="$files $dir/$name.c"
 done
 # What the sources include: the generated headers first, then the source's.
-"$here/../cc.sh" "$1" "$out/lib/libncursesw.a" \
+"$here/../cc.sh" "$sdk" "$out/lib/libncursesw.a" \
 	-DHAVE_CONFIG_H -D_XOPEN_SOURCE_EXTENDED -DNCURSES_STATIC \
 	-I "$here" -I "$gen/ncurses" -I "$gen/include" -I "$src/ncurses" -I "$src/include" \
 	$files

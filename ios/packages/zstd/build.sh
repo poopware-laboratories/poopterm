@@ -17,7 +17,7 @@ lib="$source/lib"
 "$here/../cc.sh" "$1" "$2" -I "$lib" -I "$lib/common" -DZSTD_DISABLE_ASM \
 	-DZSTD_NOBENCH -DZSTD_NODICT -DZSTD_NOTRACE -DZSTD_LEGACY_SUPPORT=0 \
 	-DBACKTRACE_ENABLE=0 \
-	$(ls "$source"/programs/*.c | grep -v -e benchfn -e benchzstd -e datagen -e dibio) \
+	$(printf '%s\n' "$source"/programs/*.c | grep -v -e benchfn -e benchzstd -e datagen -e dibio) \
 	"$lib"/common/*.c "$lib"/compress/*.c "$lib"/decompress/*.c
 license="$(dirname "$2")/../share/doc/zstd"
 mkdir -p "$license"
