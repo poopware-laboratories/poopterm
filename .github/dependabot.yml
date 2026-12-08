@@ -1,5 +1,8 @@
-# Dependency and action update checks. New crates are never added (see
-# AGENTS.md); these keep the existing ones and the CI actions current.
+# Dependency and action update checks. Every action in the workflows is
+# pinned to a full commit SHA, with its release as a comment; Dependabot
+# moves the SHA and the comment together (tests/test_workflow_pins.py
+# keeps them pinned). New crates are never added (see AGENTS.md); these
+# keep the existing ones and the CI actions current.
 # The prefixes give pull request titles in Conventional Commits form, which
 # the pull request rules require.
 #

@@ -25,7 +25,7 @@ class DebianPackage(unittest.TestCase):
     def test_the_package_uploads_as_the_deb_itself_not_a_zip(self):
         # People trying a pull request's package download and install it as is.
         upload = step('Upload Debian package')
-        self.assertIn('actions/upload-artifact@v7', upload)
+        self.assertIn('actions/upload-artifact@', upload)
         self.assertRegex(upload, r'archive: false\n')
         self.assertRegex(upload, r'path: dist/\*\.deb\n')
 
@@ -67,7 +67,7 @@ class Release(unittest.TestCase):
         release = job('release')
         self.assertIn('runs-on: ubuntu-22.04', release)
         setup = step('Install Python for the release scripts')
-        self.assertIn('actions/setup-python@v7', setup)
+        self.assertIn('actions/setup-python@', setup)
         version = re.search(r"python-version: '3\.(\d+)'", setup)
         self.assertIsNotNone(version, setup)
         self.assertGreaterEqual(int(version[1]), 11)
@@ -104,7 +104,7 @@ class Provenance(unittest.TestCase):
         # `gh attestation verify` then proves which workflow run and commit
         # built a downloaded package.
         attest = step('Attest the released package')
-        self.assertIn('uses: actions/attest-build-provenance@v4', attest)
+        self.assertIn('uses: actions/attest-build-provenance@', attest)
         self.assertRegex(attest, r'subject-path: \|\n +dist/poopterm_\*\.deb\n +dist/poopterm-\*\.rpm\n')
 
     def test_provenance_is_attested_after_the_release_built_the_package(self):
@@ -162,7 +162,7 @@ class ArchPackage(unittest.TestCase):
         arch = job('arch-package')
         self.assertIn('container: archlinux:latest', arch)
         self.assertIn(' git ', step('Install Arch packaging tools'))
-        self.assertLess(arch.index('Install Arch packaging tools'), arch.index('actions/checkout@v7'))
+        self.assertLess(arch.index('Install Arch packaging tools'), arch.index('actions/checkout@'))
         self.assertIn('fetch-depth: 0', arch)
 
     def test_pull_requests_build_their_own_code_not_the_released_tag(self):
@@ -227,7 +227,7 @@ class IosApp(unittest.TestCase):
 
     def test_the_ipa_uploads_as_itself_and_must_exist(self):
         upload = step('Upload the IPA')
-        self.assertIn('actions/upload-artifact@v7', upload)
+        self.assertIn('actions/upload-artifact@', upload)
         self.assertRegex(upload, r'archive: false\n')
         self.assertRegex(upload, r'path: target/ios/Poopterm\.ipa\n')
         self.assertRegex(upload, r'if-no-files-found: error\n')
@@ -268,7 +268,7 @@ class IosApp(unittest.TestCase):
     def test_the_released_app_gets_a_signed_build_provenance(self):
         body = job('release-ios')
         attest = step('Attest the released app')
-        self.assertIn('uses: actions/attest-build-provenance@v4', attest)
+        self.assertIn('uses: actions/attest-build-provenance@', attest)
         self.assertIn('subject-path: dist/Poopterm-*.ipa', attest)
         self.assertIn("if: hashFiles('dist/Poopterm-*.ipa') != ''", attest)
         self.assertLess(body.index('- name: Attach the iOS app and publish the release'),
@@ -297,11 +297,14 @@ class BuiltPorts(unittest.TestCase):
     def test_only_main_saves_them_and_only_after_a_miss(self):
         # Pull requests' caches cannot be shared: each push left 21 MB that
         # no other run could read.
-        self.assertIn('uses: actions/cache/restore@v6', self.cache())
-        self.assertIn('uses: actions/cache/save@v6', self.save())
+        self.assertIn('uses: actions/cache/restore@', self.cache())
+        self.assertIn('uses: actions/cache/save@', self.save())
         self.assertIn("if: github.ref == 'refs/heads/main' && steps.built-ports.outputs.cache-hit != 'true'", self.save())
         self.assertIn('key: ${{ steps.built-ports.outputs.cache-primary-key }}', self.save())
-        self.assertNotIn('uses: actions/cache@v6\n        with:\n          path: |\n            target/ios-commands', WORKFLOW)
+        # No restore-and-save step, which would save from pull requests too.
+        steps = re.split(r'\n      - ', WORKFLOW)
+        combined = [s for s in steps if re.search(r'uses: actions/cache@', s) and 'target/ios-commands' in s]
+        self.assertEqual(combined, [])
 
     def test_they_are_saved_after_the_build_wrote_them(self):
         ios = job('ios')
@@ -520,7 +523,7 @@ class RustCache(unittest.TestCase):
         # Pull requests cannot share their caches; theirs would only crowd
         # main's out of the repository's 10 GB.
         for name in ['check', 'macos', 'ios']:
-            saves = [s for s in re.split(r'\n      - ', job(name)) if 'actions/cache/save@v6' in s and 'RUST_CACHE' in s]
+            saves = [s for s in re.split(r'\n      - ', job(name)) if 'actions/cache/save@' in s and 'RUST_CACHE' in s]
             self.assertEqual(len(saves), 1, name)
             self.assertIn("if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'",
                           saves[0], name)
@@ -535,7 +538,7 @@ class RustCache(unittest.TestCase):
 
     def test_the_ios_release_restores_but_never_saves(self):
         release = job('release-ios')
-        self.assertIn('uses: actions/cache/restore@v6', release)
+        self.assertIn('uses: actions/cache/restore@', release)
         self.assertNotIn('actions/cache/save', release)
         # The ios job's cache, which holds the release build for iOS.
         self.assertIn("key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}", release)
@@ -656,3 +659,35 @@ class CpuLevel(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Lint(unittest.TestCase):
+    """actionlint checks the workflows, and shellcheck their scripts."""
+
+    def test_the_download_is_checked_before_it_is_unpacked(self):
+        install = step('Install actionlint')
+        version = re.search(r'/releases/download/v([\d.]+)/actionlint_([\d.]+)_linux_amd64\.tar\.gz', install)
+        self.assertIsNotNone(version, install)
+        self.assertEqual(version[1], version[2])
+        self.assertRegex(install, r'echo "[0-9a-f]{64}  /tmp/actionlint\.tar\.gz" \| sha256sum -c')
+        self.assertLess(install.index('sha256sum -c'), install.index('tar -xzf'))
+
+    def test_it_lints_every_workflow_on_its_own_quick_job(self):
+        lint = job('lint')
+        self.assertIn('runs-on: ubuntu-latest', lint)
+        self.assertIn('"$RUNNER_TEMP/actionlint"', step('Check the workflows'))
+        # No file arguments: actionlint then finds every workflow itself.
+        self.assertNotIn('.github/workflows', step('Check the workflows'))
+        self.assertIn('persist-credentials: false', lint)
+        self.assertNotIn('permissions:', lint)
+
+    def test_shellcheck_is_on_the_runner_for_it(self):
+        # actionlint runs shellcheck only when it finds it; the Ubuntu image
+        # ships it, so nothing installs it here.
+        self.assertNotIn('shellcheck', job('lint'))
+
+    def test_no_run_script_pipes_into_an_early_exiting_grep(self):
+        # Under pipefail, grep -q exiting first can fail the writer (SC2337).
+        for line in WORKFLOW.splitlines():
+            self.assertNotRegex(line, r'\|\s*grep -q', line)
+        self.assertIn('grep -q INTERP headers.txt', job('alpine'))

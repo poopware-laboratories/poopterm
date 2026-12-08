@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
@@ -62,7 +62,7 @@ jobs:
       # pinned glslc; scripts/shaders.sh names the SDK it comes from.
       - name: Cache the shader compiler
         id: shader-tools
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/vulkan-sdk
           key: vulkan-sdk-1.4.363.0-glslc-spirv-val
@@ -89,7 +89,7 @@ jobs:
 
       - name: Restore the Rust build
         id: rust-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: linux-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
@@ -144,7 +144,7 @@ jobs:
       # crowd main's out of the repository's 10 GB.
       - name: Save the Rust build
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
@@ -164,7 +164,7 @@ jobs:
       group: ci-macos-${{ github.event_name == 'push' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
@@ -179,13 +179,13 @@ jobs:
 
       # Some Rust tests run Python scripts.
       - name: Install Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
 
       - name: Restore the Rust build
         id: rust-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
@@ -206,7 +206,7 @@ jobs:
 
       - name: Save the Rust build
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
@@ -222,7 +222,7 @@ jobs:
       group: ci-ios-${{ github.event_name == 'push' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
@@ -235,7 +235,7 @@ jobs:
       # tomllib (3.11) for the release scripts, the tar data filter for the
       # ports' sources.
       - name: Install Python for the iOS scripts
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
 
@@ -243,7 +243,7 @@ jobs:
       # builds, so it has a cache of its own.
       - name: Restore the Rust build
         id: rust-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
@@ -252,7 +252,7 @@ jobs:
       # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
       # archive is downloaded once, then checked again when it is unpacked.
       - name: Cache the iOS ports' sources
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/ios-ports-cache
           key: ios-ports-${{ hashFiles('ios/ports/sources') }}
@@ -271,7 +271,7 @@ jobs:
       # only by main, like the Rust build.
       - name: Restore the built iOS ports
         id: built-ports
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             target/ios-commands
@@ -289,7 +289,7 @@ jobs:
       # For trying out a pull request's app: sign it with AltStore, SideStore
       # or Sideloadly. Uploaded as the .ipa itself, named after it.
       - name: Upload the IPA
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           archive: false
           path: target/ios/Poopterm.ipa
@@ -298,7 +298,7 @@ jobs:
 
       - name: Save the built iOS ports
         if: github.ref == 'refs/heads/main' && steps.built-ports.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             target/ios-commands
@@ -307,7 +307,7 @@ jobs:
 
       - name: Save the Rust build
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
@@ -317,12 +317,11 @@ jobs:
     # Booting the VM and a cold build take a few minutes; a hang should not take 6 hours.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
       - name: Build and test on FreeBSD
-        # Third-party: pinned to a commit; Dependabot updates the pin.
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           usesh: true
@@ -351,7 +350,7 @@ jobs:
     timeout-minutes: 30
     container: alpine:latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
@@ -368,7 +367,10 @@ jobs:
         run: |
           . "$HOME/.cargo/env"
           cargo build --locked
-          readelf -l target/debug/poopterm | grep -q INTERP
+          # Through a file: grep -q exits at the first match, and in a pipe
+          # readelf could then fail on the closed pipe.
+          readelf -l target/debug/poopterm > headers.txt
+          grep -q INTERP headers.txt
           ./target/debug/poopterm --version
       - name: Check the x86-64-v2 level on emulated CPUs
         # Alpine's own libraries are plain x86-64, so the binary gets as far
@@ -386,7 +388,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
@@ -406,7 +408,7 @@ jobs:
       # For trying out a pull request's package; releases build their own.
       # Uploaded as the .deb itself, named after it, so it installs as is.
       - name: Upload Debian package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           archive: false
           path: dist/*.deb
@@ -420,7 +422,7 @@ jobs:
     timeout-minutes: 30
     container: registry.fedoraproject.org/fedora:latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
@@ -450,7 +452,7 @@ jobs:
 
       # For trying out a pull request's package; releases build their own.
       - name: Upload RPM package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           archive: false
           path: dist/*.rpm
@@ -467,7 +469,7 @@ jobs:
       - name: Install Arch packaging tools
         run: pacman -Syu --noconfirm --needed base-devel git rustup ncurses libxkbcommon
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
@@ -491,12 +493,31 @@ jobs:
           poopterm --version
           infocmp xterm-poopterm >/dev/null
 
+  # The workflows themselves: actionlint checks their syntax, expressions
+  # and job graph, and runs shellcheck on every `run:` script.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes: keep the token out of .git/config.
+          persist-credentials: false
+      # Not on the runner image; pinned by version and SHA-256 like glslc.
+      - name: Install actionlint
+        run: |
+          curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum -c
+          tar -xzf /tmp/actionlint.tar.gz -C "$RUNNER_TEMP" actionlint
+      - name: Check the workflows
+        run: '"$RUNNER_TEMP/actionlint" -color'
+
   # The one check the ruleset needs from this workflow: it fails unless every
   # job above succeeded, so a new job is required as soon as it is listed
   # here, and a skipped or cancelled one cannot pass for green.
   ci-passed:
     name: CI passed
-    needs: [check, macos, ios, freebsd, alpine, debian-package, fedora-package, arch-package]
+    needs: [check, lint, macos, ios, freebsd, alpine, debian-package, fedora-package, arch-package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -532,7 +553,7 @@ jobs:
     outputs:
       version: ${{ steps.publish.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           # main is protected; this write deploy key is the ruleset's only
@@ -547,7 +568,7 @@ jobs:
           rustup component add llvm-tools
       # Ubuntu 22.04 ships Python 3.10; the release scripts need tomllib (3.11).
       - name: Install Python for the release scripts
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - name: Publish the checked main revision
@@ -560,7 +581,7 @@ jobs:
       # `gh attestation verify <file> --repo poopware-laboratories/poopterm`.
       - name: Attest the released package
         if: hashFiles('dist/poopterm_*.deb') != ''
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/poopterm_*.deb
@@ -585,7 +606,7 @@ jobs:
       cancel-in-progress: false
     steps:
       # The tagged release commit, so the app carries the release's version.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: v${{ needs.release.outputs.version }}
           persist-credentials: false
@@ -596,20 +617,20 @@ jobs:
       # tomllib (3.11) for the release scripts, the tar data filter for the
       # ports' sources.
       - name: Install Python for the iOS scripts
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
       # archive is downloaded once, then checked again when it is unpacked.
       - name: Cache the iOS ports' sources
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/ios-ports-cache
           key: ios-ports-${{ hashFiles('ios/ports/sources') }}
           restore-keys: ios-ports-
       # The ios job's dependencies; the ports are built from scratch.
       - name: Restore the Rust build
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
@@ -624,6 +645,6 @@ jobs:
       # `gh attestation verify <file> --repo poopware-laboratories/poopterm`.
       - name: Attest the released app
         if: hashFiles('dist/Poopterm-*.ipa') != ''
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/Poopterm-*.ipa
