@@ -36,10 +36,10 @@ cargo test --release -- --ignored --nocapture parser_throughput   # parser bench
 - Formatting: hard tabs, width 100 (`rustfmt.toml`). Always run `cargo fmt`.
 - Linux build deps: `pkg-config libx11-dev libxkbcommon-dev libwayland-dev`.
 - CI (`.github/workflows/ci.yml`) runs fmt, test and clippy (including
-  clippy for FreeBSD) on Linux; test, clippy and the iOS app (a fat LTO
-  release build) in one macOS job, since the free plan runs few macOS jobs
-  at a time; release builds in the Debian, Fedora and Arch package jobs; and
-  the tests and a debug build in a FreeBSD VM and on Alpine (musl). All must
+  clippy for FreeBSD) on Linux; test and clippy in one macOS job and the
+  iOS app (a fat LTO release build) in another, side by side; release
+  builds in the Debian, Fedora and Arch package jobs; and the tests and a
+  debug build in a FreeBSD VM and on Alpine (musl). All must
   pass: the ruleset requires `CI passed`, which waits for every job.
 - **Platform-gated code** (`#[cfg(target_os = ...)]`) is not compiled on your
   host. Before committing such changes, check the other targets too:
