@@ -54,6 +54,11 @@ impl Term {
 				}
 				// DECIC and DECDC insert and delete columns; SL and SR shift
 				// the screen left and right.
+				// The DEC locator: DECELR, DECSLE, DECRQLP and DECEFR.
+				(b"'", 'z') => self.enable_locator(params),
+				(b"'", '{') => self.select_locator_events(params),
+				(b"'", '|') => self.request_locator_position(params),
+				(b"'", 'w') => self.locator_filter(params),
 				(b"'", '}' | '~') | (b" ", '@' | 'A') => {
 					let count = params.get(0).and_then(|p| p.first().copied()).unwrap_or(0);
 					let count = usize::from(count.max(1));
@@ -485,9 +490,9 @@ impl Term {
 
 /// Primary DA: a VT525 (65) with Sixel graphics (4), selective erase (6),
 /// national replacement characters (9), DEC technical characters (15),
-/// horizontal scrolling (21), ANSI color (22) and rectangular editing
-/// (28), the extensions implemented in full.
-const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;9;15;21;22;28c";
+/// the DEC locator (16), horizontal scrolling (21), ANSI color (22) and
+/// rectangular editing (28), the extensions implemented in full.
+const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;9;15;16;21;22;28c";
 
 /// The crate version encoded as `major * 10000 + minor * 100 + patch`.
 pub(crate) fn version_number() -> u32 {

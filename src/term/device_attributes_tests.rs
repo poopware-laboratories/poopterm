@@ -59,6 +59,11 @@ fn works(code: u16) -> bool {
 			feed(&mut t, "\x1b(>!");
 			first_row(&t).starts_with('⎷')
 		}
+		// The DEC locator: on, it answers a position request.
+		16 => {
+			feed(&mut t, "\x1b[1'z\x1b['|");
+			t.responses == [b"\x1b[0&w".to_vec()]
+		}
 		// Horizontal scrolling: SL shifts the screen left.
 		21 => {
 			feed(&mut t, "AB\x1b[1 @");
@@ -99,6 +104,11 @@ fn every_extension_primary_da_claims_works() {
 #[test]
 fn dec_technical_characters_are_claimed() {
 	assert!(claimed().1.contains(&15));
+}
+
+#[test]
+fn the_dec_locator_is_claimed() {
+	assert!(claimed().1.contains(&16));
 }
 
 #[test]

@@ -283,6 +283,7 @@ fn fragment(rng: &mut Rng, out: &mut Vec<u8>) {
 		b"\x1b[?$p",
 		b"\x1b[=13;2u\x1b[>9u\x1b[<2u\x1b[?u",
 		b"\x1b[7;1;2;3;4;5*y\x1b[*y\x1b[65535*y",
+		b"\x1b[2;1'z\x1b[1;3'{\x1b['|\x1b[1;2;3;4'w\x1b[0'z",
 		b"\x1b]0;title\x07",
 		b"\x1b]8;;http://x\x1b\\",
 		b"\x1b]52;c;aGk=\x1b\\",

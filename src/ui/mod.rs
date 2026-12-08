@@ -90,6 +90,9 @@ pub(crate) mod layout;
 pub(crate) mod links;
 #[cfg(all(test, unix))]
 mod links_resolve_tests;
+pub(crate) mod locator;
+#[cfg(test)]
+mod locator_tests;
 pub(crate) mod metrics;
 #[cfg(test)]
 mod metrics_tests;

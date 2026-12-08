@@ -94,6 +94,9 @@ mod kitty_animation;
 mod kitty_animation_tests;
 #[cfg(test)]
 mod kitty_tests;
+pub(crate) mod locator;
+#[cfg(test)]
+mod locator_tests;
 #[cfg(test)]
 mod margin_edit_tests;
 mod margins;
@@ -466,6 +469,8 @@ pub(crate) struct Term {
 	/// DECSCL's conformance level, 1 (VT100) to 5 (VT500): lower levels
 	/// leave out what later terminals added.
 	pub(crate) conformance: u8,
+	/// The DEC locator's settings and the pointer it last saw.
+	pub(crate) locator: locator::Locator,
 	/// `?40`: DECCOLM may switch columns at all.
 	pub(crate) column_switching: bool,
 	/// `?41`: xterm's more(1) fix; a TAB after a full line wraps first.
@@ -695,6 +700,7 @@ impl Term {
 			vt52: vt52::Vt52::default(),
 			wide_columns: false,
 			column_switching: false,
+			locator: locator::Locator::default(),
 			more_fix: false,
 			conformance: 5,
 			keep_text_on_columns: false,
