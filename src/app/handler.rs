@@ -205,6 +205,10 @@ impl ApplicationHandler<UserEvent> for App {
 		// The earliest synchronized-output timeout or animation frame.
 		let mut term_wake = None;
 		// pr-check: window glue: winit calls this before the event loop sleeps; blink timing is ui::cursor_blink's
+		if event_loop.exiting() {
+			// Closing the last tab left no session to look at.
+			return;
+		}
 		let blinking = {
 			let term = self.active_term();
 			crate::ui::cursor_blink::blinks(term.cursor_blink, self.focused, term.reduce_motion)
