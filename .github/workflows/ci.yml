@@ -96,7 +96,8 @@ jobs:
           restore-keys: linux-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Test release tools and PTY benchmark
-        run: python3 -m unittest discover -s tests
+        # One process per CPU; see tests/parallel.py.
+        run: python3 tests/parallel.py
 
       - name: Run fmt
         run: cargo fmt --check
@@ -279,7 +280,8 @@ jobs:
           key: ios-built-ports-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/bundle-ipa.sh', 'ios/commands/**', 'ios/packages/**', 'ios/ports/**', '!**/__pycache__/**') }}
 
       - name: Test release tools and PTY benchmark
-        run: python3 -m unittest discover -s tests
+        # One process per CPU; see tests/parallel.py.
+        run: python3 tests/parallel.py
 
       - name: Build the IPA
         env:

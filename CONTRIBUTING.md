@@ -37,7 +37,7 @@ Every change must pass the same checks CI runs on Linux, macOS and FreeBSD:
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-python3 -m unittest discover -s tests   # release and benchmark scripts
+python3 tests/parallel.py              # release and benchmark scripts, in parallel
 python3 scripts/pr_check.py --base origin/main --title "fix(render): close the arc gap"
 ```
 

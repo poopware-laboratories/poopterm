@@ -35,7 +35,7 @@ A test that passed the first time proves nothing: break the code on purpose
 cargo fmt                                       # hard tabs, width 100
 cargo clippy --all-targets -- -D warnings
 cargo test
-python3 -m unittest discover -s tests           # when scripts/ or workflows changed
+python3 tests/parallel.py                       # when scripts/ or workflows changed
 python3 scripts/pr_check.py --base origin/main --title "type(scope): summary"
 ```
 
