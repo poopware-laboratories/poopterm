@@ -14,8 +14,8 @@ Stage 1 of the table gives each block of 128 code points a one-byte block
 number; stage 2 holds each distinct block as 128 two-bit widths, four per
 byte, lowest bits first.
 """
-from pathlib import Path
 import sys
+from pathlib import Path
 
 CODE_POINTS = 0x110000
 BLOCK = 128

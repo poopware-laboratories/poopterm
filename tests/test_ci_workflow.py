@@ -1,7 +1,8 @@
 """Pin the parts of the CI workflow that other steps and people rely on."""
-from pathlib import Path
 import re
+import subprocess
 import unittest
+from pathlib import Path
 
 WORKFLOW = (Path(__file__).parents[1] / '.github/workflows/ci.yml').read_text()
 
@@ -581,7 +582,7 @@ SHADERS_SCRIPT = (Path(__file__).parents[1] / 'scripts/shaders.sh').read_text()
 
 class Shaders(unittest.TestCase):
     def sdk(self):
-        return re.search(r'^SDK=(\S+)$', SHADERS_SCRIPT, re.M)[1]
+        return re.search(r'^SDK=(\S+)$', SHADERS_SCRIPT, re.MULTILINE)[1]
 
     def test_the_linux_check_compares_the_spirv_with_its_source(self):
         check = job('check')
@@ -651,8 +652,10 @@ class CpuLevel(unittest.TestCase):
     def test_the_check_runs_before_every_other_constructor(self):
         # Constructors run by priority, lower first; mimalloc's own is 101.
         src = Path(__file__).parents[1] / 'src'
-        priority = lambda path: int(re.search(r'link_section = "\.init_array\.(\d+)"',
-                                              (src / path).read_text()).group(1))
+
+        def priority(path):
+            return int(re.search(r'link_section = "\.init_array\.(\d+)"', (src / path).read_text()).group(1))
+
         self.assertLess(priority('cpu_baseline.rs'), priority('allocator.rs'))
         self.assertLess(priority('allocator.rs'), 101)
 
@@ -691,6 +694,36 @@ class Lint(unittest.TestCase):
         self.assertIn('>> "$GITHUB_PATH"', install)
         lint = job('lint')
         self.assertLess(lint.index('- name: Install shellcheck'), lint.index('- name: Check the workflows'))
+
+    def test_ruff_is_pinned_and_checked_before_it_is_unpacked(self):
+        install = step('Install ruff')
+        versions = re.findall(r'/releases/download/(\d+\.\d+\.\d+)/ruff-x86_64-unknown-linux-gnu\.tar\.gz', install)
+        self.assertEqual(len(versions), 1, install)
+        self.assertRegex(install, r'echo "[0-9a-f]{64}  /tmp/ruff\.tar\.gz" \| sha256sum -c')
+        self.assertLess(install.index('sha256sum -c'), install.index('tar -xzf'))
+        # Into the directory the shellcheck step put on the PATH.
+        self.assertIn('-C "$RUNNER_TEMP/bin"', install)
+        lint = job('lint')
+        self.assertLess(lint.index('- name: Install shellcheck'), lint.index('- name: Install ruff'))
+
+    def test_ruff_checks_the_whole_tree_by_the_repositorys_rules(self):
+        check = step('Check the Python scripts')
+        self.assertIn('ruff check --no-cache --output-format=github .', check)
+        config = (Path(__file__).parents[1] / 'ruff.toml').read_text()
+        # Listed, not ruff's defaults, which move between releases.
+        self.assertIn('\n[lint]\nselect = [\n', config)
+        self.assertIn('target-version = "py311"', config)
+
+    def test_scripts_with_a_shebang_are_executable(self):
+        # ruff's EXE rules check it too, but only where the bit survives:
+        # this reads git's own record of the mode.
+        root = Path(__file__).parents[1]
+        listed = subprocess.run(['git', 'ls-files', '-s', '--', '*.py'], cwd=root, capture_output=True,
+                                text=True, check=True).stdout.splitlines()
+        for line in listed:
+            mode, _, _, path = line.split(maxsplit=3)
+            if (root / path).read_text().startswith('#!'):
+                self.assertEqual(mode, '100755', path)
 
     def test_every_tracked_shell_script_is_checked(self):
         # git ls-files: new scripts are checked without being listed here.

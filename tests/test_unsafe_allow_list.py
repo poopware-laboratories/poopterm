@@ -1,12 +1,12 @@
 """The allow-list of `unsafe_code` in docs/unsafe.md names exactly the
 places in src/ that allow it, so neither can change without the other."""
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-FILE_WIDE = re.compile(r'^#!\[allow\(unsafe_code\b', re.M)
-ON_MOD = re.compile(r'^#\[allow\(unsafe_code\)\]\n(?:#\[[^\n]*\]\n)*(?:pub(?:\([a-z]+\))? )?mod (\w+);', re.M)
+FILE_WIDE = re.compile(r'^#!\[allow\(unsafe_code\b', re.MULTILINE)
+ON_MOD = re.compile(r'^#\[allow\(unsafe_code\)\]\n(?:#\[[^\n]*\]\n)*(?:pub(?:\([a-z]+\))? )?mod (\w+);', re.MULTILINE)
 # The attribute may be wrapped over several lines.
 ON_FN = re.compile(r'#\[allow\(\s*unsafe_code\b[^\]]*\]\n(?:\s*#\[[^\n]*\n)*\s*(?:pub(?:\([a-z]+\))? )?fn (\w+)')
 

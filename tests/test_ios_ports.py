@@ -3,11 +3,11 @@ checked against their SHA-256 and unpacked as data only."""
 import hashlib
 import importlib.util
 import io
-from pathlib import Path
 import re
 import tarfile
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).parents[1]

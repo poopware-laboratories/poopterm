@@ -36,9 +36,7 @@ REPLACE = {
     "src/detection/media/media_apple.m": None,
     "src/detection/codec/codec_apple.c": None,
 }
-NOSUPPORT = """battery bluetooth bluetoothradio brightness camera diskio gamepad
-keyboard mouse netio physicaldisk poweradapter wifi wm bios board chassis
-physicalmemory""".split()
+NOSUPPORT = ["battery", "bluetooth", "bluetoothradio", "brightness", "camera", "diskio", "gamepad", "keyboard", "mouse", "netio", "physicaldisk", "poweradapter", "wifi", "wm", "bios", "board", "chassis", "physicalmemory"]
 OURS = ["unsupported_ios.c", "gpu_ios.m", "displayserver_ios.m", "cpu_ios.m"]
 FRAMEWORKS = ["CoreFoundation", "Foundation", "IOKit", "Metal", "UIKit"]
 

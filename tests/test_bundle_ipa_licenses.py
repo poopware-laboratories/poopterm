@@ -13,7 +13,7 @@ class LicenseLoopTest(unittest.TestCase):
 
     def test_the_package_name_is_not_the_variable_embed_command_overwrites(self):
         function = SCRIPT[SCRIPT.index("embed_command()") : SCRIPT.index("for command in target/ios-commands")]
-        assigned = set(re.findall(r"^\s*(\w+)=", function, re.M))
+        assigned = set(re.findall(r"^\s*(\w+)=", function, re.MULTILINE))
         loop = self.loop()
         package_name = re.search(r"(\w+)=\$\(basename \"\$package\"\)", loop).group(1)
         self.assertNotIn(package_name, assigned)

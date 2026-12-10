@@ -5,7 +5,6 @@ app's shell, not a forked process on a pty, and one account the app names.
 
 Each change asserts that its text is there, so a new Dropbear release that
 moves it fails the build instead of building something else."""
-import re
 import sys
 
 src, out = sys.argv[1], sys.argv[2]

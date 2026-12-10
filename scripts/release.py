@@ -2,12 +2,12 @@
 """Prepare coordinated calendar-version releases; publishing lives in release.sh."""
 import datetime
 import json
-from pathlib import Path
 import re
 import secrets
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 
 # Changelog sections for Conventional Commits types, in order. Other types
 # go under Maintenance; release bookkeeping is left out.
@@ -85,7 +85,7 @@ def sentence(text, scope=None):
 
 def last_release_tag(root):
     described = subprocess.run(['git', 'describe', '--tags', '--abbrev=0', '--match', 'v*'],
-                               cwd=root, capture_output=True, text=True)
+                               cwd=root, capture_output=True, text=True, check=False)
     return described.stdout.strip() if described.returncode == 0 else None
 
 
@@ -139,7 +139,7 @@ def prepare(root, today, messages):
     if count != 1:
         raise ValueError('exactly one poopterm lockfile entry is required')
     changelog = (root / 'CHANGELOG.md').read_text()
-    heading, separator, history = changelog.partition('\n')
+    heading, _, history = changelog.partition('\n')
     entry = f'## {new} "{codename}" — {today.isoformat()}\n\n{notes(messages)}\n'
     (root / 'Cargo.toml').write_text(manifest)
     (root / 'Cargo.lock').write_text(lock)
@@ -191,7 +191,7 @@ if __name__ == '__main__':
         print(state, *('yes' if attached else 'no' for attached in assets))
         raise SystemExit(0)
     root = Path(__file__).resolve().parents[1]
-    today = datetime.datetime.now(datetime.timezone.utc).date()
+    today = datetime.datetime.now(datetime.UTC).date()
     if args.due is not None:
         raise SystemExit(0 if due(commits_since_last_release(root), args.due,
                                   last_release_date(root), today) else 1)

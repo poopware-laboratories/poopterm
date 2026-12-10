@@ -1,10 +1,10 @@
 """Width table generator: UCD parsing, the width rules and their order, and packing."""
 import importlib.util
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 
 def load(name):
@@ -151,7 +151,7 @@ class Packing(unittest.TestCase):
     def test_lookup_returns_every_width_packed(self):
         widths = [(c * 7 + c // 300) % 4 for c in range(0x110000)]
         packed = table.pack(widths)
-        for c in [*range(0, 1024), *range(0x10FC00, 0x110000), 0x1F600, 0x4E00]:
+        for c in [*range(1024), *range(0x10FC00, 0x110000), 0x1F600, 0x4E00]:
             self.assertEqual(lookup(packed, c), widths[c], hex(c))
 
     def test_identical_blocks_are_stored_once(self):

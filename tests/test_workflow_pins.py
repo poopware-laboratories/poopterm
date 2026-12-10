@@ -3,9 +3,9 @@
 A tag such as `@v7` can be moved to other code by whoever controls the
 action's repository; a commit SHA cannot. The release it came from stays
 beside it as a comment, which is what Dependabot reads and rewrites."""
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
 WORKFLOWS = sorted((Path(__file__).parents[1] / '.github/workflows').glob('*.yml'))
 USES = re.compile(r'(?m)^\s*(?:-\s+)?uses:\s*(.*)$')

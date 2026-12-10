@@ -13,13 +13,13 @@ this script did not unpack (a clone being worked on).
 """
 import argparse
 import hashlib
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+from pathlib import Path
 
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]*')
 SHA256 = re.compile(r'[0-9a-f]{64}')

@@ -2,9 +2,9 @@
 jobs no GitHub-hosted runner took (macOS arm64 runs short) runs again, at
 most twice; a run with a real failure is left alone."""
 import importlib.util
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 spec = importlib.util.spec_from_file_location('retry_ci', ROOT / 'scripts/retry_ci.py')

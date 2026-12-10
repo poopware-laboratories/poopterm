@@ -4,10 +4,10 @@ The repository moved from poopterm-labs to poopware-laboratories. GitHub
 redirects old repository links, but not GitHub Pages, and packages keep
 whatever homepage they were built with.
 """
-from pathlib import Path
 import re
 import subprocess
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 HOME = 'https://github.com/poopware-laboratories/poopterm'
