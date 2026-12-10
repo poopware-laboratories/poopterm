@@ -2,4 +2,4 @@
 # A dated nightly (`portable_simd` needs nightly): every checkout, CI job and
 # package builds with the same compiler, and CI's build caches stay valid
 # until it moves. Move it in a pull request of its own.
-channel = "nightly-2026-11-30"
+channel = "nightly-2026-12-09"
