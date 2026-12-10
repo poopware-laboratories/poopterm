@@ -6,7 +6,7 @@
 # checked-in SPIR-V is what the source compiles to.
 set -eu
 
-SDK=1.4.363.0
+SDK=1.4.363.1
 SHADERC=2026.4
 cd "$(dirname "$0")/.."
 GLSLC=${GLSLC:-glslc}
