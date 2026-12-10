@@ -612,7 +612,7 @@ class Shaders(unittest.TestCase):
 
     def test_the_download_is_checked_before_it_is_unpacked(self):
         install = step('Install the shader compiler')
-        checksum = re.search(r'echo "([0-9a-f]{64})  /tmp/sdk\.tar\.xz" \| sha256sum -c', install)
+        checksum = re.search(r'echo "([0-9a-f]{64})  \$RUNNER_TEMP/sdk\.tar\.xz" \| sha256sum -c', install)
         self.assertIsNotNone(checksum, install)
         self.assertLess(install.index('sha256sum -c'), install.index('tar -xJf'))
         # Only when the cache missed.
@@ -667,6 +667,36 @@ class CpuLevel(unittest.TestCase):
         self.assertLess(priority('allocator.rs'), 101)
 
 
+
+class ToolDownloads(unittest.TestCase):
+    # The pinned tools the runner fetches before checking their SHA-256.
+    STEPS = ('Install the shader compiler', 'Install shellcheck', 'Install ruff', 'Install actionlint')
+
+    def test_each_goes_to_the_jobs_own_temporary_directory(self):
+        # A fixed /tmp path could already hold a file someone else put there.
+        for name in self.STEPS:
+            with self.subTest(step=name):
+                body = step(name)
+                self.assertNotIn('/tmp/', body)
+                self.assertRegex(body, r'curl -fsSL -o "\$RUNNER_TEMP/[\w.-]+"')
+
+    def test_the_archive_checked_is_the_one_unpacked(self):
+        for name in self.STEPS:
+            with self.subTest(step=name):
+                body = step(name)
+                download = re.search(r'curl -fsSL -o ("\$RUNNER_TEMP/[\w.-]+")', body)
+                self.assertIsNotNone(download, body)
+                archive = download[1]
+                self.assertIn(f'  {archive[1:-1]}" | sha256sum -c', body)
+                self.assertRegex(body, r'tar -x[Jz]f ' + re.escape(archive) + ' ')
+
+    def test_no_step_on_a_runner_downloads_to_a_fixed_tmp_path(self):
+        # Containers and the FreeBSD VM run rustup.sh from /tmp in a
+        # system of their own; the runner's steps must not.
+        hosted = [line for line in WORKFLOW.splitlines() if 'curl -fsSL -o /tmp/' in line]
+        self.assertEqual(hosted, [])
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -679,7 +709,7 @@ class Lint(unittest.TestCase):
         version = re.search(r'/releases/download/v([\d.]+)/actionlint_([\d.]+)_linux_amd64\.tar\.gz', install)
         self.assertIsNotNone(version, install)
         self.assertEqual(version[1], version[2])
-        self.assertRegex(install, r'echo "[0-9a-f]{64}  /tmp/actionlint\.tar\.gz" \| sha256sum -c')
+        self.assertRegex(install, r'echo "[0-9a-f]{64}  \$RUNNER_TEMP/actionlint\.tar\.gz" \| sha256sum -c')
         self.assertLess(install.index('sha256sum -c'), install.index('tar -xzf'))
 
     def test_it_lints_every_workflow_on_its_own_quick_job(self):
@@ -696,7 +726,7 @@ class Lint(unittest.TestCase):
         install = step('Install shellcheck')
         version = re.findall(r'shellcheck-(v\d+\.\d+\.\d+)', install)
         self.assertEqual(len(set(version)), 1, version)
-        self.assertRegex(install, r'echo "[0-9a-f]{64}  /tmp/shellcheck\.tar\.xz" \| sha256sum -c')
+        self.assertRegex(install, r'echo "[0-9a-f]{64}  \$RUNNER_TEMP/shellcheck\.tar\.xz" \| sha256sum -c')
         self.assertLess(install.index('sha256sum -c'), install.index('tar -xJf'))
         self.assertIn('>> "$GITHUB_PATH"', install)
         lint = job('lint')
@@ -706,7 +736,7 @@ class Lint(unittest.TestCase):
         install = step('Install ruff')
         versions = re.findall(r'/releases/download/(\d+\.\d+\.\d+)/ruff-x86_64-unknown-linux-gnu\.tar\.gz', install)
         self.assertEqual(len(versions), 1, install)
-        self.assertRegex(install, r'echo "[0-9a-f]{64}  /tmp/ruff\.tar\.gz" \| sha256sum -c')
+        self.assertRegex(install, r'echo "[0-9a-f]{64}  \$RUNNER_TEMP/ruff\.tar\.gz" \| sha256sum -c')
         self.assertLess(install.index('sha256sum -c'), install.index('tar -xzf'))
         # Into the directory the shellcheck step put on the PATH.
         self.assertIn('-C "$RUNNER_TEMP/bin"', install)

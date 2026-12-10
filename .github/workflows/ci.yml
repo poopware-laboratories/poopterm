@@ -70,10 +70,10 @@ jobs:
       - name: Install the shader compiler
         if: steps.shader-tools.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL -o /tmp/sdk.tar.xz https://sdk.lunarg.com/sdk/download/1.4.363.0/linux/vulkansdk-linux-x86_64-1.4.363.0.tar.xz
-          echo "197962f5cbf80baf2775a03336a01cee7c8745686c65aaa70d3f751ade4d7e43  /tmp/sdk.tar.xz" | sha256sum -c
+          curl -fsSL -o "$RUNNER_TEMP/sdk.tar.xz" https://sdk.lunarg.com/sdk/download/1.4.363.0/linux/vulkansdk-linux-x86_64-1.4.363.0.tar.xz
+          echo "197962f5cbf80baf2775a03336a01cee7c8745686c65aaa70d3f751ade4d7e43  $RUNNER_TEMP/sdk.tar.xz" | sha256sum -c
           mkdir -p ~/vulkan-sdk
-          tar -xJf /tmp/sdk.tar.xz -C ~/vulkan-sdk --strip-components=3 1.4.363.0/x86_64/bin/glslc 1.4.363.0/x86_64/bin/spirv-val
+          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C ~/vulkan-sdk --strip-components=3 1.4.363.0/x86_64/bin/glslc 1.4.363.0/x86_64/bin/spirv-val
 
       - name: Check the SPIR-V matches the shaders
         run: GLSLC=~/vulkan-sdk/glslc SPIRV_VAL=~/vulkan-sdk/spirv-val scripts/shaders.sh --check
@@ -511,10 +511,10 @@ jobs:
       # SHA-256 like glslc, is what actionlint below runs too.
       - name: Install shellcheck
         run: |
-          curl -fsSL -o /tmp/shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
-          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  /tmp/shellcheck.tar.xz" | sha256sum -c
+          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.xz" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c
           mkdir -p "$RUNNER_TEMP/bin"
-          tar -xJf /tmp/shellcheck.tar.xz -C "$RUNNER_TEMP/bin" --strip-components=1 shellcheck-v0.11.0/shellcheck
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP/bin" --strip-components=1 shellcheck-v0.11.0/shellcheck
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Check the shell scripts
         # Warnings and errors; the style notes are left to review.
@@ -522,17 +522,17 @@ jobs:
       # Not on the runner image; pinned by version and SHA-256 like glslc.
       - name: Install ruff
         run: |
-          curl -fsSL -o /tmp/ruff.tar.gz https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz
-          echo "94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3  /tmp/ruff.tar.gz" | sha256sum -c
-          tar -xzf /tmp/ruff.tar.gz -C "$RUNNER_TEMP/bin" --strip-components=1 ruff-x86_64-unknown-linux-gnu/ruff
+          curl -fsSL -o "$RUNNER_TEMP/ruff.tar.gz" https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz
+          echo "94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3  $RUNNER_TEMP/ruff.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/ruff.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 ruff-x86_64-unknown-linux-gnu/ruff
       - name: Check the Python scripts
         run: ruff check --no-cache --output-format=github .
       # Not on the runner image; pinned by version and SHA-256 like glslc.
       - name: Install actionlint
         run: |
-          curl -fsSL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum -c
-          tar -xzf /tmp/actionlint.tar.gz -C "$RUNNER_TEMP" actionlint
+          curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
       - name: Check the workflows
         run: '"$RUNNER_TEMP/actionlint" -color'
 
