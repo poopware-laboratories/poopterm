@@ -697,6 +697,22 @@ class ToolDownloads(unittest.TestCase):
         self.assertEqual(hosted, [])
 
 
+
+class Python(unittest.TestCase):
+    def test_every_job_installs_the_same_latest_release(self):
+        versions = re.findall(r"python-version: '([^']+)'", WORKFLOW)
+        self.assertEqual(len(versions), 5, versions)
+        self.assertEqual(set(versions), {'3.15'})
+
+    def test_the_linux_suite_runs_on_it_not_on_the_runners_own(self):
+        # ubuntu-latest's python3 moves with the image, not with this file.
+        check = job('check')
+        self.assertIn('- name: Install Python', check)
+        self.assertIn('actions/setup-python@', step('Install Python for the tests'))
+        self.assertLess(check.index('- name: Install Python for the tests'),
+                        check.index('run: python3 tests/parallel.py'))
+
+
 if __name__ == '__main__':
     unittest.main()
 
