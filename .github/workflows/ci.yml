@@ -87,6 +87,13 @@ jobs:
           rustup component add rustfmt clippy
           rustup target add x86_64-unknown-freebsd
 
+      # The same Python as every other job, not whichever the runner image
+      # ships; some Rust tests run Python scripts too.
+      - name: Install Python for the tests
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+
       - name: Restore the Rust build
         id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -182,7 +189,7 @@ jobs:
       - name: Install Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.15'
 
       - name: Restore the Rust build
         id: rust-cache
@@ -238,7 +245,7 @@ jobs:
       - name: Install Python for the iOS scripts
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.15'
 
       # The app's release build for aarch64-apple-ios, which no other job
       # builds, so it has a cache of its own.
@@ -594,7 +601,7 @@ jobs:
       - name: Install Python for the release scripts
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.15'
       - name: Publish the checked main revision
         id: publish
         env:
@@ -643,7 +650,7 @@ jobs:
       - name: Install Python for the iOS scripts
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.15'
       # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
       # archive is downloaded once, then checked again when it is unpacked.
       - name: Cache the iOS ports' sources
