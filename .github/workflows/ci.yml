@@ -94,6 +94,24 @@ jobs:
         with:
           python-version: '3.15'
 
+      - name: Install free-threaded Python (experiment)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15t'
+
+      - name: Time the Python suite (experiment)
+        run: |
+          for py in "python3.15" "python3.15 JIT" "python3.15t"; do
+            set -- $py
+            if [ "${2:-}" = JIT ]; then export PYTHON_JIT=1; else unset PYTHON_JIT; fi
+            $1 -c 'import sys; print(sys.version, "gil", getattr(sys, "_is_gil_enabled", lambda: True)(), "jit", getattr(getattr(sys, "_jit", None), "is_enabled", lambda: None)())'
+            for run in 1 2 3; do
+              start=$(date +%s.%N)
+              $1 tests/parallel.py | tail -1
+              echo "TIME $py run $run: $(echo "$(date +%s.%N) - $start" | bc) s"
+            done
+          done
+
       - name: Restore the Rust build
         id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
