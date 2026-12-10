@@ -56,6 +56,44 @@ class Deal(unittest.TestCase):
         self.assertEqual(parallel.deal(['a'], 0), [['a']])
 
 
+class Units(unittest.TestCase):
+    def units(self, source):
+        folder, root = tree({'test_u': source})
+        self.addCleanup(folder.cleanup)
+        sys.path.insert(0, str(root / 'tests'))
+        self.addCleanup(sys.path.remove, str(root / 'tests'))
+        self.addCleanup(sys.modules.pop, 'test_u', None)
+        return list(parallel.units(unittest.TestLoader().discover(str(root / 'tests'))))
+
+    def test_plain_tests_are_dealt_one_by_one(self):
+        self.assertEqual(self.units(PASSING), [['test_u.A.test_one'], ['test_u.A.test_skipped'], ['test_u.A.test_two']])
+
+    def test_a_class_with_a_shared_fixture_stays_whole(self):
+        # Its setUpClass builds state its tests share, such as dist/'s package.
+        units = self.units('''
+            import unittest
+            class F(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls): pass
+                def test_one(self): pass
+                def test_two(self): pass
+            class G(unittest.TestCase):
+                def test_alone(self): pass
+        ''')
+        self.assertEqual(units, [['test_u.F.test_one', 'test_u.F.test_two'], ['test_u.G.test_alone']])
+
+    def test_a_class_tearing_down_shared_state_stays_whole(self):
+        units = self.units('''
+            import unittest
+            class T(unittest.TestCase):
+                @classmethod
+                def tearDownClass(cls): pass
+                def test_one(self): pass
+                def test_two(self): pass
+        ''')
+        self.assertEqual(units, [['test_u.T.test_one', 'test_u.T.test_two']])
+
+
 class Tally(unittest.TestCase):
     def test_reads_the_counts_unittest_prints(self):
         self.assertEqual(parallel.tally('...\nRan 12 tests in 0.5s\n\nOK (skipped=3)\n'), (12, 3))
@@ -81,6 +119,7 @@ class Main(unittest.TestCase):
         # package, which the fixture's would otherwise collide with.
         folder, root = tree(modules)
         self.addCleanup(folder.cleanup)
+        self.builds = root / 'builds'
         result = subprocess.run([sys.executable, str(SCRIPT), jobs, str(root)], capture_output=True, text=True,
                                 check=False)
         return result.returncode, result.stdout + result.stderr
@@ -105,6 +144,25 @@ class Main(unittest.TestCase):
         status, out = self.run_main({})
         self.assertEqual(status, 1)
         self.assertIn('no tests found', out)
+
+    def test_a_shared_fixture_is_built_once(self):
+        # Split over processes, each would build it again: the RPM tests
+        # then raced to rebuild and delete the one package in dist/.
+        status, out = self.run_main({'test_f': """
+            import unittest
+            from pathlib import Path
+            class F(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls):
+                    with open('builds', 'a') as log: log.write('built\\n')
+                def test_one(self): pass
+                def test_two(self): pass
+                def test_three(self): pass
+            class Check(unittest.TestCase):
+                def test_zzz(self): pass
+        """}, jobs='4')
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.builds.read_text(), 'built\n')
 
     def test_the_real_suite_is_found_from_the_checkout(self):
         ids = list(parallel.test_ids(unittest.TestLoader().discover(str(parallel.ROOT / 'tests'))))
