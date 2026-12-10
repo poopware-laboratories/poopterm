@@ -135,7 +135,10 @@ if sys.argv[1:3] == ['release', 'edit'] and '--draft=false' in sys.argv:
 echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_ROOT/build.log"
 [ ! -e "$FAKE_GH_ROOT/fail-build" ]
 ''')
-        self.env = dict(os.environ, GITHUB_SHA=self.sha, GITHUB_EVENT_NAME='schedule', GH_REPO='test/poopterm',
+        # The scripts' scratch files, apart from every other test's and run's.
+        self.tmp = self.root / 'tmp'
+        self.tmp.mkdir()
+        self.env = dict(os.environ, TMPDIR=str(self.tmp), GITHUB_SHA=self.sha, GITHUB_EVENT_NAME='schedule', GH_REPO='test/poopterm',
                         GH_TOKEN='fake-local-test-token', FAKE_GH_ROOT=str(self.root),
                         PATH=str(fakebin) + os.pathsep + os.environ['PATH'])
 
@@ -435,6 +438,33 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         version = self.version.rsplit('.', 1)[0] + '.1'
         self.assertEqual(self.uploads(), self.packages(version) + [self.app(version)])
         self.assertEqual(len(self.git('tag').splitlines()), 1)
+
+    def test_scratch_files_are_the_runs_own_and_removed_after_it(self):
+        # A fixed /tmp path was shared by every run on the machine: parallel
+        # runs overwrote each other's release list, and another user could
+        # have planted it.
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('release create', (self.root / 'api.log').read_text())
+        self.assertEqual(list(self.tmp.iterdir()), [])
+
+    def test_a_failing_run_removes_its_scratch_files_too(self):
+        (self.root / 'fail-api').touch()
+        self.assertNotEqual(self.publish().returncode, 0)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        # The version release.sh bumped to, so the app's run gets as far as
+        # the API, past its scratch file.
+        ios = self.release_ios(self.version.rsplit('.', 1)[0] + '.1')
+        self.assertNotEqual(ios.returncode, 0)
+        self.assertIn('HTTP 503', ios.stderr)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+
+    def test_no_script_names_a_fixed_temporary_path(self):
+        for name in ['release.sh', 'release-ios.sh']:
+            source = (SOURCE / 'scripts' / name).read_text()
+            self.assertNotIn('/tmp/', source, name)
+            self.assertIn('mktemp', source, name)
+            self.assertIn('trap ', source, name)
 
     def output(self):
         """What release.sh handed the iOS job, run alone."""

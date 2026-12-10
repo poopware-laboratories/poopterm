@@ -18,6 +18,8 @@ if [[ "$checked" != "$version" ]]; then
   exit 1
 fi
 releases=$(mktemp)
+clean_up() { local status=$?; rm -f "$releases"; exit "$status"; }
+trap clean_up EXIT
 gh api "repos/${GH_REPO}/releases?per_page=100" > "$releases"
 read -r state deb rpm ipa < <(python3 scripts/release.py --state "$version" < "$releases")
 case $state in
