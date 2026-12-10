@@ -2,11 +2,13 @@
 # Publish only the main commit that passed every required CI job.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Scratch files go in a directory of this run's own, never a fixed /tmp
-# path another run or user could have put there first.
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 : "${GITHUB_SHA:?}" "${GITHUB_EVENT_NAME:?}" "${GH_REPO:?}" "${GH_TOKEN:?}"
+# Scratch files go in a directory of this run's own, never a fixed /tmp
+# path another run or user could have put there first. The trap exits with
+# the script's status: macOS's bash 3.2 would otherwise report the rm's.
+work=$(mktemp -d)
+clean_up() { local status=$?; rm -rf "$work"; exit "$status"; }
+trap clean_up EXIT
 git config user.name 'github-actions[bot]'
 git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 git fetch origin main --tags
