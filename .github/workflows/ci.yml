@@ -65,15 +65,15 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/vulkan-sdk
-          key: vulkan-sdk-1.4.363.0-glslc-spirv-val
+          key: vulkan-sdk-1.4.363.1-glslc-spirv-val
 
       - name: Install the shader compiler
         if: steps.shader-tools.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/sdk.tar.xz" https://sdk.lunarg.com/sdk/download/1.4.363.0/linux/vulkansdk-linux-x86_64-1.4.363.0.tar.xz
-          echo "197962f5cbf80baf2775a03336a01cee7c8745686c65aaa70d3f751ade4d7e43  $RUNNER_TEMP/sdk.tar.xz" | sha256sum -c
+          curl -fsSL -o "$RUNNER_TEMP/sdk.tar.xz" https://sdk.lunarg.com/sdk/download/1.4.363.1/linux/vulkansdk-linux-x86_64-1.4.363.1.tar.xz
+          echo "b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8  $RUNNER_TEMP/sdk.tar.xz" | sha256sum -c
           mkdir -p ~/vulkan-sdk
-          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C ~/vulkan-sdk --strip-components=3 1.4.363.0/x86_64/bin/glslc 1.4.363.0/x86_64/bin/spirv-val
+          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C ~/vulkan-sdk --strip-components=3 1.4.363.1/x86_64/bin/glslc 1.4.363.1/x86_64/bin/spirv-val
 
       - name: Check the SPIR-V matches the shaders
         run: GLSLC=~/vulkan-sdk/glslc SPIRV_VAL=~/vulkan-sdk/spirv-val scripts/shaders.sh --check
@@ -511,10 +511,10 @@ jobs:
       # SHA-256 like glslc, is what actionlint below runs too.
       - name: Install shellcheck
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.xz" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
-          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c
+          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.xz" https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c
           mkdir -p "$RUNNER_TEMP/bin"
-          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP/bin" --strip-components=1 shellcheck-v0.11.0/shellcheck
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP/bin" --strip-components=1 shellcheck-v0.12.0/shellcheck
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Check the shell scripts
         # Warnings and errors; the style notes are left to review.

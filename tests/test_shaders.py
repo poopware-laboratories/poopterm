@@ -97,7 +97,7 @@ class Shaders(unittest.TestCase):
     def test_another_compiler_version_is_refused_before_compiling(self):
         result = self.run_script(version='2026.3')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('glslc is not shaderc 2026.4, of Vulkan SDK 1.4.363.0', result.stderr)
+        self.assertIn('glslc is not shaderc 2026.4, of Vulkan SDK 1.4.363.1', result.stderr)
         self.assertEqual(self.calls(), ['glslc --version'])
         self.assertEqual(sorted(path.name for path in self.shaders.iterdir()), ['quad.frag', 'quad.vert'])
 
