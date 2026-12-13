@@ -122,7 +122,12 @@ def run(binary, renderer, size, frames, keys, scratch, wait_ready=60, key_delay=
         subprocess.run(sway_command(proc.pid, *size), stdout=subprocess.DEVNULL, check=False)
         deadline = time.monotonic() + wait_ready + frames / 10
         while not ready.exists():
-            if proc.poll() is not None or time.monotonic() > deadline:
+            # Look at the process first and the file again after: one that
+            # got ready and exited between two looks still got ready.
+            gone = proc.poll() is not None
+            if ready.exists():
+                break
+            if gone or time.monotonic() > deadline:
                 raise RuntimeError(f"{binary} ({renderer}) never got ready")
             time.sleep(0.05)
         for index in range(keys):

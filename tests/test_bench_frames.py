@@ -43,6 +43,8 @@ if os.environ.get("FAKE_EXIT"):
     sys.exit(1)
 if os.environ.get("FAKE_STALL"):
     import time; time.sleep(60)
+if os.environ.get("FAKE_DELAY"):
+    import time; time.sleep(float(os.environ["FAKE_DELAY"]))
 open(words[-1], "w").close()
 if os.environ.get("FAKE_HANG"):
     import time; time.sleep(60)
@@ -353,6 +355,31 @@ class Running(unittest.TestCase):
             waited = time.monotonic() - started
             self.assertGreaterEqual(waited, at_least)
             self.assertLess(waited, at_least + 5)
+
+    def test_a_terminal_that_gets_ready_and_exits_between_two_looks_counts_as_ready(self):
+        # The race CI lost: the shell was not ready yet when looked at, then
+        # the terminal made it ready, wrote its stats and exited before the
+        # next look saw it gone. Here the look at the process waits for
+        # that exit, so the loop always sees it.
+        real_popen = frames.subprocess.Popen
+
+        def exits_when_polled(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            real_poll = proc.poll
+            proc.poll = lambda: (proc.wait(timeout=30), real_poll())[1]
+            return proc
+
+        with mock.patch.dict(os.environ, FAKE_DELAY='0.5'), \
+                mock.patch.object(frames.subprocess, 'Popen', exits_when_polled):
+            stats = frames.run(str(self.binary), 'gpu', (800, 500), 2, 0, self.scratch)
+        self.assertEqual(stats['renderer'], 'gpu')
+        self.assertEqual(stats['inside'][:2], ['2', '0'])
+
+    def test_a_terminal_that_exits_without_getting_ready_still_fails_after_one_more_look(self):
+        # Looking again after the exit must not hide a real failure.
+        with mock.patch.dict(os.environ, FAKE_EXIT='1'), self.assertRaisesRegex(RuntimeError, r'\(software\) never'):
+            frames.run(str(self.binary), 'software', (800, 500), 0, 0, self.scratch)
+        self.assertFalse(Path(self.scratch, 'ready').exists())
 
     def test_keys_after_z_start_over_at_a(self):
         frames.run(str(self.binary), 'software', (800, 500), 0, 28, self.scratch)
