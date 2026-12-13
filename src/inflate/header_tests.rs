@@ -4,7 +4,7 @@ use super::{
 	DISTANCES, LENGTHS, ORDER, PERIODS,
 	blocks_tests::{decodes, stored},
 	distance,
-	huffman::{BASE, END, INVALID, KIND, LITERAL, extra},
+	huffman::{BASE, END, INVALID, KIND, LITERAL, ONE, extra},
 	literal_or_length,
 	tests::{LIMIT, Writer, agrees, dynamic},
 };
@@ -56,7 +56,11 @@ fn counts_past_the_rfc_are_refused() {
 #[test]
 fn fixed_symbols_mean_literals_the_end_and_lengths() {
 	for symbol in 0..256 {
-		assert_eq!(literal_or_length(symbol), LITERAL | (symbol as u32) << 16);
+		// A literal entry counts the bytes it holds.
+		assert_eq!(
+			literal_or_length(symbol),
+			LITERAL | ONE | (symbol as u32) << 16
+		);
 	}
 	assert_eq!(literal_or_length(256), END);
 	for symbol in 257..286 {

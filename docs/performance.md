@@ -494,6 +494,26 @@ Zlib payloads now go through our own inflate (`src/inflate`), which beats
 | runs, 1 MiB | 3544 | 2991 |
 | short periods, 1 MiB | 1279 | 878 |
 
+PNG encoders send mostly literals, which one lookup per byte decoded about
+7% slower than `miniz_oxide`. Looking up two literals at once, in an 11-bit
+table, doubled that (Apple M4; both versions in one binary, taking turns;
+best of 25):
+
+| Stream | Before, MB/s | After, MB/s | miniz_oxide, MB/s |
+|--------|-------------:|------------:|------------------:|
+| PNG 32×24 | 329 | 441 | 364 |
+| PNG 256×192 | 475 | 1012 | 512 |
+| RGB gradient 32×32 | 368 | 386 | 366 |
+| RGB gradient 256×256 | 459 | 473 | 474 |
+| words, 1 MiB | 3009 | 3137 | 1235 |
+| short periods, 1 MiB | 4275 | 4546 | 2331 |
+
+The larger table costs more to build, which made small streams slower until
+building it doubled the filled part for each code length instead of writing
+every slot. Pairing literals is skipped in blocks made of matches, where it
+cost 3%. Five lookups per refill instead of four gained 1% on gradients and
+lost 3% on PNG streams.
+
 Small images spend most of their time building each stream's Huffman
 tables, which is why kitty-zlib gains less than the large streams.
 

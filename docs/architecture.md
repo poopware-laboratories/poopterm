@@ -253,12 +253,14 @@ Our own zlib/DEFLATE decoder (RFC 1950/1951), written from the
 specifications, with no `unsafe`:
 
 - `bits.rs` reads 64 bits at a time and refills eight bytes at once.
-- `huffman.rs` builds two-level tables (10-bit primary for literals and
+- `huffman.rs` builds two-level tables (11-bit primary for literals and
   lengths, 8-bit for distances) whose entries hold the kind, value, extra
   bits and code length; over-subscribed and incomplete codes are refused.
+  Where literals take an eighth of the code or more, entries whose index
+  holds the codes of two literals decode both at once.
 - `mod.rs` decodes stored, fixed and dynamic blocks. While enough room
-  remains, a fast loop keeps the reader in registers, decodes up to three
-  literals per refill and copies matches with `u8x16` (whole vectors, a
+  remains, a fast loop keeps the reader in registers, does up to four
+  lookups of literals per refill and copies matches with `u8x16` (whole vectors, a
   splat for distance 1, a `swizzle_dyn` pattern for other short periods);
   near the end a careful per-symbol path takes over.
 - `adler.rs` checks Adler-32 with `u32x32` lanes.
