@@ -138,3 +138,28 @@ fn unterminated_name_or_comment_is_refused() {
 		"an extra field longer than the data"
 	);
 }
+
+#[test]
+fn the_crc_eight_bytes_a_step_matches_the_bitwise_definition() {
+	let bitwise = |bytes: &[u8]| {
+		!bytes.iter().fold(!0u32, |crc, &byte| {
+			(0..8).fold(crc ^ u32::from(byte), |crc, _| {
+				let carry = if crc & 1 == 1 { 0xedb8_8320 } else { 0 };
+				carry ^ (crc >> 1)
+			})
+		})
+	};
+	let mut rng = Rng::new(31);
+	for size in (0..70).chain([255, 1000, 4097]) {
+		let bytes: Vec<u8> = (0..size).map(|_| rng.below(256) as u8).collect();
+		assert_eq!(crc32(&bytes), bitwise(&bytes), "{size} bytes");
+	}
+	// One byte at each place of a step, so each table is used alone.
+	for at in 0..16 {
+		for value in 0..=255 {
+			let mut bytes = [0; 16];
+			bytes[at] = value;
+			assert_eq!(crc32(&bytes), bitwise(&bytes), "{value} at {at}");
+		}
+	}
+}

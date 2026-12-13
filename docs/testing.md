@@ -22,6 +22,7 @@ Benchmarks are ignored tests, run in release mode with `--ignored
 |-----------|----------|
 | `parser_throughput` (`src/bench`) | Parser and terminal on the benchmark corpus. |
 | `inflate_throughput` (`src/inflate/throughput_bench.rs`) | Our inflate against `miniz_oxide` on image-like, PNG and synthetic streams. |
+| `png_throughput` (`src/png/png_bench.rs`) | Our PNG decoder against the `image` crate, on screenshot-like and busy images. |
 | `font_engine_speed`, `font_engine_stages` (`src/fonts/font_bench.rs`) | Our rasterizer against fontdue, whole and per stage. |
 | `highlight_rendering_throughput` (`src/app/canvas_pixels_tests.rs`) | Full against partial redraws. |
 
@@ -53,6 +54,7 @@ of the module as `#[cfg(test)] mod name_tests;`. The larger suites:
 | `src/term/scrollback_tests.rs`, `history_tests.rs`, `fill_tests.rs`, `width_tests.rs` | The scrollback ring; how trimmed history rows are shown, searched and copied; AVX2 fills against the portable fill; widths. |
 | `src/sixel_tests.rs`, `src/sixel_reference_tests.rs` | Sixel decoding and limits, and the flat decoder against the original per-row decoder kept as its oracle. |
 | `src/inflate/*_tests.rs` | Inflate against `miniz_oxide`: round trips, every length and distance, malformed and damaged streams, limits. |
+| `src/png/*_tests.rs` | The PNG decoder against the `image` crate: every format, filter and interlacing, files cut or damaged anywhere; sample handling by hand from the specification. |
 | `src/fonts/*_tests.rs` | Font parsing and rasterizing against fontdue; malformed fonts; GSUB ligatures (`gsub*_tests.rs`, with real Noto fonts when installed); CBDT color bitmaps; which installed fonts are candidates, in what order, and the limits on loading them (`fallback_tests.rs`). |
 | `src/render/glyph_clusters*_tests.rs`, `cell_joins*_tests.rs`, `glyphs_fallback_tests.rs` | Emoji sequences drawn as one glyph, inside one cell and across two (flags, skin tones); which font draws a character, whatever was drawn before. |
 | `src/parser/dispatch_tests.rs` | The x86-64-v3 copies of the tokenizer and printer against the baseline ones. |
@@ -61,8 +63,8 @@ of the module as `#[cfg(test)] mod name_tests;`. The larger suites:
 ## Oracles and mutation checks
 
 Code that replaces a crate or a slow path is tested against it: vte for the
-tokenizer, `unicode-width` for widths, `miniz_oxide` for inflate, fontdue
-for fonts, `str::from_utf8` for UTF-8 validation, the per-character printer
+tokenizer, `unicode-width` for widths, `miniz_oxide` for inflate, the
+`image` crate for PNG, fontdue for fonts, `str::from_utf8` for UTF-8 validation, the per-character printer
 for the fast printing paths, and the portable code for every SIMD or
 CPU-specific kernel. Random inputs (from the seeded `bench::corpus::Rng`, so
 failures reproduce) find the cases nobody thought of; handwritten cases pin

@@ -230,7 +230,8 @@ The kitty graphics protocol runs on the parser thread:
 - `kitty::load` reads file, temporary-file and shared-memory media;
   `kitty::decode` turns RGB, RGBA and PNG (optionally zlib) into a `Bitmap`.
   Zlib payloads (`o=z`) go through `crate::inflate`, limited to the exact
-  image size; PNG still uses the `image` crate.
+  image size, and PNG through `crate::png`; JPEG and WebP files still use
+  the `image` crate.
 - `kitty::Store` keeps images by id and number with a quota and least
   recently used eviction that prefers images not on screen. Each image is an
   `Animation`: its frames, the shown frame and the playback timeline.
@@ -246,6 +247,24 @@ The kitty graphics protocol runs on the parser thread:
 Sixel (`src/sixel.rs`) is decoded with explicit size limits into one flat
 buffer of final `0xAARRGGBB` pixels: colors get their alpha when they are
 chosen, so the buffer becomes the bitmap as is.
+
+## PNG (`src/png`)
+
+Our own decoder, written from the PNG specification, for kitty `f=100`,
+image files and color glyphs, into `0xAARRGGBB` pixels:
+
+- `chunks.rs` reads `IHDR`, `PLTE`, `tRNS` and the `IDAT`s, checking their
+  CRCs (`inflate::gzip::crc32`, eight bytes a step). Sizes are checked
+  against the caller's limits before anything is allocated for pixels.
+- `inflate::zlib_start` decompresses exactly the bytes the image needs.
+- `filter.rs` undoes the row filters, a pixel's bytes in SIMD lanes. Up to
+  four rows that wait for their left neighbor are undone along a diagonal,
+  so their dependency chains overlap.
+- `convert.rs` turns samples of every color type and depth into pixels.
+
+Damage that cannot change the pixels is forgiven, as the `image` crate does:
+ancillary chunks with a bad CRC are skipped, and the zlib checksum and
+anything after the image data are not read.
 
 ## Inflate (`src/inflate`)
 

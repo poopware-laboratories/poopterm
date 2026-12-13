@@ -18,13 +18,7 @@ mod huffman;
 /// header and checksum, with room for `expected` bytes allocated up front.
 /// Input after the checksum is ignored.
 pub(crate) fn zlib(data: &[u8], expected: usize, limit: usize) -> Option<Vec<u8>> {
-	let (&[method, flags], data) = data.split_first_chunk()?;
-	// Deflate with a window of 32 KiB at most, and no preset dictionary.
-	let check = u16::from_be_bytes([method, flags]) % 31;
-	if method & 0x0f != 8 || method >> 4 > 7 || check != 0 || flags & 0x20 != 0 {
-		return None;
-	}
-	let mut inflater = Inflater::new(data, expected.min(limit), limit);
+	let mut inflater = Inflater::new(zlib_body(data)?, expected.min(limit), limit);
 	inflater.run()?;
 	// The fast loop may finish a match past the limit.
 	if inflater.len > limit {
@@ -33,6 +27,28 @@ pub(crate) fn zlib(data: &[u8], expected: usize, limit: usize) -> Option<Vec<u8>
 	let checksum = inflater.bits.bytes(4)?;
 	let out = inflater.finish();
 	(adler::adler32(&out).to_be_bytes() == checksum).then_some(out)
+}
+
+/// Decompresses the first `size` bytes of a zlib stream, whatever follows
+/// them: more data, damage, or a checksum that is wrong or missing. For PNG,
+/// whose chunks have checksums of their own.
+pub(crate) fn zlib_start(data: &[u8], size: usize) -> Option<Vec<u8>> {
+	// The fast loop has room for the symbols that reach `size` to end past it.
+	let mut inflater = Inflater::new(zlib_body(data)?, size, size);
+	while inflater.len < size && inflater.block() == Some(false) {}
+	(inflater.len >= size && !inflater.bits.overrun()).then(|| {
+		inflater.len = size;
+		inflater.finish()
+	})
+}
+
+/// The DEFLATE data after a zlib header, if that is valid.
+fn zlib_body(data: &[u8]) -> Option<&[u8]> {
+	let (&[method, flags], data) = data.split_first_chunk()?;
+	// Deflate with a window of 32 KiB at most, and no preset dictionary.
+	let check = u16::from_be_bytes([method, flags]) % 31;
+	let valid = method & 0x0f == 8 && method >> 4 <= 7 && check == 0 && flags & 0x20 == 0;
+	valid.then_some(data)
 }
 
 /// Bases and extra bit counts for `N` symbols from `first` on, whose extra
@@ -136,27 +152,29 @@ impl<'a> Inflater<'a> {
 	}
 
 	fn run(&mut self) -> Option<()> {
-		loop {
-			self.bits.refill().then_some(())?;
-			let header = self.bits.take(3);
-			match header >> 1 {
-				0 => self.stored()?,
-				1 => {
-					if !self.fixed {
-						self.fixed_tables();
-					}
-					self.codes()?;
+		while !self.block()? {}
+		Some(())
+	}
+
+	/// Decodes a block. Returns whether it was the last.
+	fn block(&mut self) -> Option<bool> {
+		self.bits.refill().then_some(())?;
+		let header = self.bits.take(3);
+		match header >> 1 {
+			0 => self.stored()?,
+			1 => {
+				if !self.fixed {
+					self.fixed_tables();
 				}
-				2 => {
-					self.dynamic_tables()?;
-					self.codes()?;
-				}
-				_ => return None,
+				self.codes()?;
 			}
-			if header & 1 == 1 {
-				return Some(());
+			2 => {
+				self.dynamic_tables()?;
+				self.codes()?;
 			}
+			_ => return None,
 		}
+		Some(header & 1 == 1)
 	}
 
 	fn stored(&mut self) -> Option<()> {
@@ -166,10 +184,12 @@ impl<'a> Inflater<'a> {
 			return None;
 		}
 		let bytes = self.bits.bytes(length.into())?;
-		self.reserve(bytes.len())?;
-		self.out[self.len..self.len + bytes.len()].copy_from_slice(bytes);
-		self.len += bytes.len();
-		Some(())
+		// Past the limit, the bytes before it still count for `zlib_start`.
+		let fits = &bytes[..bytes.len().min(self.limit.saturating_sub(self.len))];
+		self.reserve(fits.len())?;
+		self.out[self.len..self.len + fits.len()].copy_from_slice(fits);
+		self.len += fits.len();
+		(fits.len() == bytes.len()).then_some(())
 	}
 
 	fn fixed_tables(&mut self) {
