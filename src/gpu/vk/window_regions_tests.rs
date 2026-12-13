@@ -1,13 +1,17 @@
 //! Tests of the regions a GPU window names as it presents: only on a
 //! device made with `VK_KHR_incremental_present`, never on a swapchain's
-//! first image, and only for the attempt the pen's bands were meant for.
+//! first image, and only when the attempt before was shown. A pen's bands
+//! say what changed since the last frame drawn, which the screen saw only
+//! if that frame was presented.
 use super::{
 	driver_tests::{Driver, with},
 	present_driver_tests::OUT_OF_DATE,
 	present_regions::RectLayer,
+	renderer_tests::glyph,
 	window::{Drawn, GpuWindow},
 	window_tests::{SIZE, close, open, pen, showing},
 };
+use crate::render::pen::{Ink, Pen};
 
 fn incremental() -> Driver {
 	let mut driver = showing();
@@ -114,9 +118,9 @@ fn a_frame_drawn_again_after_out_of_date_is_whole() {
 }
 
 #[test]
-fn a_skipped_frame_keeps_the_last_image_shown_as_the_base() {
-	// Minimized: nothing presented, so changes after still follow the
-	// image last shown.
+fn a_skipped_frame_makes_the_next_present_whole() {
+	// Minimized: the skipped frame's changes never reached the screen, and
+	// the next frame's bands follow the skipped one, not the image shown.
 	let mut window = open(incremental(), false).unwrap();
 	draw_changed(&mut window, SIZE, None);
 	assert_eq!(
@@ -124,7 +128,8 @@ fn a_skipped_frame_keeps_the_last_image_shown_as_the_base() {
 		Drawn::Skipped
 	);
 	draw_changed(&mut window, SIZE, Some(vec![(4, 8)]));
-	assert_eq!(named(), [vec![], vec![band(4, 4)]]);
+	draw_changed(&mut window, SIZE, Some(vec![(8, 12)]));
+	assert_eq!(named(), [vec![], vec![], vec![band(8, 4)]]);
 	close(window);
 }
 
@@ -169,5 +174,96 @@ fn the_pen_gives_its_bands_up_with_each_frame() {
 	pen.changed = Some(vec![(0, 4)]);
 	window.draw(&mut pen, SIZE).unwrap();
 	assert_eq!(pen.changed, None);
+	close(window);
+}
+
+/// One attempt that ends without presenting, then frames whose pens name
+/// bands since the attempt before, as the app's canvas does.
+fn after_a_frame_not_shown(lose: impl FnOnce(&mut GpuWindow) -> Drawn) -> Vec<Vec<RectLayer>> {
+	let mut window = open(incremental(), false).unwrap();
+	draw_changed(&mut window, SIZE, None);
+	assert_eq!(lose(&mut window), Drawn::Again);
+	draw_changed(&mut window, SIZE, Some(vec![(4, 8)]));
+	draw_changed(&mut window, SIZE, Some(vec![(8, 12)]));
+	let named = named();
+	close(window);
+	named
+}
+
+#[test]
+fn a_retry_after_no_image_came_free_presents_whole_whatever_its_bands() {
+	use super::present_driver_tests::TIMEOUT;
+	let named = after_a_frame_not_shown(|window| {
+		with(|driver| driver.acquire_answers = vec![TIMEOUT]);
+		draw_changed(window, SIZE, Some(vec![(0, 4)]))
+	});
+	// Rows 0..4 changed in the lost attempt: only a whole image shows them.
+	assert_eq!(named, [vec![], vec![], vec![band(8, 4)]]);
+}
+
+#[test]
+fn a_retry_after_an_out_of_date_acquire_presents_whole_whatever_its_bands() {
+	let named = after_a_frame_not_shown(|window| {
+		with(|driver| driver.acquire_answers = vec![OUT_OF_DATE]);
+		draw_changed(window, SIZE, Some(vec![(0, 4)]))
+	});
+	assert_eq!(named, [vec![], vec![], vec![band(8, 4)]]);
+}
+
+#[test]
+fn a_retry_after_an_out_of_date_present_presents_whole_whatever_its_bands() {
+	let named = after_a_frame_not_shown(|window| {
+		with(|driver| driver.present_answers = vec![OUT_OF_DATE]);
+		draw_changed(window, SIZE, Some(vec![(0, 4)]))
+	});
+	// The refused present named its bands; the screen never showed them.
+	assert_eq!(named, [vec![], vec![band(0, 4)], vec![], vec![band(8, 4)]]);
+}
+
+#[test]
+fn a_retry_after_the_atlas_grew_presents_whole_whatever_its_bands() {
+	let named = after_a_frame_not_shown(|window| {
+		let mut pen = pen(SIZE);
+		pen.changed = Some(vec![(0, 4)]);
+		// A glyph wider than an atlas page: grown, and the frame drawn again.
+		let wide = (100, 10);
+		pen.glyph(
+			&glyph(wide.0, wide.1, false),
+			Ink::Drawn('a', wide),
+			(0, 0),
+			(0, 0, 40, 30),
+			false,
+			0,
+		);
+		window.draw(&mut pen, SIZE).unwrap()
+	});
+	assert_eq!(named, [vec![], vec![], vec![band(8, 4)]]);
+}
+
+#[test]
+fn a_failed_attempt_makes_the_next_present_whole() {
+	use super::present_driver_tests::SURFACE_LOST;
+	let mut window = open(incremental(), false).unwrap();
+	draw_changed(&mut window, SIZE, None);
+	with(|driver| driver.acquire_answers = vec![SURFACE_LOST]);
+	let mut pen = pen(SIZE);
+	pen.changed = Some(vec![(0, 4)]);
+	assert!(window.draw(&mut pen, SIZE).is_err());
+	draw_changed(&mut window, SIZE, Some(vec![(4, 8)]));
+	assert_eq!(named(), [vec![], vec![]]);
+	close(window);
+}
+
+#[test]
+fn shown_frames_in_a_row_keep_naming_their_bands() {
+	let mut window = open(incremental(), false).unwrap();
+	draw_changed(&mut window, SIZE, None);
+	for y in [0, 4, 8] {
+		draw_changed(&mut window, SIZE, Some(vec![(y, y + 4)]));
+	}
+	assert_eq!(
+		named(),
+		[vec![], vec![band(0, 4)], vec![band(4, 4)], vec![band(8, 4)]]
+	);
 	close(window);
 }
