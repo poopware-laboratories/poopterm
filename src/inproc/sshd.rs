@@ -5,12 +5,13 @@
 //! The server runs only while the app does, and one connection at a time.
 use std::{
 	collections::{HashMap, VecDeque},
+	ffi::c_long,
 	net::{IpAddr, TcpListener, TcpStream, UdpSocket},
 	os::fd::OwnedFd,
 	path::{Path, PathBuf},
 	sync::{
 		Arc, Mutex, MutexGuard,
-		atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering},
+		atomic::{AtomicBool, AtomicI32, Ordering},
 		mpsc,
 	},
 	thread,
@@ -161,12 +162,12 @@ struct Hooks {
 	home: PathBuf,
 	support: PathBuf,
 	log: Arc<Log>,
-	sessions: Mutex<HashMap<i64, Live>>,
-	next: AtomicI64,
+	sessions: Mutex<HashMap<c_long, Live>>,
+	next: AtomicI32,
 }
 
 impl Hooks {
-	fn sessions(&self) -> MutexGuard<'_, HashMap<i64, Live>> {
+	fn sessions(&self) -> MutexGuard<'_, HashMap<c_long, Live>> {
 		self
 			.sessions
 			.lock()
@@ -180,8 +181,8 @@ impl Sessions for Hooks {
 		command: Option<&str>,
 		term: Option<&str>,
 		size: (u16, u16),
-	) -> Result<(OwnedFd, OwnedFd, i64), i32> {
-		let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+	) -> Result<(OwnedFd, OwnedFd, c_long), i32> {
+		let id = c_long::from(self.next.fetch_add(1, Ordering::Relaxed) + 1);
 		let status = Arc::new(AtomicI32::new(-1));
 		let Some(command) = command else {
 			let extra: Vec<(String, String)> = term
@@ -232,13 +233,13 @@ impl Sessions for Hooks {
 		Ok((input.into(), output.into(), id))
 	}
 
-	fn resize(&self, id: i64, (cols, rows): (u16, u16)) {
+	fn resize(&self, id: c_long, (cols, rows): (u16, u16)) {
 		if let Some(size) = self.sessions().get(&id).and_then(|live| live.size.clone()) {
 			size.set(usize::from(cols), usize::from(rows));
 		}
 	}
 
-	fn status(&self, id: i64) -> Option<i32> {
+	fn status(&self, id: c_long) -> Option<i32> {
 		let status = self.sessions().get(&id)?.status.load(Ordering::SeqCst);
 		(status >= 0).then_some(status)
 	}
@@ -439,7 +440,7 @@ fn start(
 		support: support.to_owned(),
 		log: log.clone(),
 		sessions: Mutex::new(HashMap::new()),
-		next: AtomicI64::new(0),
+		next: AtomicI32::new(0),
 	};
 	let (connections, accepted) = mpsc::channel();
 	let (flag, lines) = (stop.clone(), log.clone());
