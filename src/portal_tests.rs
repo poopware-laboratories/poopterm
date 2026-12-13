@@ -171,6 +171,7 @@ fn the_reader_thread_hands_over_the_desktops_layout() {
 	read_button_layout(
 		Some(bus.address.clone()),
 		Duration::from_secs(5),
+		ButtonLayout::for_desktop("KDE"),
 		move |layout| tx.send(layout).unwrap(),
 	);
 	let layout = rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -187,6 +188,7 @@ fn the_reader_thread_falls_back_when_the_portal_cannot_say() {
 	read_button_layout(
 		Some(bus.address.clone()),
 		Duration::from_secs(5),
+		ButtonLayout::for_desktop("KDE"),
 		move |layout| tx.send(layout).unwrap(),
 	);
 	let layout = rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -197,11 +199,14 @@ fn the_reader_thread_falls_back_when_the_portal_cannot_say() {
 fn the_reader_thread_falls_back_without_a_bus() {
 	let (tx, rx) = mpsc::channel();
 	let nowhere = "unix:path=/nonexistent/poopterm/bus".to_owned();
-	read_button_layout(Some(nowhere), Duration::from_secs(5), move |layout| {
-		tx.send(layout).unwrap()
-	});
+	read_button_layout(
+		Some(nowhere),
+		Duration::from_secs(5),
+		ButtonLayout::for_desktop("GNOME"),
+		move |layout| tx.send(layout).unwrap(),
+	);
 	let layout = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-	assert_eq!(layout, ButtonLayout::fallback());
+	assert_eq!(layout, ButtonLayout::parse(":close"));
 }
 
 #[test]
@@ -215,6 +220,7 @@ fn a_portal_that_never_answers_times_out_into_the_fallback() {
 	read_button_layout(
 		Some(bus.address.clone()),
 		Duration::from_millis(200),
+		ButtonLayout::fallback(),
 		move |layout| tx.send(layout).unwrap(),
 	);
 	let layout = rx.recv_timeout(Duration::from_secs(5)).unwrap();

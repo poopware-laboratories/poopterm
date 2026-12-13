@@ -145,9 +145,9 @@ minimize, maximize and close buttons in its tab header, and lets the edges
 resize the window, only where the compositor draws no title bar of its own
 (GNOME) and the horizontal tab header is shown; elsewhere (sway, KDE, X11) the
 desktop keeps decorating. `client` always draws them, `server` never does. The
-buttons follow the desktop's `button-layout` read from the settings portal, or
-sit on the right as minimize, maximize and close when the portal does not
-answer. The settings window does not change this key; edit the file.
+buttons follow the desktop's `button-layout` read from the settings portal.
+When the portal does not answer, plain GNOME gets a close button on the right,
+and every other desktop minimize, maximize and close. The settings window does not change this key; edit the file.
 
 `window_frame` makes the window a plain square. `normal` (the default) keeps
 the platform's frame; `"none"` removes the title bar, the window buttons (the

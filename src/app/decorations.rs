@@ -17,7 +17,9 @@ impl App {
 			.as_deref()
 			.and_then(wayland::offers_server_decorations);
 		let proxy = self.proxy.clone();
-		crate::portal::read_button_layout(None, PORTAL_TIMEOUT, move |layout| {
+		let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+		let fallback = ButtonLayout::for_desktop(&desktop);
+		crate::portal::read_button_layout(None, PORTAL_TIMEOUT, fallback, move |layout| {
 			let _ = proxy.send_event(UserEvent::ButtonLayout(layout));
 		});
 		// pr-check: end window glue
