@@ -177,7 +177,8 @@ Measure that with `make pgo-compare`.
 
 Released Debian and RPM packages ship the PGO build: the release job runs
 `scripts/pgo.sh dist`, which instruments, trains and rebuilds, then puts the
-result at `target/release/poopterm`. If any step fails, it builds a plain
+result at `target/release/poopterm`. The arm64 package gets the same build, trained on
+an arm64 runner (`scripts/package-deb-arm64.sh dist`). If any step fails, it builds a plain
 release binary instead and logs a warning. `make pgo-install` builds and
 installs the same binary. On an i3-N305 (headless, medians
 of three alternating runs) the trained build is 5% faster overall: cursor

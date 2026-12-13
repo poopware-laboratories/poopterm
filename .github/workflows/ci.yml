@@ -424,6 +424,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The arm64 package, for phones, tablets and boards: built natively, in a
+  # container with the amd64 package's older glibc, then installed and run on
+  # a clean Debian 13.
+  debian-package-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes: keep the token out of .git/config.
+          persist-credentials: false
+
+      - name: Build the arm64 package and try it on Debian 13
+        run: bash scripts/package-deb-arm64.sh
+
+      # For trying out a pull request's package; releases build their own.
+      - name: Upload arm64 Debian package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          archive: false
+          path: dist/*_arm64.deb
+          if-no-files-found: error
+          retention-days: 7
+
   # Builds and installs the RPM on current Fedora. Releases package the
   # Ubuntu-built PGO binary instead, whose older glibc Fedora also runs.
   fedora-package:
@@ -548,7 +572,7 @@ jobs:
   # here, and a skipped or cancelled one cannot pass for green.
   ci-passed:
     name: CI passed
-    needs: [check, lint, macos, ios, freebsd, alpine, debian-package, fedora-package, arch-package]
+    needs: [check, lint, macos, ios, freebsd, alpine, debian-package, debian-package-arm, fedora-package, arch-package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -580,7 +604,8 @@ jobs:
     concurrency:
       group: poopterm-release
       cancel-in-progress: false
-    # Set when the release is a draft waiting for its iOS app (release-ios).
+    # Set when the release is a draft waiting for its arm64 package
+    # (release-arm) and its iOS app (release-ios).
     outputs:
       version: ${{ steps.publish.outputs.version }}
     steps:
@@ -618,11 +643,53 @@ jobs:
             dist/poopterm_*.deb
             dist/poopterm-*.rpm
 
-  # Attaches the iOS app to the draft the release job left, then publishes
-  # it: the release stays a draft until the .deb, the .rpm and the .ipa are
+  # Attaches the arm64 .deb to the draft the release job left, which
+  # release-ios then publishes.
+  release-arm:
+    needs: [release]
+    if: needs.release.outputs.version != ''
+    runs-on: ubuntu-24.04-arm
+    # As the release job: the PGO build compiles three times.
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      # Sigstore signing of the package's build provenance.
+      id-token: write
+      attestations: write
+    # Its own group: in the release job's, a pending run would replace it.
+    concurrency:
+      group: poopterm-release-arm
+      cancel-in-progress: false
+    steps:
+      # The tagged release commit, so the package carries the release's version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.release.outputs.version }}
+          persist-credentials: false
+      # tomllib (3.11) for the release scripts.
+      - name: Install Python for the arm64 release scripts
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - name: Attach the arm64 package to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: bash scripts/release-arm64.sh "$VERSION"
+      # Verify a download with
+      # `gh attestation verify <file> --repo poopware-laboratories/poopterm`.
+      - name: Attest the released arm64 package
+        if: hashFiles('dist/poopterm_*_arm64.deb') != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/poopterm_*_arm64.deb
+
+  # Attaches the iOS app to the draft the release jobs left, then publishes
+  # it: the release stays a draft until the .debs, the .rpm and the .ipa are
   # all attached, since immutable releases take no assets once published.
   release-ios:
-    needs: [release]
+    needs: [release, release-arm]
     if: needs.release.outputs.version != ''
     runs-on: macos-latest
     timeout-minutes: 60
