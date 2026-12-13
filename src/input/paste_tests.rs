@@ -122,6 +122,8 @@ fn desktop_input_drop_preserves_the_whole_path_and_quotes_shell_syntax() {
 		("/tmp/$(echo hello); & *", "'/tmp/$(echo hello); & *' "),
 		("/home/me/link/../file", "'/home/me/link/../file' "),
 		("/", "'/' "),
+		(r"/tmp/a\b", r"'/tmp/a'\\'b' "),
+		(r"/tmp/a\'b", r"'/tmp/a'\\''\''b' "),
 	] {
 		let path = std::path::Path::new(path);
 		assert_eq!(dropped_file(path, false).unwrap(), expected.as_bytes());
@@ -172,32 +174,63 @@ fn desktop_input_drop_never_substitutes_a_different_filename() {
 	assert!(super::paste::dropped_file(name.as_ref(), false).is_none());
 }
 
+/// Paths a shell could expand, split or end a quote in.
 #[cfg(not(target_os = "ios"))]
-#[test]
-fn dropped_paths_round_trip_through_the_shell_as_literal_arguments() {
-	let paths = [
-		"/tmp/a b",
-		"/tmp/'a''b'",
-		"/home/me/$(printf expanded)",
-		r#"/tmp/"quoted""#,
-		"/tmp/*?[0-9]",
-		"/tmp/$USER",
-		"/tmp/; echo unwanted",
-		"/tmp/ends in a backslash\\",
-	];
+const HOSTILE_PATHS: [&str; 12] = [
+	"/tmp/a b",
+	"/tmp/'a''b'",
+	"/home/me/$(printf expanded)",
+	r#"/tmp/"quoted""#,
+	"/tmp/*?[0-9]",
+	"/tmp/$USER",
+	"/tmp/; echo unwanted",
+	r"/tmp/ends in a backslash\",
+	r"/tmp/two\\backslashes",
+	r"/tmp/x\'; echo unwanted; #",
+	r"/tmp/\\'\'(echo unwanted)",
+	"/tmp/{a,b}~`echo unwanted`!!",
+];
+
+/// The arguments `shell` hands `printf` when every hostile path is dropped
+/// on one command line, or nothing when the shell is not installed.
+#[cfg(not(target_os = "ios"))]
+fn arguments_in(shell: &str) -> Option<Vec<String>> {
 	let mut line = String::from("printf '%s\\0' ");
-	for path in paths {
+	for path in HOSTILE_PATHS {
 		let bytes = super::paste::dropped_file(path.as_ref(), false).unwrap();
 		line.push_str(std::str::from_utf8(&bytes).unwrap());
 	}
-	let output = std::process::Command::new("/bin/sh")
+	let output = match std::process::Command::new(shell)
 		.arg("-c")
 		.arg(line)
 		.output()
-		.unwrap();
-	assert!(output.status.success());
-	assert!(output.stderr.is_empty());
+	{
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+		output => output.unwrap(),
+	};
+	assert!(output.status.success(), "{shell}: {output:?}");
+	assert!(output.stderr.is_empty(), "{shell}: {output:?}");
 	let text = String::from_utf8(output.stdout).unwrap();
-	let args: Vec<_> = text.split_terminator('\0').collect();
-	assert_eq!(args, paths);
+	Some(text.split_terminator('\0').map(str::to_owned).collect())
+}
+
+#[cfg(not(target_os = "ios"))]
+#[test]
+fn dropped_paths_round_trip_through_the_shell_as_literal_arguments() {
+	assert_eq!(arguments_in("/bin/sh").unwrap(), HOSTILE_PATHS);
+	for shell in ["bash", "zsh", "dash"] {
+		if let Some(arguments) = arguments_in(shell) {
+			assert_eq!(arguments, HOSTILE_PATHS, "{shell}");
+		}
+	}
+}
+
+/// Unlike the POSIX shells, fish reads `\\` and `\'` as escapes between
+/// single quotes, so a backslash left there can end the quote early.
+#[cfg(not(target_os = "ios"))]
+#[test]
+fn dropped_paths_stay_literal_in_fish_too() {
+	if let Some(arguments) = arguments_in("fish") {
+		assert_eq!(arguments, HOSTILE_PATHS);
+	}
 }

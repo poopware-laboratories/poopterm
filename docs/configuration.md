@@ -146,9 +146,9 @@ minimize, maximize and close buttons in its tab header, and lets the edges
 resize the window, only where the compositor draws no title bar of its own
 (GNOME) and the horizontal tab header is shown; elsewhere (sway, KDE, X11) the
 desktop keeps decorating. `client` always draws them, `server` never does. The
-buttons follow the desktop's `button-layout` read from the settings portal.
-If the portal cannot supply it, GNOME gets a close button on the right.
-KDE and other desktops get minimize, maximize and close on the right. The settings window does not change this key; edit the file.
+buttons follow the desktop's `button-layout` read from the settings portal, or
+sit on the right as minimize, maximize and close when the portal does not
+answer. The settings window does not change this key; edit the file.
 
 `window_frame` makes the window a plain square. `normal` (the default) keeps
 the platform's frame; `"none"` removes the title bar, the window buttons (the
@@ -338,13 +338,16 @@ digit is a fixed binding.
 
 **Cmd+,** on macOS or **Ctrl+,** elsewhere opens Settings or focuses its
 existing window. Change `shortcut_settings` on the Clipboard page.
-Explicit bindings in the config take precedence over platform defaults.
+A chord the config gives to one action is taken from any other action it is the
+default of, which then has none until you bind it.
 
 Copy, paste and tab cycling have their own keys, also on the **Settings →
 Clipboard** page: `shortcut_copy` and `shortcut_paste` (**Cmd+C** and
 **Cmd+V** / **Ctrl+Shift+C** and **Ctrl+Shift+V**), and
 `shortcut_next_tab` and `shortcut_previous_tab` (**Cmd+Shift+]** and
-**Cmd+Shift+[** on macOS, **Ctrl+Tab** and **Ctrl+Shift+Tab** elsewhere). Paste works in the search bar too. A
+**Cmd+Shift+[** on macOS, written `super+shift+}` and `super+shift+{` since
+Shift makes the brackets braces; **Ctrl+Tab** and **Ctrl+Shift+Tab** elsewhere).
+To keep Ctrl+Tab on macOS, set `shortcut_next_tab = "ctrl+tab"`. Paste works in the search bar too. A
 chord bound to one of them no longer reaches the program, and the old one
 does again: `shortcut_paste = "shift+insert"` frees **Ctrl+Shift+V**.
 

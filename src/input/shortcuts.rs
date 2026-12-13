@@ -32,8 +32,22 @@ impl Shortcut {
 		})
 	}
 
+	/// The chord of an action that has none: no key matches it, and its
+	/// empty binding in the config stands for the default.
+	fn unbound() -> Self {
+		Self {
+			mods: Modifiers::default(),
+			key: String::new(),
+		}
+	}
+
+	pub(crate) fn is_unbound(&self) -> bool {
+		self.key.is_empty()
+	}
+
 	pub(crate) fn matches(&self, key: &Key, mods: Modifiers) -> bool {
-		mods == self.mods
+		!self.is_unbound()
+			&& mods == self.mods
 			&& match key {
 				Key::Character(value) if self.key == "plus" => value == "+",
 				Key::Character(value) => value.eq_ignore_ascii_case(&self.key),
@@ -84,6 +98,9 @@ impl Shortcut {
 
 	/// Formats a chord for the Settings window.
 	pub(crate) fn display(&self, mac: bool) -> String {
+		if self.is_unbound() {
+			return "Not set".to_owned();
+		}
 		let mut parts = Vec::with_capacity(5);
 		for (name, enabled) in [
 			(if mac { "⌃" } else { "Ctrl" }, self.mods.ctrl),
@@ -297,6 +314,7 @@ pub(crate) struct Shortcuts {
 
 impl Shortcuts {
 	/// Builds the table from config text, falling back to platform defaults.
+	/// A default chord the text binds to another action is left to that one.
 	pub(crate) fn from_config(text: &str) -> Self {
 		Self::for_platform(text, cfg!(target_os = "macos"))
 	}
@@ -309,7 +327,7 @@ impl Shortcuts {
 				.or_else(|| Shortcut::parse(default))
 				.expect("default shortcut is valid")
 		};
-		Self {
+		let mut shortcuts = Self {
 			new_tab: get(
 				"shortcut_new_tab",
 				if mac { "super+t" } else { "ctrl+shift+n" },
@@ -358,7 +376,21 @@ impl Shortcuts {
 			),
 			settings: get("shortcut_settings", &format!("{primary}+,")),
 			quick_select: get("shortcut_quick_select", &format!("{primary}+shift+space")),
+		};
+		let written = ShortcutAction::ALL.map(|action| {
+			config::value(text, action.config_key()).and_then(|binding| Shortcut::parse(&binding))
+		});
+		for (action, own) in ShortcutAction::ALL.into_iter().zip(&written) {
+			if own.is_none()
+				&& written
+					.iter()
+					.flatten()
+					.any(|other| other == shortcuts.get(action))
+			{
+				shortcuts.set(action, Shortcut::unbound());
+			}
 		}
+		shortcuts
 	}
 
 	pub(crate) fn load() -> Self {

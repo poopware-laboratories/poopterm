@@ -363,7 +363,6 @@ impl App {
 			WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
 				self.settings_key(&event)
 			}
-
 			WindowEvent::RedrawRequested => self.draw_settings(),
 			_ => {}
 		}

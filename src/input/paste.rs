@@ -5,12 +5,22 @@ const PASTE_END: &str = "\x1b[201~";
 
 /// Each drop is one shell argument. Keep its trailing separator for multi-file
 /// drops and reject control characters even when bracketed paste is off.
+/// Quotes and backslashes go outside the single quotes, each escaped: fish,
+/// unlike the POSIX shells, also reads backslash escapes inside them.
 pub(crate) fn dropped_file(path: &std::path::Path, bracketed: bool) -> Option<Vec<u8>> {
 	let name = path.to_str()?;
 	if !path.is_absolute() || name.chars().any(char::is_control) {
 		return None;
 	}
-	let quoted = format!("'{}' ", name.replace('\'', "'\\''"));
+	let mut quoted = String::from("'");
+	for ch in name.chars() {
+		if matches!(ch, '\'' | '\\') {
+			quoted.extend(['\'', '\\', ch, '\'']);
+		} else {
+			quoted.push(ch);
+		}
+	}
+	quoted.push_str("' ");
 	Some(paste_bytes(&quoted, bracketed))
 }
 

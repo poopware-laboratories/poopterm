@@ -135,7 +135,6 @@ impl ApplicationHandler<UserEvent> for App {
 				}
 			}
 			WindowEvent::CloseRequested => self.close_window(event_loop),
-
 			WindowEvent::Focused(focused) => {
 				self.focused = focused;
 				self.cursor_blink.restart(Instant::now());

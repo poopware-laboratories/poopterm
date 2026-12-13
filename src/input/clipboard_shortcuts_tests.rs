@@ -403,3 +403,88 @@ fn modifier_reports_replace_previous_state_and_survive_focus_gain() {
 	settings.update(&WindowEvent::ModifiersChanged(State::empty().into()));
 	assert_eq!(settings, Modifiers::default());
 }
+
+#[test]
+fn a_chord_bound_in_the_config_is_taken_from_the_action_it_is_a_default_of() {
+	// Every new default a config written before it could already use.
+	for (mac, chord, loses) in [
+		(false, "ctrl+,", ShortcutAction::Settings),
+		(true, "super+,", ShortcutAction::Settings),
+		(true, "super+shift+p", ShortcutAction::CommandPalette),
+		(true, "super+shift+t", ShortcutAction::CycleTheme),
+		(true, "super+shift+space", ShortcutAction::QuickSelect),
+		(true, "super+shift+}", ShortcutAction::NextTab),
+		(true, "super+shift+{", ShortcutAction::PreviousTab),
+	] {
+		let bound = Shortcut::parse(chord).unwrap();
+		for keeps in ShortcutAction::ALL {
+			if keeps == loses {
+				continue;
+			}
+			let text = format!("{} = \"{chord}\"", keeps.config_key());
+			let shortcuts = Shortcuts::for_platform(&text, mac);
+			assert_eq!(shortcuts.get(keeps), &bound, "{keeps:?}");
+			assert_ne!(shortcuts.get(loses), &bound, "{keeps:?} over {loses:?}");
+			assert_eq!(shortcuts.conflict(keeps, &bound), None, "{keeps:?}");
+		}
+	}
+}
+
+#[test]
+fn an_action_without_a_chord_answers_no_key_and_says_so() {
+	let shortcuts = Shortcuts::for_platform("shortcut_search = \"ctrl+,\"", false);
+	assert!(shortcuts.search.matches(&chr(","), mods("ctrl")));
+	for held in ["", "ctrl", "super", "ctrl+shift"] {
+		for key in [
+			chr(","),
+			chr(""),
+			tab(),
+			Key::Unidentified(winit::keyboard::NativeKey::Unidentified),
+		] {
+			assert!(
+				!shortcuts.settings.matches(&key, mods(held)),
+				"{held} {key:?}"
+			);
+		}
+	}
+	for mac in [true, false] {
+		assert_eq!(shortcuts.settings.display(mac), "Not set");
+		let hints = crate::ui::overlays::shortcut_hints(&shortcuts, mac);
+		assert_eq!(hints("Settings"), None);
+		assert_eq!(hints("New tab"), Some(shortcuts.new_tab.display(mac)));
+	}
+}
+
+#[test]
+fn an_action_without_a_chord_survives_a_save_and_gets_its_default_back() {
+	let text = "shortcut_search = \"ctrl+,\"\n";
+	let shortcuts = Shortcuts::for_platform(text, false);
+	let saved = ShortcutAction::ALL.map(|action| {
+		let binding = shortcuts.get(action).binding();
+		(
+			action.config_key(),
+			crate::config::quote_config_string(&binding),
+		)
+	});
+	let text = crate::config::updated(text, &saved);
+	let bindings = |text: &str| {
+		let shortcuts = Shortcuts::for_platform(text, false);
+		ShortcutAction::ALL.map(|action| shortcuts.get(action).clone())
+	};
+	let before = ShortcutAction::ALL.map(|action| shortcuts.get(action).clone());
+	assert_eq!(bindings(&text), before);
+	// Moving search away frees the chord for Settings again.
+	let search = [("shortcut_search", "\"ctrl+shift+f\"".to_owned())];
+	let freed = crate::config::updated(&text, &search);
+	assert_eq!(bindings(&freed), bindings(""));
+}
+
+#[test]
+fn two_actions_bound_to_one_chord_on_purpose_both_keep_it() {
+	let text = "shortcut_settings = \"alt+s\"\nshortcut_search = \"alt+s\"";
+	for mac in [true, false] {
+		let shortcuts = Shortcuts::for_platform(text, mac);
+		assert_eq!(shortcuts.settings, shortcuts.search);
+		assert!(shortcuts.settings.matches(&chr("s"), mods("alt")));
+	}
+}
