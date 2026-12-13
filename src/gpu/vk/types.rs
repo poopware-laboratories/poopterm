@@ -79,23 +79,27 @@ impl Default for PhysicalDeviceProperties {
 			device_type: 0,
 			device_name: [0; 256],
 			pipeline_cache_uuid: [0; 16],
-			limits: Limits([0; 126]),
+			limits: Limits([0; LIMIT_WORDS]),
 			sparse: [0; 5],
 		}
 	}
 }
 
-/// `VkPhysicalDeviceLimits` as its 126 four-byte words, aligned for the
-/// 64-bit sizes among them; the renderer reads a limit by its index.
+/// `VkPhysicalDeviceLimits` as its four-byte words, aligned for the 64-bit
+/// sizes among them; the renderer reads a limit by its index.
 #[repr(C, align(8))]
 #[derive(Clone, Copy)]
-pub(crate) struct Limits(pub [u32; 126]);
+pub(crate) struct Limits(pub [u32; LIMIT_WORDS]);
+
+/// The words of `VkPhysicalDeviceLimits`. Its `minMemoryMapAlignment` is a
+/// `size_t`: 32-bit targets save its second word and the padding before it.
+pub(crate) const LIMIT_WORDS: usize = if size_of::<usize>() == 8 { 126 } else { 124 };
 
 /// The indices of `maxImageDimension2D` and `maxImageArrayLayers`.
 pub(crate) const MAX_IMAGE_DIMENSION_2D: usize = 1;
 pub(crate) const MAX_IMAGE_ARRAY_LAYERS: usize = 4;
-/// The index of `timestampPeriod`, a `float`.
-pub(crate) const TIMESTAMP_PERIOD: usize = 106;
+/// The index of `timestampPeriod`, a `float`, after the `size_t`.
+pub(crate) const TIMESTAMP_PERIOD: usize = LIMIT_WORDS - 20;
 
 /// `VkQueueFamilyProperties`.
 #[repr(C)]

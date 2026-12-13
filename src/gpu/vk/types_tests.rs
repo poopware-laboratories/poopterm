@@ -4,10 +4,11 @@ use super::{
 	memory::MemoryType,
 	types::{
 		ApplicationInfo, BufferCreateInfo, DeviceCreateInfo, DeviceQueueCreateInfo,
-		ExtensionProperties, ImageCreateInfo, ImageViewCreateInfo, InstanceCreateInfo, Limits,
-		MemoryAllocateInfo, MemoryHeap, MemoryProperties, MemoryRequirements, PhysicalDeviceFeatures2,
-		PhysicalDeviceProperties, QueueFamilyProperties, SemaphoreCreateInfo, SemaphoreTypeCreateInfo,
-		SemaphoreWaitInfo, SubresourceRange, Vulkan12Features, Vulkan13Features,
+		ExtensionProperties, ImageCreateInfo, ImageViewCreateInfo, InstanceCreateInfo, LIMIT_WORDS,
+		Limits, MAX_IMAGE_ARRAY_LAYERS, MAX_IMAGE_DIMENSION_2D, MemoryAllocateInfo, MemoryHeap,
+		MemoryProperties, MemoryRequirements, PhysicalDeviceFeatures2, PhysicalDeviceProperties,
+		QueueFamilyProperties, SemaphoreCreateInfo, SemaphoreTypeCreateInfo, SemaphoreWaitInfo,
+		SubresourceRange, TIMESTAMP_PERIOD, Vulkan12Features, Vulkan13Features,
 	},
 };
 use std::mem::{align_of, offset_of, size_of, size_of_val};
@@ -55,12 +56,14 @@ fn instance_create_info_is_laid_out_as_vk_instance_create_info() {
 #[test]
 fn physical_device_properties_are_laid_out_as_vk_physical_device_properties() {
 	// The limits hold 64-bit sizes, so they start 8-aligned at 296, after
-	// four bytes of padding, and the whole is padded to 824.
+	// four bytes of padding, and the whole is padded to 824 (816 on 32-bit
+	// targets, whose limits are shorter).
 	let size = (
 		size_of::<PhysicalDeviceProperties>(),
 		align_of::<PhysicalDeviceProperties>(),
 	);
-	assert_eq!(size, (824, 8));
+	let limits_end = 296 + LIMIT_WORDS * 4;
+	assert_eq!(size, (limits_end + 24, 8));
 	let offsets = [
 		offset_of!(PhysicalDeviceProperties, api_version),
 		offset_of!(PhysicalDeviceProperties, driver_version),
@@ -72,18 +75,69 @@ fn physical_device_properties_are_laid_out_as_vk_physical_device_properties() {
 		offset_of!(PhysicalDeviceProperties, limits),
 		offset_of!(PhysicalDeviceProperties, sparse),
 	];
-	assert_eq!(offsets, [0, 4, 8, 12, 16, 20, 276, 296, 800]);
-	// VkPhysicalDeviceLimits is 504 bytes, the sparse properties five
-	// VkBool32s.
+	assert_eq!(offsets, [0, 4, 8, 12, 16, 20, 276, 296, limits_end]);
+	// The sparse properties are five VkBool32s.
 	let properties = PhysicalDeviceProperties::default();
 	assert_eq!(
 		(
 			size_of_val(&properties.limits),
 			size_of_val(&properties.sparse)
 		),
-		(504, 20)
+		(LIMIT_WORDS * 4, 20)
 	);
 	assert_eq!((properties.api_version, properties.device_type), (0, 0));
+}
+
+/// `VkPhysicalDeviceLimits` as C lays it out, runs of 32-bit members as
+/// arrays: the width of its one `size_t` decides where the rest is.
+#[repr(C)]
+struct DeclaredLimits {
+	max_image_dimension_1d: u32,
+	max_image_dimension_2d: u32,
+	max_image_dimension_3d: u32,
+	max_image_dimension_cube: u32,
+	max_image_array_layers: u32,
+	/// `maxTexelBufferElements` to `maxSamplerAllocationCount`.
+	buffers_and_allocations: [u32; 6],
+	/// `bufferImageGranularity` and `sparseAddressSpaceSize`.
+	sizes: [u64; 2],
+	/// `maxBoundDescriptorSets` to `viewportSubPixelBits`.
+	stages: [u32; 59],
+	min_memory_map_alignment: usize,
+	/// The texel, uniform and storage buffers' offset alignments.
+	offset_alignments: [u64; 3],
+	/// `minTexelOffset` to `timestampComputeAndGraphics`.
+	framebuffers: [u32; 22],
+	timestamp_period: f32,
+	/// `maxClipDistances` to `standardSampleLocations`.
+	lines_and_points: [u32; 12],
+	/// The copy alignments and `nonCoherentAtomSize`.
+	copy_alignments: [u64; 3],
+}
+
+#[test]
+fn limits_are_read_where_the_driver_writes_them() {
+	assert_eq!(size_of::<Limits>(), size_of::<DeclaredLimits>());
+	assert_eq!(align_of::<Limits>(), align_of::<DeclaredLimits>());
+	let words = [
+		offset_of!(DeclaredLimits, max_image_dimension_2d),
+		offset_of!(DeclaredLimits, max_image_array_layers),
+		offset_of!(DeclaredLimits, timestamp_period),
+	]
+	.map(|offset| offset / 4);
+	let read = [
+		MAX_IMAGE_DIMENSION_2D,
+		MAX_IMAGE_ARRAY_LAYERS,
+		TIMESTAMP_PERIOD,
+	];
+	assert_eq!(read, words);
+	// As `vulkan_core.h` compiles for x86-64 and for 32-bit ARM.
+	let expected = if cfg!(target_pointer_width = "64") {
+		(126, 106)
+	} else {
+		(124, 104)
+	};
+	assert_eq!((LIMIT_WORDS, TIMESTAMP_PERIOD), expected);
 }
 
 #[test]
@@ -315,12 +369,6 @@ fn image_structures_are_laid_out_as_vulkan_declares_them() {
 		offset_of!(ImageViewCreateInfo, subresource_range),
 	];
 	assert_eq!(offsets, [0, 8, 16, 24, 32, 36, 40, 56]);
-}
-
-#[test]
-fn limits_are_vk_physical_device_limits_as_words() {
-	// 126 four-byte words, 8-aligned for the VkDeviceSize limits among them.
-	assert_eq!((size_of::<Limits>(), align_of::<Limits>()), (504, 8));
 }
 
 #[test]

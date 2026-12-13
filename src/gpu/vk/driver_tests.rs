@@ -211,7 +211,7 @@ impl Driver {
 	/// Every device's limits: the image limits, and noise the bindings must
 	/// not depend on.
 	fn limits(&self) -> Limits {
-		let mut limits = Limits([0x5a5a_5a5a; 126]);
+		let mut limits = Limits([0x5a5a_5a5a; LIMIT_WORDS]);
 		let (dimension, layers) = self.image_limits.unwrap_or((16384, 2048));
 		limits.0[MAX_IMAGE_DIMENSION_2D] = dimension;
 		limits.0[MAX_IMAGE_ARRAY_LAYERS] = layers;

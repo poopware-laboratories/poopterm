@@ -351,8 +351,6 @@ fn the_query_pool_info_and_constants_are_as_vulkan_declares_them() {
 	assert_eq!(STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, 11);
 	assert_eq!((TIMESTAMP, RESULT_64), (2, 1));
 	assert_eq!((TOP_OF_PIPE, ALL_COMMANDS), (0x1, 0x1_0000));
-	// `timestampPeriod`'s place among the limits, as a 32-bit word.
-	assert_eq!(super::types::TIMESTAMP_PERIOD, 106);
 }
 
 #[test]

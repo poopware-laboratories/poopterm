@@ -4,13 +4,13 @@ use crate::bench::corpus::Rng;
 
 /// Bits `from..from + count` of `data`, least significant first, with zeros
 /// past its end.
-fn reference(data: &[u8], from: usize, count: u32) -> usize {
+fn reference(data: &[u8], from: usize, count: u32) -> u64 {
 	(0..count as usize)
 		.map(|i| {
 			let bit = from + i;
 			data
 				.get(bit / 8)
-				.map_or(0, |byte| (byte >> (bit % 8) & 1) as usize)
+				.map_or(0, |byte| u64::from(byte >> (bit % 8) & 1))
 				<< i
 		})
 		.sum()
@@ -34,7 +34,11 @@ fn reads_match_reading_bit_by_bit() {
 			let mut budget = 56;
 			while budget > 0 {
 				let n = (rng.below(25) as u32).min(budget);
-				assert_eq!(bits.take(n), reference(&data, at, n), "{n} bits at {at}");
+				assert_eq!(
+					bits.take(n) as u64,
+					reference(&data, at, n),
+					"{n} bits at {at}"
+				);
 				(at, budget) = (at + n as usize, budget - n);
 			}
 		}
@@ -50,11 +54,7 @@ fn peek_shows_the_next_56_bits() {
 	for _ in 0..40 {
 		assert!(bits.refill());
 		let mask = (1u64 << 56) - 1;
-		assert_eq!(
-			bits.peek() & mask,
-			reference(&data, at, 56) as u64,
-			"at {at}"
-		);
+		assert_eq!(bits.peek() & mask, reference(&data, at, 56), "at {at}");
 		let n = rng.below(16) as u32;
 		bits.consume(n);
 		at += n as usize;
@@ -133,7 +133,11 @@ fn bytes_start_at_the_next_byte_boundary() {
 			// Reading carries on after them.
 			let at = (start + n) * 8;
 			assert!(bits.refill());
-			assert_eq!(bits.take(16), reference(&data, at, 16), "after {n} bytes");
+			assert_eq!(
+				bits.take(16) as u64,
+				reference(&data, at, 16),
+				"after {n} bytes"
+			);
 		}
 	}
 }
