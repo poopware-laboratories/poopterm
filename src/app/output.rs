@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
 	term::iterm::{Attention, WindowRequest},
-	ui::hover::hover,
+	ui::{hover::hover, selection::after_output},
 };
 use std::time::Instant;
 
@@ -20,8 +20,8 @@ impl App {
 		// pr-check: end window glue
 		// What the pointer is over is read under the lock taken below, for
 		// the focused pane, the only one it can be over.
-		let hovered = (is_active && self.sessions[self.active].id == id)
-			.then(|| (self.grid_place(), self.cursor_pos));
+		let focused_pane = is_active && self.sessions[self.active].id == id;
+		let hovered = focused_pane.then(|| (self.grid_place(), self.cursor_pos));
 		let others = self
 			.splits
 			.iter_mut()
@@ -70,6 +70,8 @@ impl App {
 			window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
 		}
 		let seen = std::mem::replace(&mut session.seen, now);
+		// The selection is the focused pane's: its text may be gone.
+		self.selection = after_output(self.selection, focused_pane, (seen.screen, now.screen));
 		let cwd_changed = now.cwd != seen.cwd;
 		let mut tab_changed =
 			now.bell != seen.bell || now.title != seen.title || now.status != seen.status;

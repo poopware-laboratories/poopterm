@@ -52,8 +52,10 @@ impl Term {
 				let (cw, ch, scale) = (self.cell_width, self.cell_height, self.scale);
 				let (limit, checksums) = (self.scrollback_limit, self.screen_checksums);
 				let contexts = std::mem::take(&mut self.contexts);
+				let generation = self.screen_generation + 1;
 				*self = Self::new(self.cols, self.rows, theme, self.cwd.clone());
 				self.contexts = contexts;
+				self.screen_generation = generation;
 				self.cell_width = cw;
 				self.cell_height = ch;
 				self.scale = scale;
