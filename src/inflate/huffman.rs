@@ -67,7 +67,7 @@ impl<const SIZE: usize> Table<SIZE> {
 			let second = self.primary[index >> length(first)];
 			let bits = length(first) + length(second);
 			let literals = (first | second) & KIND == LITERAL;
-			let both = (first & 0xff_0000) | (second & 0xff_0000) << 8 | 2 * ONE | bits;
+			let both = (first & 0xff_0000) | (second & 0xff_0000) << 8 | (2 * ONE) | bits;
 			self.primary[index] =
 				std::hint::select_unpredictable(literals & (bits <= Self::PRIMARY), both, first);
 		}
