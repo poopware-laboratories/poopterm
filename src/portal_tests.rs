@@ -202,7 +202,7 @@ fn the_reader_thread_falls_back_without_a_bus() {
 	read_button_layout(
 		Some(nowhere),
 		Duration::from_secs(5),
-		ButtonLayout::for_desktop("ubuntu:GNOME"),
+		ButtonLayout::for_desktop("GNOME"),
 		move |layout| tx.send(layout).unwrap(),
 	);
 	let layout = rx.recv_timeout(Duration::from_secs(5)).unwrap();

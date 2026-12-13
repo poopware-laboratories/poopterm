@@ -259,8 +259,8 @@ fn a_tiny_window_prefers_corners_and_never_panics() {
 }
 
 #[test]
-fn desktop_input_gnome_fallback_respects_session_names_and_order() {
-	for session in ["GNOME", "ubuntu:GNOME", "GNOME-Classic:GNOME", "gnome:KDE"] {
+fn plain_gnome_falls_back_to_a_close_button() {
+	for session in ["GNOME", "gnome", "GNOME:GNOME-Flashback"] {
 		let layout = ButtonLayout::for_desktop(session);
 		assert!(layout.left.is_empty(), "{session}");
 		assert_eq!(layout.right, [Close], "{session}");
@@ -271,8 +271,18 @@ fn desktop_input_gnome_fallback_respects_session_names_and_order() {
 }
 
 #[test]
-fn desktop_input_plasma_and_unknown_sessions_keep_full_window_controls() {
-	for session in ["KDE", "KDE:GNOME", "plasma", "", "X-GNOME", "sway"] {
+fn other_desktops_fall_back_to_all_three_buttons() {
+	for session in [
+		"ubuntu:GNOME",
+		"GNOME-Classic:GNOME",
+		"KDE",
+		"KDE:GNOME",
+		"plasma",
+		"",
+		":GNOME",
+		"X-GNOME",
+		"sway",
+	] {
 		let layout = ButtonLayout::for_desktop(session);
 		assert_eq!(layout, ButtonLayout::fallback(), "{session}");
 		let header = place(&layout, 800, 1);
