@@ -1,5 +1,5 @@
 //! Tests for grid hit testing and mouse selection drags.
-use super::selection::{CellPoint, GridGeometry, Selection};
+use super::selection::{CellPoint, GridGeometry, Selection, after_output};
 
 /// 10 columns by 4 rows of 8x16 cells at (20, 30), with 100 lines of
 /// scrollback above and a status bar below the grid's last pixel row.
@@ -489,4 +489,41 @@ fn a_partly_evicted_block_keeps_its_columns() {
 	assert!(rows.block);
 	assert_eq!(rows.ordered(), (at(0, 2), at(2, 6)));
 	assert!(block(at(3, 6), at(7, 2)).in_rows(8).is_none());
+}
+
+/// A selection of a word on the second line.
+const WORD: Selection = Selection {
+	start: CellPoint { row: 1, col: 2 },
+	end: CellPoint { row: 1, col: 6 },
+	block: false,
+};
+
+#[test]
+fn a_selection_is_let_go_once_its_screen_is_replaced() {
+	// An editor opened, a program quit, or `clear`: the text is gone.
+	assert_eq!(after_output(Some(WORD), true, (3, 4)), None);
+	let block = Selection {
+		block: true,
+		..WORD
+	};
+	assert_eq!(after_output(Some(block), true, (0, 9)), None);
+}
+
+#[test]
+fn a_selection_stays_while_its_screen_is_the_same() {
+	// Output that only adds text, a prompt redrawn, or nothing new.
+	assert_eq!(after_output(Some(WORD), true, (4, 4)), Some(WORD));
+	assert_eq!(after_output(Some(WORD), false, (4, 4)), Some(WORD));
+}
+
+#[test]
+fn another_session_replacing_its_screen_leaves_the_selection() {
+	// A background tab or another pane of the split runs `clear`.
+	assert_eq!(after_output(Some(WORD), false, (3, 4)), Some(WORD));
+}
+
+#[test]
+fn no_selection_stays_none() {
+	assert_eq!(after_output(None, true, (3, 4)), None);
+	assert_eq!(after_output(None, true, (4, 4)), None);
 }

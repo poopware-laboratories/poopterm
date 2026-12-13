@@ -367,6 +367,7 @@ impl Term {
 					self.grid.clear_line_sizes(0, self.cy + usize::from(whole));
 				}
 				2 => {
+					self.screen_generation += 1;
 					self.clear_range(0, self.rows * self.cols);
 					self.clear_kitty_placements(false);
 					self.grid.clear_line_sizes(0, self.rows);

@@ -99,6 +99,8 @@ pub(crate) struct Seen {
 	pub title: u64,
 	pub cwd: u64,
 	pub status: u64,
+	/// The screen generation: moves when the screen's text is replaced.
+	pub screen: u64,
 }
 
 impl Seen {
@@ -108,6 +110,7 @@ impl Seen {
 			title: term.title_generation,
 			cwd: term.cwd_generation,
 			status: term.status.generation,
+			screen: term.screen_generation,
 		}
 	}
 }

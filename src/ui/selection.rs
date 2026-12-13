@@ -21,6 +21,17 @@ pub(crate) struct Selection {
 	pub(crate) block: bool,
 }
 
+/// The selection after output to a session moved its screen generation
+/// from `screens.0` to `screens.1`: let go when that session holds it, as
+/// the text it named is gone (an editor opened or quit, or a `clear`).
+pub(crate) fn after_output(
+	selection: Option<Selection>,
+	holder: bool,
+	(before, after): (u64, u64),
+) -> Option<Selection> {
+	selection.filter(|_| !holder || before == after)
+}
+
 impl Selection {
 	/// The first and last cells: in text order, or a block's top-left and
 	/// bottom-right corners.

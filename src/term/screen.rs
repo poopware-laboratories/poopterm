@@ -155,6 +155,7 @@ impl Term {
 	/// cursor.
 	pub(crate) fn alternate_screen(&mut self, enabled: bool) -> Option<Grid> {
 		if enabled && self.primary_screen.is_none() {
+			self.screen_generation += 1;
 			self.primary_images = std::mem::take(&mut self.images);
 			self.primary_modes = Some((
 				self.scroll_top,
@@ -182,6 +183,7 @@ impl Term {
 			std::mem::swap(&mut self.keyboard_flags, &mut self.other_keyboard_flags);
 			None
 		} else if !enabled && let Some((grid, cx, cy, fg, bg)) = self.primary_screen.take() {
+			self.screen_generation += 1;
 			self.images = std::mem::take(&mut self.primary_images);
 			std::mem::swap(&mut self.saved_cursor, &mut self.other_saved_cursor);
 			std::mem::swap(&mut self.keyboard_flags, &mut self.other_keyboard_flags);
@@ -206,6 +208,7 @@ impl Term {
 
 	/// Erases the scrollback and the images placed in it (`CSI 3 J`).
 	pub(crate) fn clear_scrollback(&mut self) {
+		self.screen_generation += 1;
 		self.clear_kitty_placements(true);
 		self.history_base = self.history_base.saturating_add(self.scrollback.len());
 		self.scrollback.clear();

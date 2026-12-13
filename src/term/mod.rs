@@ -34,6 +34,8 @@ mod frame_line_size_tests;
 #[cfg(test)]
 mod fuzz_tests;
 pub(crate) mod line_size;
+#[cfg(test)]
+mod screen_generation_tests;
 pub(crate) mod vt52;
 #[cfg(test)]
 mod vt52_tests;
@@ -499,6 +501,10 @@ pub(crate) struct Term {
 	pub(crate) pointer_shapes: pointer::PointerShapes,
 	pub(crate) title: String,
 	pub(crate) title_generation: u64,
+	/// Moves each time the screen's text is replaced as a whole: alternate
+	/// screen switches, full resets, erasing the display or the history.
+	/// Kept across resets, so it never comes back to a value seen before.
+	pub(crate) screen_generation: u64,
 	/// xterm's icon name (OSC 0 and 1).
 	pub(crate) icon_name: String,
 	/// Titles and icon names saved by XTWINOPS 22, newest last.
@@ -719,6 +725,7 @@ impl Term {
 			pointer_shapes: pointer::PointerShapes::default(),
 			title: "Shell".into(),
 			title_generation: 0,
+			screen_generation: 0,
 			icon_name: String::new(),
 			title_stack: Vec::new(),
 			icon_stack: Vec::new(),
