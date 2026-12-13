@@ -50,7 +50,10 @@ pub(crate) struct GpuWindow {
 	surface: Rc<Surface>,
 	device: Rc<Device>,
 	physical: RawPhysicalDevice,
-	/// Whether the swapchain has shown an image, which later ones change.
+	/// Whether the last attempt showed an image on this swapchain. A pen's
+	/// bands name what changed since the last frame drawn, so they hold for
+	/// the screen only after one shown: an attempt that ends any other way
+	/// (skipped, drawn again, failed) has the next present the whole image.
 	shown: bool,
 	/// What it draws on, without the swapchain, which may be remade.
 	facts: GpuFacts,
@@ -166,6 +169,8 @@ impl GpuWindow {
 	fn draw_frame(&mut self, pen: &mut QuadPen, size: [u32; 2]) -> Result<Drawn, Error> {
 		// For this attempt only: one drawn again is presented whole.
 		let changed = pen.changed.take();
+		// Every way out but a present leaves it false.
+		let mut follows_shown = std::mem::take(&mut self.shown);
 		if !pen.complete {
 			let grew = self.renderer.grow(pen.wanted);
 			// The glyphs it added never reach the GPU.
@@ -191,7 +196,7 @@ impl GpuWindow {
 			};
 			// Retired even if the remake fails: then made anew.
 			self.made_for = REMAKE;
-			self.shown = false;
+			follows_shown = false;
 			let made = match self.swapchain.take() {
 				Some(old) => old.recreate(plan),
 				None => Swapchain::new(&self.device, &self.surface, plan),
@@ -214,10 +219,10 @@ impl GpuWindow {
 		};
 		let suboptimal = frame.suboptimal;
 		let image = frame.image().clone();
-		// Changes are since the last image this swapchain showed: the first
-		// it shows is new whole.
+		// Changes are since the last frame drawn, which this swapchain
+		// showed only if the last attempt did: the first it shows is new whole.
 		let mut frame = frame;
-		if let (true, Some(bands)) = (self.shown, &changed) {
+		if let (true, Some(bands)) = (follows_shown, &changed) {
 			frame.changed = rects(bands, size);
 		}
 		// A frame dropped unpresented keeps its image: remake the swapchain.
