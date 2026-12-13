@@ -517,9 +517,22 @@ lost 3% on PNG streams.
 Small images spend most of their time building each stream's Huffman
 tables, which is why kitty-zlib gains less than the large streams.
 
-PNG time is still mostly the PNG crate: about 60% inflating (`fdeflate`)
-and 20% unfiltering. Our own PNG decoder, on top of our inflate with a SIMD
-unfilter, is the next step (see [`TODO.md`](../TODO.md)).
+PNG now goes through our own decoder (`src/png`) instead of the `image`
+crate. `kitty-png` went from 191.0 (133.8–196.2) to 221.7 (195.5–230.1) MB/s
+(Apple M4, ten interleaved runs), and `png_throughput` measures, in MB/s of
+decoded RGBA:
+
+| Image | Ours | `image` crate | Ratio |
+|-------|-----:|--------------:|------:|
+| 64×64, like a screenshot | 1306 | 827 | 1.58× |
+| 512×512, like a screenshot | 1647 | 1427 | 1.15× |
+| 1024×1024, like a screenshot | 2598 | 2115 | 1.23× |
+| 32×32, busy | 396 | 392 | 1.01× |
+| 128×128, busy | 626 | 513 | 1.22× |
+| 256×256, busy | 673 | 512 | 1.31× |
+
+Undoing Paeth rows four at a time along a diagonal took that filter from 4.5
+to 1.85 ns a pixel.
 
 Sixel was the slowest workload at about 80 MB/s: each row was its own
 `Vec`, resized on every paint, then copied into a bitmap with a second pass

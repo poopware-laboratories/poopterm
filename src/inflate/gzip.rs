@@ -3,12 +3,19 @@
 //! all checked, with output refused past a limit.
 use super::Inflater;
 
-/// The CRC-32 (IEEE 802.3, reflected) table, one entry per byte.
-const TABLE: [u32; 256] = {
-	let mut table = [0; 256];
-	let mut byte = 0;
-	while byte < 256 {
-		let mut crc = byte as u32;
+/// Tables for the CRC-32 (IEEE 802.3, reflected): table `k` has the CRC of
+/// each byte followed by `k` zero bytes.
+const TABLES: [[u32; 256]; 8] = {
+	let mut tables = [[0; 256]; 8];
+	let mut i = 0;
+	while i < 8 * 256 {
+		let (k, byte) = (i / 256, i % 256);
+		// A zero byte is eight zero bits.
+		let mut crc = if k == 0 {
+			byte as u32
+		} else {
+			tables[k - 1][byte]
+		};
 		let mut bit = 0;
 		while bit < 8 {
 			crc = if crc & 1 == 1 {
@@ -18,16 +25,21 @@ const TABLE: [u32; 256] = {
 			};
 			bit += 1;
 		}
-		table[byte] = crc;
-		byte += 1;
+		tables[k][byte] = crc;
+		i += 1;
 	}
-	table
+	tables
 };
 
-/// The CRC-32 of `data`, as gzip and zip store it.
+/// The CRC-32 of `data`, as gzip, zip and PNG store it, eight bytes a step.
 pub(crate) fn crc32(data: &[u8]) -> u32 {
-	!data.iter().fold(!0u32, |crc, &byte| {
-		TABLE[usize::from(crc as u8 ^ byte)] ^ (crc >> 8)
+	let (words, rest) = data.as_chunks::<8>();
+	let crc = words.iter().fold(!0u32, |crc, &word| {
+		let word = (u64::from_le_bytes(word) ^ u64::from(crc)).to_le_bytes();
+		(0..8).fold(0, |sum, i| sum ^ TABLES[7 - i][usize::from(word[i])])
+	});
+	!rest.iter().fold(crc, |crc, &byte| {
+		TABLES[0][usize::from(crc as u8 ^ byte)] ^ (crc >> 8)
 	})
 }
 
