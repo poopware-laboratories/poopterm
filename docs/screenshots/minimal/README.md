@@ -26,6 +26,11 @@ The status bar shows the working directory and grid size at rest.
 | --- | --- |
 | ![Previewing the Tokyo Night palette](appearance.png) | ![Choosing Minimal and saving it](settings.png) |
 
+With `chrome_style = "bevel"` written in `config.toml`, the control shows neither
+choice selected, and saving other settings keeps Bevel:
+
+![Settings in the Bevel style, with neither Flat nor Minimal selected](bevel-from-config.png)
+
 These previews use Poopterm's terminal parser, grid and UI renderer with a
 sample session. The macOS traffic lights are drawn for the preview. Linux
 uses the fallback button layouts for KDE and GNOME. Your desktop's button
