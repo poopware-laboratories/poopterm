@@ -20,6 +20,7 @@ pub(super) fn editor() -> SettingsEditor {
 		theme: ThemeKind::MacOsDark,
 		palette_overrides: [None; 8],
 		preferences: Preferences::default(),
+		picked_style: None,
 		wallpaper_path: None,
 		wallpaper_strength: 35,
 		status: String::new(),

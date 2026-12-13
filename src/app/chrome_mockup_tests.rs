@@ -13,6 +13,7 @@ use super::{
 	settings_view::{compose_layout_settings, compose_main_settings},
 };
 use crate::{
+	input::shortcuts::Shortcuts,
 	render::{
 		glyphs::FontSet,
 		header::draw_header,
@@ -188,8 +189,7 @@ fn compact(theme: &Theme, look: Look) -> Scene {
 		theme,
 		(look, 0),
 	);
-	let shortcuts = crate::input::shortcuts::Shortcuts::for_platform("", true);
-	palette.add_hints(shortcut_hints(&shortcuts, true));
+	palette.add_hints(shortcut_hints(&shortcuts(true), true));
 	draw_popover(&mut p, fonts, &palette);
 	status(&mut p, fonts, (theme, look), (0, width));
 	p
@@ -246,6 +246,15 @@ fn vertical(theme: &Theme, look: Look) -> Scene {
 	draw_popover(&mut p, fonts, &search);
 	status(&mut p, fonts, (theme, look), (left, width - left));
 	p
+}
+
+/// The shortcuts shown in a macOS or Linux palette, whatever the host.
+fn shortcuts(mac: bool) -> Shortcuts {
+	Shortcuts::from_config(if mac {
+		"shortcut_new_tab = super+t\nshortcut_close_tab = super+w"
+	} else {
+		"shortcut_new_tab = ctrl+shift+n\nshortcut_close_tab = ctrl+shift+w"
+	})
 }
 
 /// The Settings window on `page`, the Appearance page or the Layout page.

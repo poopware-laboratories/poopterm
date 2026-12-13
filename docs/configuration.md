@@ -99,7 +99,7 @@ blur = false            # blur what shows through a translucent window
 show_tabs = true
 vertical_tabs = false
 compact_tabs = false
-chrome_style = "flat"   # "flat", "bevel" or "minimal"
+chrome_style = "flat"   # "flat", "minimal" or "bevel" (only here, not in Settings)
 show_new_tab_button = true
 show_settings_button = true
 show_bottom_bar = true
@@ -159,12 +159,15 @@ applies as soon as Settings saves it; on macOS the window is created without a
 frame, so the change takes effect at the next launch. Settings > Layout has a
 "Square window (no title bar)" switch for it, and unknown values keep the frame.
 
-Choose **Settings → Layout → Chrome style**, then **Save**. All three styles
-work with any theme. An unknown `chrome_style` falls back to `flat`.
+`chrome_style` chooses how tabs, bars, popovers and Settings are drawn. Pick
+Flat or Minimal under **Settings → Layout → Chrome style**, then **Save**.
+Bevel is only turned on by writing it in this file. All three styles work with
+any theme, and an unknown value falls back to `flat`.
 
 - **Flat** (the default) separates surfaces with color.
 - **Bevel** lights bars and buttons from above. Tabs and selected commands
-  get glossy accents, fields look inset, and popovers cast shadows.
+  get glossy accents, fields look inset, and popovers cast shadows. Settings
+  does not offer it: write `chrome_style = "bevel"` and restart Poopterm.
 - **[Minimal](screenshots/minimal/)** uses smaller toolbar text, an accent
   on the current tab, and a status bar that blends into the terminal. It
   keeps the directory, grid size, running commands, errors, and broadcast
@@ -172,6 +175,10 @@ work with any theme. An unknown `chrome_style` falls back to `flat`.
   The new tab button follows the tabs when they fit, leaving space to drag
   the window. Appearance shows the selected theme's eight standard ANSI
   colors before you save.
+
+Saving other settings leaves `chrome_style` as you wrote it. With Bevel on,
+the Chrome style control shows neither choice selected, and picking one
+replaces Bevel in the file.
 
 With Minimal, the command palette shows up to eight matches at a time.
 Use the arrow keys, mouse wheel or trackpad to move through results.

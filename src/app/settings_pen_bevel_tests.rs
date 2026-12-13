@@ -202,3 +202,26 @@ fn a_bevelled_segmented_control_paints_only_inside_its_track() {
 		}
 	}
 }
+
+#[test]
+fn a_bevelled_control_with_nothing_selected_is_only_its_well() {
+	for scale in [1, 2] {
+		for selected in [LABELS.len(), usize::MAX] {
+			let commands = record(scale, |pen, p, style| {
+				pen.segmented(p, bevel(style), 200, &LABELS, selected)
+			});
+			let style = bevel(ButtonStyle {
+				scale,
+				..super::settings_pen_tests::STYLE
+			});
+			let look = segmented(palette(style));
+			let mut well = Scene::new(900 * scale, 600 * scale);
+			let track = segmented_rect(900 * scale, 200, scale);
+			let radius = crate::ui::metrics::Corner::Control.radius(scale);
+			crate::render::bevel::relief(&mut well, track, radius, look.track, scale);
+			assert_eq!(shapes(&commands), well.commands, "x{scale} #{selected}");
+			assert_eq!(texts(&commands).len(), LABELS.len());
+			assert_eq!(focusables(&commands).len(), LABELS.len());
+		}
+	}
+}

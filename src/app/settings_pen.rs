@@ -1,9 +1,10 @@
 //! Text and widgets shared by the Settings window's pages.
 use super::settings_view::ROW_HEIGHT;
 use crate::render::{
-	bevel_controls,
+	bevel, bevel_controls,
 	blend::blend,
 	header::centered_text,
+	optical::label_top,
 	painter::ButtonStyle,
 	scene::{Rect, Scene},
 };
@@ -49,18 +50,12 @@ pub(super) fn blur_switch_rect(width: usize, row: usize, s: usize) -> Rect {
 }
 
 /// The segmented control of `row` in a window `width` physical pixels
-/// wide: 24 from the right edge, centered on the row. The three style
-/// choices take more room than the two tab positions.
+/// wide: 156 by 28, 24 from the right edge, centered on the row's 40.
 pub(super) fn segmented_rect(width: usize, row: usize, s: usize) -> Rect {
-	let track = if row == super::settings_view::CHROME_STYLE_ROW {
-		208
-	} else {
-		156
-	};
 	(
-		width.saturating_sub((track + 24) * s),
+		width.saturating_sub(180 * s),
 		(row + 6) * s,
-		track * s,
+		156 * s,
 		28 * s,
 	)
 }
@@ -191,6 +186,16 @@ impl Pen<'_> {
 		self.text(p, rect.0 + rect.2.saturating_sub(text_w) / 2, y, text, size);
 	}
 
+	/// Draws `text` in the middle of `rect` by its capitals, so labels with
+	/// and without descenders share a baseline.
+	fn label(&mut self, p: &mut Scene, rect: Rect, text: &str, size: f32, color: u32) {
+		let (x, y, w, h) = rect;
+		let left = x + w.saturating_sub(self.width(text, size)) / 2;
+		let px = self.px * size;
+		let (top, ascent) = label_top(self.fonts, px, (y, h));
+		p.text(self.fonts, left, top, text, px, ascent, color);
+	}
+
 	/// Draws `text` at logical row `row`, centered across a window `width`
 	/// physical pixels wide, in `color`.
 	pub(super) fn centered_row(
@@ -233,8 +238,9 @@ impl Pen<'_> {
 				p.button((x + 4 * s, (row + 6) * s, 40 * s, 28 * s), style, false);
 				centered_text(p, self.fonts, sign, (x + 24 * s, cy), self.px, self.color);
 			}
-			let center = ((left + 48 * s + right) / 2, cy);
-			return centered_text(p, self.fonts, value, center, self.px * 0.78, self.color);
+			let (from, top) = (left + 48 * s, (row + 6) * s);
+			let rect = (from, top, right.saturating_sub(from), 28 * s);
+			return self.label(p, rect, value, 0.78, self.color);
 		}
 		for (offset, sign) in [(from_right, "−"), (72, "+")] {
 			let x = p.width.saturating_sub(offset * s);
@@ -295,7 +301,9 @@ impl Pen<'_> {
 
 	/// A segmented control at the right of `row`: a track of `labels`, the
 	/// `selected` one filled and in full strength, the others muted.
-	/// Bevelled, the track is a well and the selected segment glossy.
+	/// Bevelled, the track is a well and the selected segment glossy. An
+	/// index past the labels selects none: the config can hold a value the
+	/// control does not offer.
 	pub(super) fn segmented(
 		&mut self,
 		p: &mut Scene,
@@ -311,8 +319,12 @@ impl Pen<'_> {
 		let bevel = style.look == Look::Bevel;
 		if bevel {
 			let look = crate::ui::bevel_controls::segmented(self.palette(style));
-			let chosen = segment_rect(p.width, row, s, selected, labels.len());
-			bevel_controls::segmented(p, ((x, y, w, h), chosen), &look, s);
+			if selected < labels.len() {
+				let chosen = segment_rect(p.width, row, s, selected, labels.len());
+				bevel_controls::segmented(p, ((x, y, w, h), chosen), &look, s);
+			} else {
+				bevel::relief(p, (x, y, w, h), Corner::Control.radius(s), look.track, s);
+			}
 			(fg, muted) = (look.chosen_ink, look.ink);
 		} else {
 			p.round_rect(x, y, w, h, Corner::Control.radius(s), track);
@@ -334,8 +346,7 @@ impl Pen<'_> {
 				muted
 			};
 			if style.look == Look::Minimal {
-				let center = (rect.0 + rect.2 / 2, rect.1 + rect.3 / 2);
-				centered_text(p, self.fonts, label, center, self.px * 0.74, color);
+				self.label(p, rect, label, 0.74, color);
 				continue;
 			}
 			let size = 0.76;

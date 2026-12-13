@@ -41,8 +41,9 @@ pub(super) const PADDING_ROW: usize = 392;
 pub(super) const FRAME_ROW: usize = 440;
 pub(super) const CHROME_STYLE_ROW: usize = 488;
 /// The chrome style control's segments, left to right, and their labels.
-pub(super) const CHROME_STYLES: [Look; 3] = [Look::Flat, Look::Bevel, Look::Minimal];
-const CHROME_STYLE_LABELS: [&str; 3] = ["Flat", "Bevel", "Minimal"];
+/// Bevel is left out on purpose: only `config.toml` turns it on.
+pub(super) const CHROME_STYLES: [Look; 2] = [Look::Flat, Look::Minimal];
+const CHROME_STYLE_LABELS: [&str; 2] = ["Flat", "Minimal"];
 /// Shortcut rows sit closer than other pages' rows so all ten clear the
 /// footer at the smallest window size.
 pub(super) const SHORTCUT_ROWS: [(ShortcutAction, usize); 10] = rows(ShortcutAction::TABS);
@@ -422,12 +423,7 @@ pub(super) fn compose_layout_settings(
 		&labels,
 		usize::from(prefs.vertical_tabs),
 	);
-	let label = if p.width < 390 * pen.scale {
-		"Style"
-	} else {
-		"Chrome style"
-	};
-	pen.text(p, x, CHROME_STYLE_ROW + 8, label, 0.82);
+	pen.text(p, x, CHROME_STYLE_ROW + 8, "Chrome style", 0.82);
 	let chosen = CHROME_STYLES
 		.iter()
 		.position(|&look| look == prefs.chrome_style);
@@ -436,7 +432,7 @@ pub(super) fn compose_layout_settings(
 		style,
 		CHROME_STYLE_ROW,
 		&CHROME_STYLE_LABELS,
-		chosen.unwrap_or(0),
+		chosen.unwrap_or(CHROME_STYLES.len()),
 	);
 	pen.text(p, x, PADDING_ROW + 8, "Padding", 0.82);
 	pen.stepper(p, style, PADDING_ROW, &format!("{} px", prefs.padding));

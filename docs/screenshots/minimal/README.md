@@ -2,7 +2,9 @@
 
 Open Settings with **⌘,** on macOS or **Ctrl+,** on Linux. In **Layout**,
 select **Minimal** under **Chrome style** and click **Save**.
-You can switch back to **Flat** or **Bevel** at any time.
+You can switch back to **Flat** at any time. The glossy Bevel style is not
+in Settings; it is turned on only by `chrome_style = "bevel"` in
+[`config.toml`](../../configuration.md).
 
 ## Tab strip and status bar
 

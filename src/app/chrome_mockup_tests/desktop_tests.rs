@@ -2,7 +2,6 @@
 use super::*;
 use crate::{
 	config::Preferences,
-	input::shortcuts::Shortcuts,
 	parser::Parser,
 	render::grid::{GridView, draw_grid},
 	term::{Frame, Term},
@@ -83,7 +82,10 @@ fn desktop(theme: Theme, look: Look, platform: &str, palette: bool) -> (Vec<u32>
 	let layout = if mac {
 		ButtonLayout::default()
 	} else {
-		ButtonLayout::for_desktop(platform)
+		match platform {
+			"GNOME" => ButtonLayout::parse(":close"),
+			_ => ButtonLayout::fallback(),
+		}
 	};
 	let controls = place(&layout, width, SCALE);
 	let mut tabs = tabs();
@@ -153,7 +155,7 @@ fn desktop(theme: Theme, look: Look, platform: &str, palette: bool) -> (Vec<u32>
 			&theme,
 			(look, 1),
 		);
-		panel.add_hints(shortcut_hints(&Shortcuts::for_platform("", mac), mac));
+		panel.add_hints(shortcut_hints(&shortcuts(mac), mac));
 		draw_popover(&mut scene, &mut ui, &panel);
 	}
 	scene.replay(&mut painter, &mut ui);
