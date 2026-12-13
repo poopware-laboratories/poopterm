@@ -838,13 +838,16 @@ fn resizing_the_terminal_tells_the_program() {
 	let pair = pty();
 	// The trap must not end the shell: FreeBSD revokes a terminal when its
 	// session leader exits, dropping output not yet read, so a report made
-	// just before `exit` was now and then lost in CI.
-	let script = "trap 'stty size' WINCH; echo ready; while :; do sleep 0.05; done";
+	// just before `exit` was now and then lost in CI. The loop prints a dot
+	// each time round: bash 5.3 drops a SIGWINCH that comes while its WINCH
+	// trap is still running, so the next size is set only once a dot after
+	// the report shows the trap has returned.
+	let script = "trap 'stty size' WINCH; echo ready; while :; do sleep 0.05; printf .; done";
 	let mut child = spawn(&Command::new("sh").arg("-c").arg(script), &pair.slave).unwrap();
 	let shown = watch(pair.master.try_clone().unwrap());
 	until(&shown, "ready\r\n");
-	// Two sizes, so each report must be of the size just set.
-	for (rows, cols) in [(30, 100), (31, 101)] {
+	// Three sizes, so each report must be of the size just set.
+	for (rows, cols) in [(30, 100), (31, 101), (32, 102)] {
 		let size = WindowSize {
 			cols,
 			rows,
@@ -852,7 +855,13 @@ fn resizing_the_terminal_tells_the_program() {
 		};
 		device::set_size(&pair.master, size).unwrap();
 		let report = format!("{rows} {cols}\r\n");
-		assert_eq!(until(&shown, &report), report);
+		let mut seen = until(&shown, &report);
+		let after = seen.split_off(seen.find(&report).unwrap() + report.len());
+		if !after.contains('.') {
+			until(&shown, ".");
+		}
+		// Nothing but dots before it: no report of an older size.
+		assert_eq!(seen.trim_start_matches('.'), report);
 	}
 	child.hang_up().unwrap();
 	assert_eq!(child.wait().unwrap(), Exit::Signal(libc::SIGHUP));
