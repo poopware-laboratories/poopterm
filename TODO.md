@@ -330,8 +330,8 @@ least as fast.
   the oracle with it.
 - **`miniz_oxide` → our own inflate (RFC 1950/1951):** done for kitty
   `o=z` (`src/inflate`: no `unsafe`, output bounded by a limit before it
-  grows, two-level Huffman tables, a fast loop that decodes up to three
-  literals per refill, `u8x16` match copies, SIMD Adler-32). Randomized and
+  grows, two-level Huffman tables, a fast loop that decodes up to
+  eight literals per refill, `u8x16` match copies, SIMD Adler-32). Randomized and
   damaged streams are tested against `miniz_oxide`, which stays only to
   compress the benchmark corpus and as the test oracle;
   `inflate_throughput` compares the two. Still to do: PNG, which needs our

@@ -257,8 +257,8 @@ fn matches_decode_after_any_run_of_literals() {
 			for _ in 0..20 {
 				for _ in 0..run {
 					put(&mut writer, &lengths, byte.into());
-					data.push(byte);
 				}
+				data.extend(vec![byte; run]);
 				// Length 227 + 30, distance 24577 + 8191: the most of each.
 				put(&mut writer, &lengths, 284);
 				writer.bits(30, 5);
@@ -285,14 +285,14 @@ fn pairs_before_a_match_fit_wherever_the_room_ends() {
 	dynamic(&mut writer, &lengths, &[1]);
 	let mut data = Vec::new();
 	for _ in 0..4 {
-		for _ in 0..2 * (LOOKUPS - 1) {
+		let run = 2 * (LOOKUPS - 1);
+		for _ in 0..run {
 			put(&mut writer, &lengths, b'a'.into());
-			data.push(b'a');
 		}
 		// Length 258 from distance 1.
 		put(&mut writer, &lengths, 285);
 		writer.code(0, 1);
-		data.extend([b'a'; 258]);
+		data.extend(vec![b'a'; run + 258]);
 	}
 	put(&mut writer, &lengths, 256);
 	let stream = writer.zlib(&data);

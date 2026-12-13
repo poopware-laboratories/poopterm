@@ -21,7 +21,7 @@ Benchmarks are ignored tests, run in release mode with `--ignored
 | Benchmark | Measures |
 |-----------|----------|
 | `parser_throughput` (`src/bench`) | Parser and terminal on the benchmark corpus. |
-| `inflate_throughput` (`src/inflate/throughput_bench.rs`) | Our inflate against `miniz_oxide` on image-like and synthetic streams. |
+| `inflate_throughput` (`src/inflate/throughput_bench.rs`) | Our inflate against `miniz_oxide` on image-like, PNG and synthetic streams. |
 | `font_engine_speed`, `font_engine_stages` (`src/fonts/font_bench.rs`) | Our rasterizer against fontdue, whole and per stage. |
 | `highlight_rendering_throughput` (`src/app/canvas_pixels_tests.rs`) | Full against partial redraws. |
 
