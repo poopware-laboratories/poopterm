@@ -51,6 +51,7 @@ fn popover<'a>(text: &'a str, trailing: Option<&str>) -> Popover<'a> {
 			colors: COLORS,
 		},
 		field: Field {
+			search: true,
 			rect: FIELD,
 			text,
 			placeholder: "Find",

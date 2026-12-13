@@ -29,7 +29,7 @@ pub(crate) struct ChromeColors {
 	/// What glossy faces are tinted with: the active tab, the open page and
 	/// selected rows.
 	pub accent: u32,
-	/// Flat, or lit from above.
+	/// The chosen chrome style.
 	pub look: crate::ui::bevel::Look,
 }
 

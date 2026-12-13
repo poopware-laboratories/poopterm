@@ -1,8 +1,10 @@
 //! A mockup of the whole window chrome, drawn from the same models the
 //! window uses, for before-and-after screenshots of chrome redesigns.
 //! Ignored: run it by hand with `POOPTERM_MOCKUP_DIR` set to where the PNGs
-//! go and `POOPTERM_MOCKUP_LOOK` to `flat` or `bevel`
+//! go and `POOPTERM_MOCKUP_LOOK` to `flat`, `bevel` or `minimal`
 //! (`cargo test --release -- --ignored chrome_mockup`).
+mod desktop_tests;
+
 use super::{
 	settings_hit::SettingsPage,
 	settings_nav::{NAV_WIDTH, compose_nav},
@@ -27,13 +29,11 @@ use crate::{
 		bevel::Look,
 		chrome_colors::{ChromeColors, chrome_colors},
 		header::{HeaderInput, TabInfo, header},
-		overlays::{Place, command_palette, search_box, search_buttons},
+		overlays::{Place, palette_page, search_box, search_buttons, shortcut_hints},
 		search_controls::SearchControl,
 		sidebar::{SidebarInput, SidebarState, sidebar},
 		status_bar::{StatusInput, status_bar},
-		tabs::{
-			Marker, TabStripOptions, VerticalTabOptions, tab_layout_with_compaction, vertical_tab_layout,
-		},
+		tabs::{Marker, TabStripOptions, VerticalTabOptions, tab_layout_for_look, vertical_tab_layout},
 	},
 };
 
@@ -124,6 +124,7 @@ fn status(
 ) {
 	let shell = ShellIntegration::default();
 	let input = StatusInput {
+		look,
 		link: None,
 		place: Some("s1oplus"),
 		cwd: "poopterm",
@@ -134,8 +135,7 @@ fn status(
 	};
 	let height = STATUS_HEIGHT * SCALE;
 	let rect = (left, p.height - height, width, height);
-	let mut model = status_bar(&input, rect, (SCALE, 12.0 * SCALE as f32), theme);
-	model.style.colors.look = look;
+	let model = status_bar(&input, rect, (SCALE, 12.0 * SCALE as f32), theme);
 	draw_status_bar(p, fonts, &model);
 }
 
@@ -155,7 +155,7 @@ fn compact(theme: &Theme, look: Look) -> Scene {
 		active_tab: 0,
 		compact_tabs: false,
 	};
-	let layout = tab_layout_with_compaction(width, tabs.len(), SCALE, options);
+	let layout = tab_layout_for_look(width, tabs.len(), SCALE, options, look);
 	let hovered = layout.tab_x(2) + 20 * SCALE;
 	let mut model = header(&HeaderInput {
 		layout: &layout,
@@ -181,14 +181,15 @@ fn compact(theme: &Theme, look: Look) -> Scene {
 		top: TAB_HEIGHT * SCALE,
 		scale: SCALE,
 	};
-	let mut palette = command_palette(place, ("", false), 14.0 * SCALE as f32, theme);
-	palette.add_hints(|text| match text {
-		"New tab" => Some("⌘T".to_owned()),
-		"Settings" => Some("⌘,".to_owned()),
-		"Close tab" => Some("⌘W".to_owned()),
-		_ => None,
-	});
-	palette.style.colors.look = look;
+	let (mut palette, _) = palette_page(
+		place,
+		("", false),
+		look.toolbar_px(SCALE) * 0.86,
+		theme,
+		(look, 0),
+	);
+	let shortcuts = crate::input::shortcuts::Shortcuts::for_platform("", true);
+	palette.add_hints(shortcut_hints(&shortcuts, true));
 	draw_popover(&mut p, fonts, &palette);
 	status(&mut p, fonts, (theme, look), (0, width));
 	p
@@ -247,10 +248,9 @@ fn vertical(theme: &Theme, look: Look) -> Scene {
 	p
 }
 
-/// The Settings window on its main page.
 /// The Settings window on `page`, the Appearance page or the Layout page.
 fn settings(theme: &Theme, look: Look, page_shown: SettingsPage) -> Scene {
-	let (width, height) = (820 * SCALE, 640 * SCALE);
+	let (width, height) = ((760 + NAV_WIDTH) * SCALE, 640 * SCALE);
 	let mut fonts = fonts();
 	let mut p = Scene::new(width, height);
 	let style = ButtonStyle {
@@ -273,7 +273,11 @@ fn settings(theme: &Theme, look: Look, page_shown: SettingsPage) -> Scene {
 		color: theme.fg,
 		scale: SCALE,
 	};
-	p.fill(theme.border);
+	p.fill(if look == Look::Minimal {
+		theme.bg
+	} else {
+		theme.border
+	});
 	p.rect(
 		2 * SCALE,
 		2 * SCALE,
@@ -281,7 +285,7 @@ fn settings(theme: &Theme, look: Look, page_shown: SettingsPage) -> Scene {
 		height - 4 * SCALE,
 		theme.bg,
 	);
-	let cursor = (40.0 * SCALE as f64, 150.0 * SCALE as f64);
+	let cursor = (-1.0, -1.0);
 	compose_nav(&mut pen, &mut p, (page_shown, cursor), (&colors, theme.fg));
 	let nav = NAV_WIDTH * SCALE;
 	let mut page = Scene::new(width - nav, height);
@@ -293,6 +297,13 @@ fn settings(theme: &Theme, look: Look, page_shown: SettingsPage) -> Scene {
 	} else {
 		compose_main_settings(&editor, style, &mut page, &mut pen);
 	}
+	pen.footer(
+		&mut page,
+		style,
+		("Save", 120),
+		"Change preferences, then click Save.",
+		&|_, _, _, _| false,
+	);
 	p.commands.extend(page.moved((nav, 0)).commands);
 	p
 }
@@ -301,6 +312,10 @@ fn save(scene: &Scene, path: &std::path::Path) {
 	let (width, height) = (scene.width, scene.height);
 	let mut pixels = vec![0; width * height];
 	scene.replay(&mut Painter::new(&mut pixels, width, height), &mut fonts());
+	save_pixels(&pixels, (width, height), path);
+}
+
+fn save_pixels(pixels: &[u32], (width, height): (usize, usize), path: &std::path::Path) {
 	let bytes: Vec<u8> = pixels
 		.iter()
 		.flat_map(|pixel| [(pixel >> 16) as u8, (pixel >> 8) as u8, *pixel as u8])

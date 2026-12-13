@@ -236,8 +236,9 @@ pub(crate) fn draw_tab(
 	if colors.look == Look::Bevel {
 		return draw_bevel_tab(p, fonts, style, rect, tab);
 	}
-	let surface = tab.fill.unwrap_or(colors.bar);
-	if let Some(fill) = tab.fill {
+	let fill = super::minimal::tab_fill(colors, tab);
+	let surface = fill.unwrap_or(colors.bar);
+	if let Some(fill) = fill {
 		let control = Corner::Control.radius(scale);
 		match tab.shape {
 			TabShape::Row => p.round_rect(x, y, width, height, control, fill),
@@ -256,6 +257,20 @@ pub(crate) fn draw_tab(
 		Some(Badge::Bell(color)) => {
 			p.text(fonts, left, top, "!", px, ascent, color);
 			left += fonts.advance('!', px) + 6 * scale;
+		}
+		None if colors.look == Look::Minimal && width >= 120 * scale => {
+			let color = if tab.active {
+				super::minimal::accent(colors, surface)
+			} else {
+				colors.dim
+			};
+			p.icon(
+				(left, y + height.saturating_sub(12 * scale) / 2),
+				WindowIcon::Prompt,
+				scale,
+				color,
+			);
+			left += 20 * scale;
 		}
 		None => {}
 	}
@@ -279,7 +294,16 @@ pub(crate) fn draw_tab(
 			p.round_rect(cx, cy, size, size, Corner::Chip.radius(scale), fill);
 		}
 		let center = (cx + size / 2, cy + size / 2);
-		centered_text(p, fonts, "×", center, px, colors.fg);
+		if colors.look == Look::Minimal {
+			p.icon(
+				(cx + 3 * scale, cy + 3 * scale),
+				WindowIcon::Close,
+				scale,
+				if hovered { colors.fg } else { colors.dim },
+			);
+		} else {
+			centered_text(p, fonts, "×", center, px, colors.fg);
+		}
 	}
 	if let Some(progress) = tab.progress {
 		draw_progress(p, scale, rect, surface, progress);
@@ -335,6 +359,14 @@ pub(crate) fn draw_button(p: &mut Scene, fonts: &mut FontSet, style: Style, butt
 			let length = 12 * scale;
 			bar(p, (cx - length / 2, cy - stroke / 2), (length, stroke));
 			bar(p, (cx - stroke / 2, cy - length / 2), (stroke, length));
+		}
+		Icon::Menu if colors.look == Look::Minimal => {
+			p.icon(
+				(cx - 6 * scale, cy - 6 * scale),
+				WindowIcon::Settings,
+				scale,
+				color,
+			);
 		}
 		Icon::Menu => {
 			for row in [cy - 5 * scale, cy, cy + 5 * scale] {

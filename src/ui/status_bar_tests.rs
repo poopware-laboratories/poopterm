@@ -10,6 +10,7 @@ use crate::{
 
 fn input(shell: &ShellIntegration) -> StatusInput<'_> {
 	StatusInput {
+		look: crate::ui::bevel::Look::Flat,
 		link: None,
 		place: None,
 		cwd: "poopterm",
@@ -335,5 +336,70 @@ mod cwd_names {
 	fn a_home_of_the_root_names_the_root_tilde() {
 		assert_eq!(cwd_label(Path::new("/"), Some(Path::new("/"))), "~");
 		assert_eq!(cwd_label(Path::new("/tmp"), Some(Path::new("/"))), "tmp");
+	}
+}
+
+#[test]
+fn minimal_footer_only_shows_information_that_can_change_with_the_command() {
+	use super::bevel::Look;
+	for (shell, tail) in [
+		(ShellIntegration::default(), ""),
+		(shell(Phase::Prompt, None, None, Some(0)), ""),
+		(shell(Phase::Prompt, None, None, Some(2)), "exit 2"),
+		(
+			shell(Phase::Prompt, None, Some("timeout"), Some(0)),
+			"error timeout",
+		),
+		(
+			shell(Phase::Output, Some("git log"), None, Some(0)),
+			"running git log",
+		),
+	] {
+		let input = StatusInput {
+			look: Look::Minimal,
+			..input(&shell)
+		};
+		let (left, right) = status_text(&input);
+		assert_eq!(left, "poopterm");
+		if tail.is_empty() {
+			assert_eq!(right, "80 × 24");
+		} else {
+			assert_eq!(right, format!("80 × 24{SEPARATOR}{tail}"));
+		}
+		let loud = StatusInput {
+			broadcast: true,
+			..input
+		};
+		assert_eq!(
+			status_text(&loud).1,
+			format!("broadcasting to all panes{SEPARATOR}{right}")
+		);
+	}
+}
+
+#[test]
+fn minimal_footer_preserves_link_hints_and_remote_identity() {
+	use crate::{render::window_icons::WindowIcon, ui::bevel::Look};
+	let shell = ShellIntegration::default();
+	let remote = StatusInput {
+		place: Some("root@box"),
+		look: Look::Minimal,
+		..input(&shell)
+	};
+	for kind in [ThemeKind::Nord, ThemeKind::MacOsLight] {
+		let theme = Theme::from_kind(kind);
+		let bar = |input| status_bar(input, (0, 0, 700, 26), (1, 12.), &theme);
+		let normal = bar(&remote);
+		assert_eq!(normal.left.0, "root@box  ·  poopterm");
+		assert_eq!(normal.icon, Some(WindowIcon::Folder));
+		assert_eq!(normal.style.colors.look, Look::Minimal);
+		let hovered = bar(&StatusInput {
+			link: Some("https://example.org"),
+			..remote
+		});
+		assert_eq!(hovered.icon, None);
+		assert_eq!(hovered.left.0, "→ https://example.org");
+		assert_eq!(hovered.left.1, TabPalette::new(&theme).accent);
+		assert_eq!(hovered.right, normal.right);
 	}
 }

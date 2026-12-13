@@ -4,10 +4,11 @@ use crate::{
 	render::{
 		header::{Rect, Style},
 		status_bar::StatusBar,
+		window_icons::WindowIcon,
 	},
 	shell_integration::{Phase, ShellIntegration},
 	theme::Theme,
-	ui::header::TabPalette,
+	ui::{bevel::Look, header::TabPalette},
 };
 
 pub(crate) struct StatusInput<'a> {
@@ -20,6 +21,7 @@ pub(crate) struct StatusInput<'a> {
 	pub shell: &'a ShellIntegration,
 	/// Columns and rows.
 	pub size: (usize, usize),
+	pub look: Look,
 	pub theme: &'a str,
 	/// Whether typing goes to every pane of the tab.
 	pub broadcast: bool,
@@ -67,10 +69,15 @@ pub(crate) fn status_text(input: &StatusInput) -> (String, String) {
 		}
 		(Phase::Output, None, _) => Some("running".to_owned()),
 		(_, _, Some(error)) => Some(format!("error {}", printable(error))),
+		_ if input.look == Look::Minimal && shell.last_exit_code == Some(0) => None,
 		_ => shell.last_exit_code.map(|code| format!("exit {code}")),
 	};
 	let (cols, rows) = input.size;
-	let mut right = format!("{cols} × {rows}{SEPARATOR}{}", printable(input.theme));
+	let mut right = format!("{cols} × {rows}");
+	if input.look != Look::Minimal {
+		right.push_str(SEPARATOR);
+		right.push_str(&printable(input.theme));
+	}
 	if input.broadcast {
 		right = format!("broadcasting to all panes{SEPARATOR}{right}");
 	}
@@ -102,15 +109,19 @@ pub(crate) fn status_bar(
 	(scale, px): (usize, f32),
 	theme: &Theme,
 ) -> StatusBar {
-	let palette = TabPalette::new(theme);
+	let mut palette = TabPalette::new(theme);
+	palette.colors.look = input.look;
 	let (left, right) = status_text(input);
 	// A link reads as one, in the accent color.
 	let left_color = if input.link.is_some() {
 		palette.accent
+	} else if input.look == Look::Minimal {
+		palette.dim
 	} else {
 		theme.fg
 	};
 	StatusBar {
+		icon: (input.look == Look::Minimal && input.link.is_none()).then_some(WindowIcon::Folder),
 		rect,
 		style: Style {
 			scale,

@@ -22,6 +22,7 @@ use winit::{dpi::LogicalSize, event::MouseScrollDelta};
 /// Unsaved preference edits shown in the Settings window.
 pub(crate) struct SettingsEditor {
 	pub(crate) theme: ThemeKind,
+	pub(crate) palette_overrides: [Option<u32>; 8],
 	pub(crate) preferences: Preferences,
 	pub(crate) wallpaper_path: Option<PathBuf>,
 	pub(crate) wallpaper_strength: usize,
@@ -42,6 +43,11 @@ pub(super) fn chrome_style_entry(look: Look) -> (&'static str, String) {
 	("chrome_style", format!("\"{}\"", look.name()))
 }
 
+/// Snapshot overrides once when opening Settings, so browsing previews does no file I/O.
+pub(super) fn palette_overrides(text: &str) -> [Option<u32>; 8] {
+	std::array::from_fn(|i| crate::theme::parse_color(&config::value(text, &format!("color{i}"))?))
+}
+
 impl SettingsEditor {
 	/// Applies the choice of a segmented control: the tab position or the
 	/// chrome style. Other targets are handled by the window.
@@ -54,24 +60,24 @@ impl SettingsEditor {
 	}
 
 	pub(super) fn load() -> Self {
+		let text = std::fs::read_to_string(config_path()).unwrap_or_default();
+		let value = |key| config::value(&text, key);
 		Self {
-			theme: Theme::load().kind,
-			preferences: Preferences::load(),
-			wallpaper_path: read_config_value("wallpaper")
+			theme: Theme::from_config(&text, std::env::var("POOPTERM_THEME").ok().as_deref(), None).kind,
+			palette_overrides: palette_overrides(&text),
+			preferences: Preferences::parse(&text),
+			wallpaper_path: value("wallpaper")
 				.filter(|path| !path.is_empty())
 				.map(PathBuf::from),
-			wallpaper_strength: read_config_value("wallpaper_strength")
+			wallpaper_strength: value("wallpaper_strength")
 				.and_then(|value| value.parse().ok())
 				.unwrap_or(35)
 				.clamp(0, 100),
 			status: "Change preferences, then click Save.".into(),
 			page: SettingsPage::Main,
 			recording_shortcut: None,
-			shortcuts: Shortcuts::load(),
-			fonts: FontPicker::new(
-				Vec::new(),
-				&read_config_value("font_family").unwrap_or_default(),
-			),
+			shortcuts: Shortcuts::from_config(&text),
+			fonts: FontPicker::new(Vec::new(), &value("font_family").unwrap_or_default()),
 			diagnostics_section: Section::default(),
 			copied: String::new(),
 		}

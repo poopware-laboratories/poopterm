@@ -18,7 +18,7 @@ use crate::{
 	},
 	ui::{
 		close_prompt::close_prompt,
-		overlays::{Place, command_palette, search_box, search_buttons, shortcut_hints},
+		overlays::{Place, palette_page, search_box, search_buttons, shortcut_hints},
 		status_bar::{StatusInput, status_bar, status_rect},
 	},
 };
@@ -47,8 +47,10 @@ impl App {
 	}
 	// pr-check: end window glue
 
-	pub(super) fn ui_font(&self, px: f32) -> UiFont {
-		UiFont { px }
+	pub(super) fn ui_font(&self, scale: usize) -> UiFont {
+		UiFont {
+			px: self.preferences.chrome_style.toolbar_px(scale),
+		}
 	}
 
 	pub(super) fn button_style(&self, scale: usize) -> ButtonStyle {
@@ -200,7 +202,7 @@ impl App {
 		let height = p.size().1;
 		self.restore_background(p, 0, height);
 		let scale = self.scale();
-		let ui = self.ui_font(18.0 * scale as f32);
+		let ui = self.ui_font(scale);
 		self.draw_tab_bar(p, ui);
 		self.draw_terminal(p, scale, rows);
 		self.draw_hints(p);
@@ -301,16 +303,17 @@ impl App {
 		}
 	}
 
-	fn overlay_place(&self, p: &impl Pen, scale: usize) -> Place {
+	pub(super) fn overlay_place(&self, window: (usize, usize), scale: usize) -> Place {
 		Place {
-			window: p.size(),
+			window,
 			top: self.top,
 			scale,
 		}
+		.above_bottom(self.status_height + self.bottom_inset())
 	}
 
 	fn draw_search_box(&mut self, p: &mut impl Pen, scale: usize, ui: UiFont) {
-		let place = self.overlay_place(p, scale);
+		let place = self.overlay_place(p.size(), scale);
 		// pr-check: window glue: hands the search state to the tested search box model
 		let found = (self.search_matches.len(), self.search_match_index);
 		let query = (self.search_query.as_str(), found.0, found.1);
@@ -322,15 +325,15 @@ impl App {
 	}
 
 	fn draw_command_palette(&mut self, p: &mut impl Pen, scale: usize, ui: UiFont) {
-		let place = self.overlay_place(p, scale);
+		let place = self.overlay_place(p.size(), scale);
+		let page = (self.preferences.chrome_style, self.command_selected);
 		// pr-check: window glue: hands the palette state to the tested palette model
 		let query = (self.command_query.as_str(), self.renaming_tab);
 		let mut popover = match &self.closing {
 			Some(request) => close_prompt(place, &request.message, ui.px * 0.86, &self.theme),
-			None => command_palette(place, query, ui.px * 0.86, &self.theme),
+			None => palette_page(place, query, ui.px * 0.86, &self.theme, page).0,
 		};
 		popover.add_hints(shortcut_hints(&self.shortcuts, cfg!(target_os = "macos")));
-		popover.select(self.command_selected);
 		popover.style.colors.look = self.preferences.chrome_style;
 		paint(p, &mut self.ui_fonts, |s, f| draw_popover(s, f, &popover));
 		// pr-check: end window glue
@@ -359,6 +362,7 @@ impl App {
 		});
 		// pr-check: window glue: hands the live terminal's state to the tested status bar model
 		let input = StatusInput {
+			look: self.preferences.chrome_style,
 			link: self.hovered_link.as_deref(),
 			place: place.as_deref(),
 			cwd,
@@ -367,10 +371,9 @@ impl App {
 			theme: self.theme.kind.name(),
 			broadcast: self.broadcast,
 		};
-		let mut bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
+		let bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
 		drop(term);
 		// pr-check: end window glue
-		bar.style.colors.look = self.preferences.chrome_style;
 		paint(p, &mut self.ui_fonts, |s, f| draw_status_bar(s, f, &bar));
 	}
 }

@@ -130,7 +130,7 @@ pub(super) fn settings_target(
 			return Some(SettingsTarget::SetVerticalTabs(side == 1));
 		}
 		if page == SettingsPage::Layout
-			&& let Some(index) = segment_at(width, CHROME_STYLE_ROW, s, (x, y), 2)
+			&& let Some(index) = segment_at(width, CHROME_STYLE_ROW, s, (x, y), CHROME_STYLES.len())
 		{
 			return Some(SettingsTarget::SetChromeStyle(CHROME_STYLES[index]));
 		}

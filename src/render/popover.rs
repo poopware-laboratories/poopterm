@@ -15,6 +15,8 @@ use crate::ui::{
 };
 
 pub(crate) struct Field<'a> {
+	/// A filter or search, as opposed to a rename or confirmation.
+	pub search: bool,
 	pub rect: Rect,
 	pub text: &'a str,
 	/// Shown dim while the text is empty.
@@ -67,7 +69,21 @@ pub(super) const PADDING: usize = 12;
 
 pub(crate) fn draw_popover(p: &mut Scene, fonts: &mut FontSet, popover: &Popover) {
 	let (x, y, width, height) = popover.rect;
-	let (scale, colors) = (popover.style.scale, popover.style.colors);
+	let mut style = popover.style;
+	if style.colors.look == Look::Minimal {
+		let base = style.colors.raised;
+		style.colors.bar = if dark(base) {
+			blend(base, style.colors.fg, 16)
+		} else {
+			blend(base, 0xffffff, 182)
+		};
+		style.colors.separator = blend(style.colors.bar, style.colors.fg, 42);
+		let colors = &mut style.colors;
+		let keycap = blend(colors.bar, colors.fg, 15);
+		colors.dim =
+			crate::ui::contrast::readable(colors.dim, colors.fg, &[keycap], crate::ui::contrast::TEXT);
+	}
+	let (scale, colors) = (style.scale, style.colors);
 	let radius = Corner::Popover.radius(scale);
 	if colors.look == Look::Bevel {
 		return draw_bevel_popover(p, fonts, popover);
@@ -86,23 +102,28 @@ pub(crate) fn draw_popover(p: &mut Scene, fonts: &mut FontSet, popover: &Popover
 		concentric(radius, scale),
 		colors.bar,
 	);
-	draw_field(p, fonts, popover.style, &popover.field);
+	draw_field(p, fonts, style, &popover.field);
 	let control = Corner::Control.radius(scale);
 	for row in &popover.rows {
 		let (x, y, width, height) = row.rect;
 		if row.selected {
-			p.round_rect(x, y, width, height, control, pressed_fill(colors));
+			let fill = if colors.look == Look::Minimal {
+				super::minimal::selection(colors)
+			} else {
+				pressed_fill(colors)
+			};
+			p.round_rect(x, y, width, height, control, fill);
 		}
-		let taken = row_hint(p, fonts, popover.style, row);
+		let taken = row_hint(p, fonts, style, row);
 		let mut text_rect = row.rect;
 		text_rect.2 = text_rect.2.saturating_sub(taken);
-		row_text(p, fonts, popover.style, text_rect, row.text, colors.fg);
+		row_text(p, fonts, style, text_rect, row.text, colors.fg);
 	}
 	for button in &popover.buttons {
-		draw_button(p, fonts, popover.style, button);
+		draw_button(p, fonts, style, button);
 	}
 	if let Some((rect, note)) = popover.note {
-		row_text(p, fonts, popover.style, rect, note, colors.dim);
+		row_text(p, fonts, style, rect, note, colors.dim);
 	}
 }
 
@@ -125,6 +146,9 @@ impl Popover<'_> {
 /// Draws a row's hint against its right padding, cut to half the row, and
 /// returns the width it takes, gap included, from the row's text.
 fn row_hint(p: &mut Scene, fonts: &mut FontSet, style: Style, row: &PopoverRow) -> usize {
+	if style.colors.look == Look::Minimal && row.selected {
+		return row_hint_in(p, fonts, style, row, style.colors.fg);
+	}
 	row_hint_in(p, fonts, style, row, style.colors.dim)
 }
 
@@ -132,7 +156,7 @@ fn row_hint(p: &mut Scene, fonts: &mut FontSet, style: Style, row: &PopoverRow) 
 fn row_hint_in(
 	p: &mut Scene,
 	fonts: &mut FontSet,
-	style: Style,
+	mut style: Style,
 	row: &PopoverRow,
 	color: u32,
 ) -> usize {
@@ -140,11 +164,33 @@ fn row_hint_in(
 		return 0;
 	};
 	let (x, _, width, _) = row.rect;
+	let keycap = style.colors.look == Look::Minimal;
+	if keycap {
+		style.px *= 0.86;
+	}
 	let px = style.px;
 	let room = (width / 2).saturating_sub(2 * PADDING * style.scale);
 	let shown = ellipsize_to_width(hint, room, |ch| fonts.advance(ch, px));
 	let shown_width = text_width(&shown, |ch| fonts.advance(ch, px));
 	let left = (x + width).saturating_sub(PADDING * style.scale + shown_width);
+	if keycap && !shown.is_empty() {
+		let s = style.scale;
+		let y = row.rect.1 + row.rect.3.saturating_sub(20 * s) / 2;
+		let colors = style.colors;
+		let fill = if row.selected {
+			blend(super::minimal::selection(colors), colors.bar, 100)
+		} else {
+			blend(colors.bar, colors.fg, 15)
+		};
+		p.round_rect(
+			left - 5 * s,
+			y,
+			shown_width + 10 * s,
+			20 * s,
+			Corner::Chip.radius(s),
+			fill,
+		);
+	}
 	text_line(p, fonts, style, (left, row.rect), &shown, color);
 	shown_width + PADDING * style.scale
 }
@@ -186,11 +232,23 @@ fn row_text(p: &mut Scene, fonts: &mut FontSet, style: Style, rect: Rect, text: 
 
 fn draw_field(p: &mut Scene, fonts: &mut FontSet, style: Style, field: &Field) {
 	let (scale, px, colors) = (style.scale, style.px, style.colors);
-	let (x, y, width, height) = field.rect;
+	let (mut x, y, mut width, height) = field.rect;
 	let control = Corner::Control.radius(scale);
 	if colors.look == Look::Bevel {
 		let well = sunken(field_face(colors.bar), dark(colors.bar));
 		relief(p, field.rect, control, well, scale);
+	} else if colors.look == Look::Minimal {
+		if field.search && width >= 80 * scale {
+			let at = (x + 10 * scale, y + height.saturating_sub(12 * scale) / 2);
+			p.icon(
+				at,
+				super::window_icons::WindowIcon::Search,
+				scale,
+				colors.dim,
+			);
+			x += 18 * scale;
+			width -= 18 * scale;
+		}
 	} else {
 		p.round_rect(x, y, width, height, control, colors.hover);
 	}
@@ -225,7 +283,12 @@ fn draw_field(p: &mut Scene, fonts: &mut FontSet, style: Style, field: &Field) {
 	let after = x + padding + text_width(&text, |ch| fonts.advance(ch, px));
 	let (line_height, _) = line(fonts, px);
 	let top = y + height.saturating_sub(line_height) / 2;
-	p.rect(after, top, caret, line_height, colors.fg);
+	let ink = if colors.look == Look::Minimal {
+		super::minimal::accent(colors, colors.bar)
+	} else {
+		colors.fg
+	};
+	p.rect(after, top, caret, line_height, ink);
 }
 
 /// Draws `text` from `x`, centered down `rect`.

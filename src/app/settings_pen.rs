@@ -3,6 +3,7 @@ use super::settings_view::ROW_HEIGHT;
 use crate::render::{
 	bevel_controls,
 	blend::blend,
+	header::centered_text,
 	painter::ButtonStyle,
 	scene::{Rect, Scene},
 };
@@ -48,12 +49,18 @@ pub(super) fn blur_switch_rect(width: usize, row: usize, s: usize) -> Rect {
 }
 
 /// The segmented control of `row` in a window `width` physical pixels
-/// wide: 156 by 28, 24 from the right edge, centered on the row's 40.
+/// wide: 24 from the right edge, centered on the row. The three style
+/// choices take more room than the two tab positions.
 pub(super) fn segmented_rect(width: usize, row: usize, s: usize) -> Rect {
+	let track = if row == super::settings_view::CHROME_STYLE_ROW {
+		208
+	} else {
+		156
+	};
 	(
-		width.saturating_sub(180 * s),
+		width.saturating_sub((track + 24) * s),
 		(row + 6) * s,
-		156 * s,
+		track * s,
 		28 * s,
 	)
 }
@@ -218,6 +225,17 @@ impl Pen<'_> {
 	pub(super) fn stepper(&mut self, p: &mut Scene, style: ButtonStyle, row: usize, value: &str) {
 		let s = self.scale;
 		let from_right = controls(p.width / s.max(1));
+		if style.look == Look::Minimal {
+			let left = p.width.saturating_sub(from_right * s);
+			let right = p.width.saturating_sub(72 * s);
+			let cy = (row + ROW_HEIGHT / 2) * s;
+			for (x, sign) in [(left, "−"), (right, "+")] {
+				p.button((x + 4 * s, (row + 6) * s, 40 * s, 28 * s), style, false);
+				centered_text(p, self.fonts, sign, (x + 24 * s, cy), self.px, self.color);
+			}
+			let center = ((left + 48 * s + right) / 2, cy);
+			return centered_text(p, self.fonts, value, center, self.px * 0.78, self.color);
+		}
 		for (offset, sign) in [(from_right, "−"), (72, "+")] {
 			let x = p.width.saturating_sub(offset * s);
 			p.button((x, row * s, 48 * s, ROW_HEIGHT * s), style, false);
@@ -253,6 +271,8 @@ impl Pen<'_> {
 		}
 		let track = if on {
 			style.accent
+		} else if style.look == Look::Minimal {
+			blend(style.background, self.color, 54)
 		} else {
 			blend(style.background, style.border, 120)
 		};
@@ -303,12 +323,21 @@ impl Pen<'_> {
 			let color = if index == selected && bevel {
 				fg
 			} else if index == selected {
-				let lit = blend(track, fg, 40);
+				let lit = if style.look == Look::Minimal {
+					blend(track, style.accent, 48)
+				} else {
+					blend(track, fg, 40)
+				};
 				p.round_rect(rect.0, rect.1, rect.2, rect.3, Corner::Chip.radius(s), lit);
 				fg
 			} else {
 				muted
 			};
+			if style.look == Look::Minimal {
+				let center = (rect.0 + rect.2 / 2, rect.1 + rect.3 / 2);
+				centered_text(p, self.fonts, label, center, self.px * 0.74, color);
+				continue;
+			}
 			let size = 0.76;
 			let text_x = rect.0 + rect.2.saturating_sub(self.width(label, size)) / 2;
 			self.tinted(p, text_x, rect.1 / s + 4, label, size, color);
@@ -361,12 +390,12 @@ impl Pen<'_> {
 		hovered: &dyn Fn(usize, usize, usize, usize) -> bool,
 	) {
 		let s = self.scale;
-		let (save_x, save_y, save_w, save_h) = footer_rect((p.width, p.height), width, s);
-		p.button(
-			(save_x, save_y, save_w, save_h),
-			style,
-			hovered(save_x, save_y, save_w, save_h),
-		);
+		let rect @ (save_x, save_y, save_w, save_h) = footer_rect((p.width, p.height), width, s);
+		let under = hovered(save_x, save_y, save_w, save_h);
+		if style.look == Look::Minimal {
+			return super::settings_minimal::footer(self, p, rect, (label, status), style.accent, under);
+		}
+		p.button(rect, style, under);
 		let label_w = self.width(label, 1.0);
 		let save_text_x = save_x + save_w.saturating_sub(label_w) / 2;
 		p.text(

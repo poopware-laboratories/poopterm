@@ -4,6 +4,7 @@ use super::{
 	header::{Edge, Rect, Style, draw_bar},
 	optical::label_top,
 	scene::Scene,
+	window_icons::WindowIcon,
 };
 use crate::ui::{
 	bevel::Look,
@@ -12,6 +13,7 @@ use crate::ui::{
 
 pub(crate) struct StatusBar {
 	pub rect: Rect,
+	pub icon: Option<WindowIcon>,
 	pub style: Style,
 	/// The text at the left and its color.
 	pub left: (String, u32),
@@ -24,6 +26,8 @@ pub(crate) fn draw_status_bar(p: &mut Scene, fonts: &mut FontSet, bar: &StatusBa
 	let (scale, px, colors) = (bar.style.scale, bar.style.px, bar.style.colors);
 	if colors.look == Look::Bevel {
 		draw_bar(p, bar.rect, scale, colors.bar, Edge::Above);
+	} else if colors.look == Look::Minimal {
+		p.rect(x, y, width, height, colors.raised);
 	} else {
 		p.rect(x, y, width, height, colors.bar);
 		p.rect(x, y, width, scale, colors.separator);
@@ -37,8 +41,19 @@ pub(crate) fn draw_status_bar(p: &mut Scene, fonts: &mut FontSet, bar: &StatusBa
 	let right = ellipsize_to_width(&bar.right.0, room, &mut advance);
 	let right_width = text_width(&right, &mut advance);
 	let left_room = room.saturating_sub(right_width + gap);
-	let left = ellipsize_to_width(&bar.left.0, left_room, &mut advance);
-	p.text(fonts, x + padding, top, &left, px, ascent, bar.left.1);
+	let mut start = x + padding;
+	let icon = bar
+		.icon
+		.filter(|_| left_room >= 36 * scale && height >= 12 * scale);
+	let inset = if icon.is_some() { 18 * scale } else { 0 };
+	let left = ellipsize_to_width(&bar.left.0, left_room - inset, &mut advance);
+	if let Some(icon) = icon
+		&& !left.is_empty()
+	{
+		p.icon((start, y + height / 2 - 6 * scale), icon, scale, bar.left.1);
+		start += inset;
+	}
+	p.text(fonts, start, top, &left, px, ascent, bar.left.1);
 	let right_x = (x + width).saturating_sub(padding + right_width);
 	p.text(fonts, right_x, top, &right, px, ascent, bar.right.1);
 }

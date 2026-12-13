@@ -198,3 +198,33 @@ fn the_font_set_rasterizes_each_icon_once_per_scale() {
 	assert_eq!(fonts.window_icon(Maximize, 1).metrics.width, 12);
 	assert_ne!(fonts.window_icon(Restore, 2).coverage, first);
 }
+
+#[test]
+fn minimal_symbols_keep_their_details_across_scales() {
+	for scale in 1..=3 {
+		let (prompt, _) = icon(Prompt, scale);
+		let (folder, _) = icon(Folder, scale);
+		let (magnifier, _) = icon(Search, scale);
+		let (sliders, _) = icon(Settings, scale);
+		let ink_at = |rows: &[Vec<u8>], x: usize, y: usize| {
+			let (x, y) = (x * scale, y * scale);
+			ink(
+				rows[y..y + scale]
+					.iter()
+					.flat_map(|row| row[x..x + scale].iter().copied()),
+			) > 0.
+		};
+		assert!(ink_at(&prompt, 5, 6), "tip of the chevron");
+		assert!(ink_at(&prompt, 9, 9), "baseline");
+		assert!(!ink_at(&prompt, 9, 3));
+		assert!(ink_at(&folder, 2, 2), "folder tab");
+		assert!(ink_at(&folder, 7, 10));
+		assert!(!ink_at(&folder, 5, 6), "open center");
+		assert!(ink_at(&magnifier, 1, 5));
+		assert!(ink_at(&magnifier, 10, 10), "handle");
+		assert!(!ink_at(&magnifier, 5, 5));
+		assert!(ink_at(&sliders, 1, 3));
+		assert!(ink_at(&sliders, 10, 8));
+		assert!(!ink_at(&sliders, 1, 6));
+	}
+}

@@ -5,6 +5,7 @@ links keep working. Each folder belongs to one pull request:
 
 | Folder | Pull request |
 |---|---|
+| [minimal/](minimal/) | Minimal desktop style with a Flat comparison, macOS and Linux tab bars, command palette and Settings |
 | `ui-header/` | #136, flat header bar in a proportional UI font |
 | `antialiased-shapes/` | #137, antialiased rounded corners |
 | `sidebar/` | #138, tab sidebar drawn like the header bar |

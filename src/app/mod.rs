@@ -62,6 +62,9 @@ mod settings_fonts;
 mod settings_header_tests;
 mod settings_hit;
 mod settings_keys;
+mod settings_minimal;
+#[cfg(test)]
+mod settings_minimal_tests;
 #[cfg(test)]
 mod settings_narrow_tests;
 pub(super) mod settings_nav;
@@ -121,7 +124,7 @@ use crate::{
 		selection::{CellPoint, Selection},
 		tabs::{
 			TabLayout, TabStripOptions, VerticalTabLayout, VerticalTabOptions, compact_sidebar_width,
-			sidebar_width, tab_layout_with_compaction,
+			sidebar_width, tab_layout_for_look,
 		},
 		window_controls::{ButtonLayout, Placement, place},
 		window_pointer::Presses,

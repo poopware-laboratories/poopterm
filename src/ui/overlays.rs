@@ -8,6 +8,7 @@ use crate::{
 	},
 	theme::Theme,
 	ui::{
+		bevel::Look,
 		header::TabPalette,
 		search_controls::{SearchControl, geometry},
 	},
@@ -87,6 +88,14 @@ pub(crate) struct Place {
 	pub scale: usize,
 }
 
+impl Place {
+	/// Reserve the status bar and any system inset for both layout and hit testing.
+	pub(crate) fn above_bottom(mut self, bottom: usize) -> Self {
+		self.window.1 = self.window.1.saturating_sub(bottom);
+		self
+	}
+}
+
 /// How far popovers keep from the window's edges, before scaling.
 pub(crate) const MARGIN: usize = 12;
 /// The room between a popover's edge and its field and rows.
@@ -127,6 +136,7 @@ pub(crate) fn search_box<'a>(
 		rect: geometry.panel,
 		style: style(place, px, theme),
 		field: Field {
+			search: true,
 			rect: geometry.field,
 			text: query,
 			placeholder: "Find",
@@ -177,6 +187,19 @@ pub(crate) fn command_palette<'a>(
 	px: f32,
 	theme: &Theme,
 ) -> Popover<'a> {
+	palette_page(place, (query, renaming), px, theme, (Look::Flat, 0)).0
+}
+
+/// The visible commands and the index of the first one among all matches.
+/// Keep the rows stationary while moving within a page, including the last
+/// page, which may overlap the one before it.
+pub(crate) fn palette_page<'a>(
+	place: Place,
+	(query, renaming): (&'a str, bool),
+	px: f32,
+	theme: &Theme,
+	(look, selected): (Look, usize),
+) -> (Popover<'a>, usize) {
 	let Place { window, top, scale } = place;
 	let width = (520 * scale).min(window.0.saturating_sub(2 * MARGIN * scale));
 	let x = window.0.saturating_sub(width) / 2;
@@ -189,7 +212,15 @@ pub(crate) fn command_palette<'a>(
 	let below = y + (INSET + FIELD_HEIGHT + INSET / 2) * scale;
 	// Rows that would run past the window's bottom are left out.
 	let fit = window.1.saturating_sub(below + INSET * scale) / (ROW_HEIGHT * scale);
-	let lines = commands.len().max(1).min(fit.max(1));
+	let limit = if look == Look::Minimal {
+		fit.min(8)
+	} else {
+		fit
+	};
+	let total = commands.len();
+	let lines = total.min(limit).max(1);
+	let selected = selected.min(total.saturating_sub(1));
+	let first = (selected / lines * lines).min(total.saturating_sub(lines));
 	let row = |index: usize| {
 		let room = width.saturating_sub(2 * INSET * scale);
 		(
@@ -199,7 +230,7 @@ pub(crate) fn command_palette<'a>(
 			ROW_HEIGHT * scale,
 		)
 	};
-	let rows = commands.iter().take(lines).enumerate();
+	let rows = commands.iter().skip(first).take(lines).enumerate();
 	let rows = rows.map(|(index, &text)| PopoverRow {
 		rect: row(index),
 		text,
@@ -212,10 +243,11 @@ pub(crate) fn command_palette<'a>(
 		_ => None,
 	};
 	let height = (below - y) + lines * ROW_HEIGHT * scale + INSET * scale;
-	Popover {
+	let mut panel = Popover {
 		rect: (x, y, width, height),
 		style: style(place, px, theme),
 		field: Field {
+			search: !renaming,
 			rect: inset((x, y, width), scale),
 			text: query,
 			placeholder: if renaming {
@@ -223,12 +255,16 @@ pub(crate) fn command_palette<'a>(
 			} else {
 				"Run a command"
 			},
-			trailing: None,
+			trailing: (look == Look::Minimal && total > lines)
+				.then(|| format!("{} of {total}", selected + 1)),
 		},
 		rows: rows.collect(),
 		note: note.map(|note| (row(0), note)),
 		buttons: Vec::new(),
-	}
+	};
+	panel.style.colors.look = look;
+	panel.select(selected - first);
+	(panel, first)
 }
 
 /// The command row tapped in a palette, excluding its field, note and gaps.
@@ -238,13 +274,25 @@ pub(crate) fn palette_row_at(
 	closing: bool,
 	point: (f64, f64),
 	theme: &Theme,
+	page: (Look, usize),
 ) -> Option<usize> {
-	(!closing)
-		.then(|| {
-			command_palette(place, (query, renaming), 1.0, theme)
-				.row_at((point.0.max(0.0) as usize, point.1.max(0.0) as usize))
-		})
-		.flatten()
+	if closing {
+		return None;
+	}
+	let (panel, first) = palette_page(place, (query, renaming), 1.0, theme, page);
+	panel
+		.row_at((point.0.max(0.0) as usize, point.1.max(0.0) as usize))
+		.map(|i| i + first)
+}
+
+/// Follow a wheel gesture without wrapping at either end of the results.
+/// Wheel deltas are positive upward.
+pub(crate) fn palette_wheel(query: &str, selected: usize, lines: isize) -> usize {
+	let last = palette_matches(query).len().saturating_sub(1);
+	selected
+		.min(last)
+		.saturating_add_signed(lines.saturating_neg())
+		.min(last)
 }
 
 /// The row after stepping `delta` from `current` among `count` rows,

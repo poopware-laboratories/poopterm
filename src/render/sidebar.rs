@@ -80,8 +80,9 @@ pub(crate) fn draw_sidebar(p: &mut Scene, fonts: &mut FontSet, sidebar: &Sidebar
 fn draw_rail_tab(p: &mut Scene, fonts: &mut FontSet, style: Style, row: &SidebarRow) {
 	let (scale, colors, tab) = (style.scale, style.colors, &row.tab);
 	let (x, y, width, height) = row.rect;
-	let surface = tab.fill.unwrap_or(colors.bar);
-	let ink = match tab.fill {
+	let fill = super::minimal::tab_fill(colors, tab);
+	let surface = fill.unwrap_or(colors.bar);
+	let ink = match fill {
 		Some(fill) if colors.look == Look::Bevel => rail_bevel(p, style, row.rect, (tab, fill)),
 		Some(fill) => {
 			p.round_rect(x, y, width, height, Corner::Control.radius(scale), fill);

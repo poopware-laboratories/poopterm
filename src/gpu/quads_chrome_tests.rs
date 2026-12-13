@@ -275,6 +275,7 @@ fn the_window_chrome_draws_as_software_paints_it_in_every_theme() {
 			let mut scene = Scene::new(width, height);
 			draw_header(&mut scene, &mut fonts(), &model);
 			let input = StatusInput {
+				look: crate::ui::bevel::Look::Flat,
 				link: Some("https://example.com"),
 				place: Some("root@box"),
 				cwd: "src/poopterm",
@@ -467,4 +468,17 @@ fn mono_and_proportional_text_of_one_character_keep_their_own_slots() {
 	};
 	assert_ne!(slot(0), slot(1), "mono text has its own slot");
 	assert_eq!(slot(1), slot(2));
+}
+
+#[test]
+fn minimal_desktop_controls_match_the_software_renderer() {
+	use crate::{render::bevel_scene_tests::chrome_scenes, ui::bevel::Look};
+	for kind in [ThemeKind::TokyoNight, ThemeKind::MacOsLight] {
+		let theme = Theme::from_kind(kind);
+		for scale in [1, 2] {
+			for (label, scene, _) in chrome_scenes(&theme, scale, Look::Minimal) {
+				assert_draws_like_software(&scene, &format!("{kind:?} {label} at {scale}x"));
+			}
+		}
+	}
 }

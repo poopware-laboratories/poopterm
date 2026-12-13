@@ -326,6 +326,14 @@ impl App {
 		if lines == 0 {
 			return;
 		}
+		if self.command_palette {
+			if !self.renaming_tab && self.closing.is_none() {
+				self.command_selected =
+					crate::ui::overlays::palette_wheel(&self.command_query, self.command_selected, lines);
+				self.request_redraw();
+			}
+			return;
+		}
 		let button = if lines > 0 {
 			MouseButtonCode::WheelUp
 		} else {
@@ -483,15 +491,12 @@ impl App {
 	/// The command palette row at the point, if it is open and not a prompt.
 	fn palette_row_at(&self, point: (f64, f64)) -> Option<usize> {
 		crate::ui::overlays::palette_row_at(
-			crate::ui::overlays::Place {
-				window: (self.width as usize, self.height as usize),
-				top: self.top,
-				scale: self.scale(),
-			},
+			self.overlay_place((self.width as usize, self.height as usize), self.scale()),
 			(&self.command_query, self.renaming_tab),
 			self.closing.is_some(),
 			point,
 			&self.theme,
+			(self.preferences.chrome_style, self.command_selected),
 		)
 	}
 

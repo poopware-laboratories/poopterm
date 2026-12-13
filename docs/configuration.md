@@ -99,7 +99,7 @@ blur = false            # blur what shows through a translucent window
 show_tabs = true
 vertical_tabs = false
 compact_tabs = false
-chrome_style = "flat"   # "flat" or "bevel": how tabs, bars and popovers are drawn
+chrome_style = "flat"   # "flat", "bevel" or "minimal"
 show_new_tab_button = true
 show_settings_button = true
 show_bottom_bar = true
@@ -159,16 +159,24 @@ applies as soon as Settings saves it; on macOS the window is created without a
 frame, so the change takes effect at the next launch. Settings > Layout has a
 "Square window (no title bar)" switch for it, and unknown values keep the frame.
 
-`chrome_style` chooses how the window chrome is drawn. `flat` (the default)
-draws flat surfaces told apart by color. `bevel` lights the chrome from
-above: the tab header and status bar shade downward between a light top line
-and a dark edge toward the terminal, the active tab and the selected row of
-the command palette are a glossy face in the theme's accent with white text,
-hovered tabs and buttons rise and pressed ones sink, text fields are sunk into
-their popover, popovers cast a shadow, and Settings buttons are raised. Both
-work with every theme; text keeps the same contrast in either. Settings >
-Layout has a "Chrome style" Flat | Bevel control for it, which applies on
-Save, and unknown values keep the flat look.
+Choose **Settings → Layout → Chrome style**, then **Save**. All three styles
+work with any theme. An unknown `chrome_style` falls back to `flat`.
+
+- **Flat** (the default) separates surfaces with color.
+- **Bevel** lights bars and buttons from above. Tabs and selected commands
+  get glossy accents, fields look inset, and popovers cast shadows.
+- **[Minimal](screenshots/minimal/)** uses smaller toolbar text, an accent
+  on the current tab, and a status bar that blends into the terminal. It
+  keeps the directory, grid size, running commands, errors, and broadcast
+  warnings visible. It omits the theme name and successful exit codes.
+  The new tab button follows the tabs when they fit, leaving space to drag
+  the window. Appearance shows the selected theme's eight standard ANSI
+  colors before you save.
+
+With Minimal, the command palette shows up to eight matches at a time.
+Use the arrow keys, mouse wheel or trackpad to move through results.
+Press Enter or click a row to run a command. The shortcut hints follow
+your configured bindings.
 
 `touch_ui` turns on the phone UI: tapping the terminal raises the on-screen
 keyboard, and a key bar above it adds Esc, Ctrl (held for the next key), Tab,

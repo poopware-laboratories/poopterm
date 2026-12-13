@@ -7,6 +7,7 @@ use crate::{
 fn editor() -> SettingsEditor {
 	SettingsEditor {
 		theme: ThemeKind::MacOsDark,
+		palette_overrides: [None; 8],
 		preferences: Preferences::default(),
 		wallpaper_path: None,
 		wallpaper_strength: 35,
