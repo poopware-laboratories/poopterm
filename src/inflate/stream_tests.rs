@@ -7,7 +7,7 @@ use super::{
 	copy,
 	huffman_tests::{canonical, complete},
 	tests::{LIMIT, Writer, agrees, compress, dynamic_block, sample},
-	zlib,
+	zlib, zlib_start,
 };
 use crate::bench::corpus::Rng;
 
@@ -248,4 +248,99 @@ fn the_checksum_must_follow_and_match() {
 		Some(&data[..])
 	);
 	assert_eq!(agrees(&writer.zlib(b"other"), LIMIT), None);
+}
+
+#[test]
+fn the_start_of_a_stream_decodes_to_any_size() {
+	// Sizes that end inside matches, pairs of literals and stored blocks.
+	let mut rng = Rng::new(60);
+	for kind in 0..4 {
+		let data = sample(&mut rng, kind, 1500);
+		for level in [0, 1, 6] {
+			let stream = compress(&data, level);
+			for size in 0..=data.len() {
+				let start = zlib_start(&stream, size);
+				assert_eq!(
+					start.as_deref(),
+					Some(&data[..size]),
+					"kind {kind}, level {level}"
+				);
+			}
+			assert_eq!(zlib_start(&stream, data.len() + 1), None);
+		}
+	}
+}
+
+#[test]
+fn only_damage_before_the_start_ends_is_refused() {
+	let mut rng = Rng::new(61);
+	let data = sample(&mut rng, 1, 5000);
+	let stream = compress(&data, 6);
+	for end in 0..=stream.len() {
+		// Wherever the stream is cut, what decodes is right.
+		for size in [1, 100, 4999, 5000] {
+			if let Some(start) = zlib_start(&stream[..end], size) {
+				assert_eq!(start, data[..size], "{end} bytes");
+			}
+		}
+	}
+	// The checksum may be missing, but no more than that.
+	let end = stream.len() - 4;
+	assert_eq!(zlib_start(&stream[..end], 5000).as_ref(), Some(&data));
+	assert_eq!(zlib_start(&stream[..end - 2], 5000), None);
+	assert!(
+		zlib(&stream[..end], 5000, 5000).is_none(),
+		"`zlib` needs it"
+	);
+	// The header is still checked.
+	for (byte, value) in [(0, 0x79), (0, 0x88), (1, 0x9d), (1, 0xbc)] {
+		let mut bad = stream.clone();
+		bad[byte] = value;
+		assert_eq!(zlib_start(&bad, 10), None, "byte {byte} as {value:#x}");
+	}
+	assert_eq!(zlib_start(&stream[..1], 0), None);
+}
+
+#[test]
+fn the_start_of_a_bomb_takes_no_more_room_than_asked() {
+	let bomb = compress(&vec![0; 1 << 24], 9);
+	let start = zlib_start(&bomb, 1000).unwrap();
+	assert_eq!(start, [0; 1000]);
+	assert!(
+		start.capacity() < 4 * (1000 + FAST_ROOM),
+		"{}",
+		start.capacity()
+	);
+}
+
+#[test]
+fn the_start_is_whole_without_a_last_block() {
+	// Stored and fixed blocks with nothing after them, not marked as last.
+	let mut writer = Writer::default();
+	stored(&mut writer, b"stored", false);
+	writer.bits(0b010, 3);
+	for byte in *b"fixed" {
+		writer.fixed(byte.into());
+	}
+	writer.fixed(256);
+	let stream = writer.zlib(b"");
+	let stream = &stream[..stream.len() - 4];
+	for size in 0..=11 {
+		let start = zlib_start(stream, size);
+		assert_eq!(start.as_deref(), Some(&b"storedfixed"[..size]));
+	}
+	assert_eq!(zlib_start(stream, 12), None);
+	assert_eq!(zlib(stream, 11, 11), None, "`zlib` needs the last block");
+}
+
+#[test]
+fn a_stored_block_past_the_limit_is_refused_whatever_its_checksum_says() {
+	// The checksum is that of the bytes within the limit.
+	let mut writer = Writer::default();
+	stored(&mut writer, b"0123456789", true);
+	let stream = writer.zlib(b"01234");
+	for room in [0, 5] {
+		assert_eq!(zlib(&stream, room, 5), None);
+	}
+	assert_eq!(zlib_start(&stream, 5).as_deref(), Some(&b"01234"[..]));
 }

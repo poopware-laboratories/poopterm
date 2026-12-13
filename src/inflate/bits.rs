@@ -42,9 +42,14 @@ impl<'a> Bits<'a> {
 		}
 	}
 
+	/// Whether bits past the end of the input have been consumed.
+	pub(super) fn overrun(&self) -> bool {
+		self.phantom > self.count
+	}
+
 	#[cold]
 	fn refill_slow(&mut self) -> bool {
-		if self.phantom > self.count {
+		if self.overrun() {
 			return false;
 		}
 		while self.count <= 56 {
@@ -84,7 +89,7 @@ impl<'a> Bits<'a> {
 	/// Skips to the next byte boundary and takes the next `n` input bytes
 	/// whole, with nothing buffered afterwards. None if the input ends first.
 	pub(super) fn bytes(&mut self, n: usize) -> Option<&'a [u8]> {
-		if self.phantom > self.count {
+		if self.overrun() {
 			return None;
 		}
 		// Return the buffered whole bytes to the input, dropping the rest of

@@ -230,7 +230,8 @@ The kitty graphics protocol runs on the parser thread:
 - `kitty::load` reads file, temporary-file and shared-memory media;
   `kitty::decode` turns RGB, RGBA and PNG (optionally zlib) into a `Bitmap`.
   Zlib payloads (`o=z`) go through `crate::inflate`, limited to the exact
-  image size; PNG still uses the `image` crate.
+  image size, and PNG through `crate::png`; JPEG and WebP files still use
+  the `image` crate.
 - `kitty::Store` keeps images by id and number with a quota and least
   recently used eviction that prefers images not on screen. Each image is an
   `Animation`: its frames, the shown frame and the playback timeline.
@@ -247,18 +248,38 @@ Sixel (`src/sixel.rs`) is decoded with explicit size limits into one flat
 buffer of final `0xAARRGGBB` pixels: colors get their alpha when they are
 chosen, so the buffer becomes the bitmap as is.
 
+## PNG (`src/png`)
+
+Our own decoder, written from the PNG specification, for kitty `f=100`,
+image files and color glyphs, into `0xAARRGGBB` pixels:
+
+- `chunks.rs` reads `IHDR`, `PLTE`, `tRNS` and the `IDAT`s, checking their
+  CRCs (`inflate::gzip::crc32`, eight bytes a step). Sizes are checked
+  against the caller's limits before anything is allocated for pixels.
+- `inflate::zlib_start` decompresses exactly the bytes the image needs.
+- `filter.rs` undoes the row filters, a pixel's bytes in SIMD lanes. Up to
+  four rows that wait for their left neighbor are undone along a diagonal,
+  so their dependency chains overlap.
+- `convert.rs` turns samples of every color type and depth into pixels.
+
+Damage that cannot change the pixels is forgiven, as the `image` crate does:
+ancillary chunks with a bad CRC are skipped, and the zlib checksum and
+anything after the image data are not read.
+
 ## Inflate (`src/inflate`)
 
 Our own zlib/DEFLATE decoder (RFC 1950/1951), written from the
 specifications, with no `unsafe`:
 
 - `bits.rs` reads 64 bits at a time and refills eight bytes at once.
-- `huffman.rs` builds two-level tables (10-bit primary for literals and
+- `huffman.rs` builds two-level tables (11-bit primary for literals and
   lengths, 8-bit for distances) whose entries hold the kind, value, extra
   bits and code length; over-subscribed and incomplete codes are refused.
+  Where literals take an eighth of the code or more, entries whose index
+  holds the codes of two literals decode both at once.
 - `mod.rs` decodes stored, fixed and dynamic blocks. While enough room
-  remains, a fast loop keeps the reader in registers, decodes up to three
-  literals per refill and copies matches with `u8x16` (whole vectors, a
+  remains, a fast loop keeps the reader in registers, does up to four
+  lookups of literals per refill and copies matches with `u8x16` (whole vectors, a
   splat for distance 1, a `swizzle_dyn` pattern for other short periods);
   near the end a careful per-symbol path takes over.
 - `adler.rs` checks Adler-32 with `u32x32` lanes.

@@ -494,12 +494,45 @@ Zlib payloads now go through our own inflate (`src/inflate`), which beats
 | runs, 1 MiB | 3544 | 2991 |
 | short periods, 1 MiB | 1279 | 878 |
 
+PNG encoders send mostly literals, which one lookup per byte decoded about
+7% slower than `miniz_oxide`. Looking up two literals at once, in an 11-bit
+table, doubled that (Apple M4; both versions in one binary, taking turns;
+best of 25):
+
+| Stream | Before, MB/s | After, MB/s | miniz_oxide, MB/s |
+|--------|-------------:|------------:|------------------:|
+| PNG 32×24 | 329 | 441 | 364 |
+| PNG 256×192 | 475 | 1012 | 512 |
+| RGB gradient 32×32 | 368 | 386 | 366 |
+| RGB gradient 256×256 | 459 | 473 | 474 |
+| words, 1 MiB | 3009 | 3137 | 1235 |
+| short periods, 1 MiB | 4275 | 4546 | 2331 |
+
+The larger table costs more to build, which made small streams slower until
+building it doubled the filled part for each code length instead of writing
+every slot. Pairing literals is skipped in blocks made of matches, where it
+cost 3%. Five lookups per refill instead of four gained 1% on gradients and
+lost 3% on PNG streams.
+
 Small images spend most of their time building each stream's Huffman
 tables, which is why kitty-zlib gains less than the large streams.
 
-PNG time is still mostly the PNG crate: about 60% inflating (`fdeflate`)
-and 20% unfiltering. Our own PNG decoder, on top of our inflate with a SIMD
-unfilter, is the next step (see [`TODO.md`](../TODO.md)).
+PNG now goes through our own decoder (`src/png`) instead of the `image`
+crate. `kitty-png` went from 191.0 (133.8–196.2) to 221.7 (195.5–230.1) MB/s
+(Apple M4, ten interleaved runs), and `png_throughput` measures, in MB/s of
+decoded RGBA:
+
+| Image | Ours | `image` crate | Ratio |
+|-------|-----:|--------------:|------:|
+| 64×64, like a screenshot | 1306 | 827 | 1.58× |
+| 512×512, like a screenshot | 1647 | 1427 | 1.15× |
+| 1024×1024, like a screenshot | 2598 | 2115 | 1.23× |
+| 32×32, busy | 396 | 392 | 1.01× |
+| 128×128, busy | 626 | 513 | 1.22× |
+| 256×256, busy | 673 | 512 | 1.31× |
+
+Undoing Paeth rows four at a time along a diagonal took that filter from 4.5
+to 1.85 ns a pixel.
 
 Sixel was the slowest workload at about 80 MB/s: each row was its own
 `Vec`, resized on every paint, then copied into a bitmap with a second pass
