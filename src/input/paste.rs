@@ -3,6 +3,17 @@
 const PASTE_START: &str = "\x1b[200~";
 const PASTE_END: &str = "\x1b[201~";
 
+/// Each drop is one shell argument. Keep its trailing separator for multi-file
+/// drops and reject control characters even when bracketed paste is off.
+pub(crate) fn dropped_file(path: &std::path::Path, bracketed: bool) -> Option<Vec<u8>> {
+	let name = path.to_str()?;
+	if !path.is_absolute() || name.chars().any(char::is_control) {
+		return None;
+	}
+	let quoted = format!("'{}' ", name.replace('\'', "'\\''"));
+	Some(paste_bytes(&quoted, bracketed))
+}
+
 /// Converts clipboard text into PTY input. Line endings become CR, as a
 /// typed Enter would be. With bracketed paste (`?2004`) the text is wrapped
 /// in markers, and any markers inside it are removed so pasted content

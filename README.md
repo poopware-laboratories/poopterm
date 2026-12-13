@@ -262,16 +262,21 @@ session restore and terminfo are described in
 | Split pane right / down | Cmd+D / Cmd+Shift+D | Ctrl+Shift+D / Ctrl+Shift+E |
 | Focus pane left, right, up, down | Cmd+Option+arrows | Ctrl+Alt+arrows |
 | Next / previous pane | Cmd+] / Cmd+[ | Ctrl+Alt+] / Ctrl+Alt+[ |
-| Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| Next / previous tab | Cmd+Shift+] / Cmd+Shift+[ | Ctrl+Tab / Ctrl+Shift+Tab |
 | Go to tab 1–9 | Cmd+1–9 | Ctrl+1–9 |
 | Copy / paste | Cmd+C / Cmd+V | Ctrl+Shift+C / Ctrl+Shift+V |
 | Search scrollback | Cmd+F | Ctrl+Shift+F |
-| Quick select: copy a URL, path or hash by its label | Ctrl+Shift+Space | Ctrl+Shift+Space |
+| Quick select: copy a URL, path or hash by its label | Cmd+Shift+Space | Ctrl+Shift+Space |
 | Previous / next prompt | Cmd+Up / Cmd+Down | Ctrl+Shift+Up / Ctrl+Shift+Down |
 | Zoom in / out / reset | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
-| Command palette | Ctrl+Shift+P | Ctrl+Shift+P |
-| Cycle themes | Ctrl+Shift+T | Ctrl+Shift+T |
+| Settings | Cmd+, | Ctrl+, |
+| Command palette | Cmd+Shift+P | Ctrl+Shift+P |
+| Cycle themes | Cmd+Shift+T | Ctrl+Shift+T |
 | Open link, copy path | Cmd-click | Ctrl-click |
+
+Drop files or folders from Finder, Dolphin or GNOME Files into the terminal
+to insert their full paths. Each path is quoted as a separate shell argument.
+Press Enter when the command is ready.
 
 In search, **Enter** and **Shift+Enter** move to the next and previous
 match, and **Esc** closes it. Search is case-insensitive for ASCII and finds
@@ -286,7 +291,8 @@ by side splits again into one big pane beside two stacked ones. Each pane
 runs its own shell; clicking a pane focuses it, and closing one gives its
 room to the panes beside it.
 
-Change bindings in **Settings → Shortcuts**, and the pane ones in
+Change bindings in **Settings → Shortcuts**, **Settings → Clipboard**
+(including the Settings shortcut), and for panes in
 **Settings → Panes** (click a binding and press a new chord), or with the
 `shortcut_*` keys described in [configuration](docs/configuration.md#shortcuts).
 On Linux, the clipboard needs `wl-clipboard` on Wayland or `xclip`/`xsel` on

@@ -170,6 +170,7 @@ pub(crate) enum ShortcutAction {
 	NextTab,
 	/// Labels what is worth copying on the screen, to pick by its letters.
 	QuickSelect,
+	Settings,
 }
 
 impl ShortcutAction {
@@ -199,18 +200,19 @@ impl ShortcutAction {
 	};
 
 	/// The clipboard and tab cycling shortcuts, on their own page.
-	pub(crate) const CLIPBOARD: [Self; 5] = [
+	pub(crate) const CLIPBOARD: [Self; 6] = [
 		Self::Copy,
 		Self::Paste,
 		Self::PreviousTab,
 		Self::NextTab,
 		Self::QuickSelect,
+		Self::Settings,
 	];
 
 	/// Every shortcut: the tab and window ones, the pane ones, then the
 	/// clipboard ones.
-	pub(crate) const ALL: [Self; 23] = {
-		let mut all = [Self::NewTab; 23];
+	pub(crate) const ALL: [Self; 24] = {
+		let mut all = [Self::NewTab; 24];
 		let (tabs, panes) = (Self::TABS.len(), Self::PANES.len());
 		let mut i = 0;
 		while i < all.len() {
@@ -244,6 +246,7 @@ impl ShortcutAction {
 			Self::PreviousTab => "Previous tab",
 			Self::NextTab => "Next tab",
 			Self::QuickSelect => "Quick select",
+			Self::Settings => "Settings",
 		}
 	}
 
@@ -265,6 +268,7 @@ impl ShortcutAction {
 			Self::PreviousTab => "shortcut_previous_tab",
 			Self::NextTab => "shortcut_next_tab",
 			Self::QuickSelect => "shortcut_quick_select",
+			Self::Settings => "shortcut_settings",
 		}
 	}
 }
@@ -288,12 +292,16 @@ pub(crate) struct Shortcuts {
 	pub previous_tab: Shortcut,
 	pub next_tab: Shortcut,
 	pub quick_select: Shortcut,
+	pub settings: Shortcut,
 }
 
 impl Shortcuts {
 	/// Builds the table from config text, falling back to platform defaults.
 	pub(crate) fn from_config(text: &str) -> Self {
-		let mac = cfg!(target_os = "macos");
+		Self::for_platform(text, cfg!(target_os = "macos"))
+	}
+
+	pub(super) fn for_platform(text: &str, mac: bool) -> Self {
 		let primary = if mac { "super" } else { "ctrl" };
 		let get = |key: &str, default: &str| {
 			config::value(text, key)
@@ -306,8 +314,8 @@ impl Shortcuts {
 				"shortcut_new_tab",
 				if mac { "super+t" } else { "ctrl+shift+n" },
 			),
-			command_palette: get("shortcut_command_palette", "ctrl+shift+p"),
-			cycle_theme: get("shortcut_cycle_theme", "ctrl+shift+t"),
+			command_palette: get("shortcut_command_palette", &format!("{primary}+shift+p")),
+			cycle_theme: get("shortcut_cycle_theme", &format!("{primary}+shift+t")),
 			search: get(
 				"shortcut_search",
 				if mac { "super+f" } else { "ctrl+shift+f" },
@@ -336,9 +344,20 @@ impl Shortcuts {
 				"shortcut_paste",
 				if mac { "super+v" } else { "ctrl+shift+v" },
 			),
-			previous_tab: get("shortcut_previous_tab", "ctrl+shift+tab"),
-			next_tab: get("shortcut_next_tab", "ctrl+tab"),
-			quick_select: get("shortcut_quick_select", "ctrl+shift+space"),
+			previous_tab: get(
+				"shortcut_previous_tab",
+				if mac {
+					"super+shift+{"
+				} else {
+					"ctrl+shift+tab"
+				},
+			),
+			next_tab: get(
+				"shortcut_next_tab",
+				if mac { "super+shift+}" } else { "ctrl+tab" },
+			),
+			settings: get("shortcut_settings", &format!("{primary}+,")),
+			quick_select: get("shortcut_quick_select", &format!("{primary}+shift+space")),
 		}
 	}
 
@@ -364,6 +383,7 @@ impl Shortcuts {
 			ShortcutAction::PreviousTab => &self.previous_tab,
 			ShortcutAction::NextTab => &self.next_tab,
 			ShortcutAction::QuickSelect => &self.quick_select,
+			ShortcutAction::Settings => &self.settings,
 		}
 	}
 
@@ -385,6 +405,7 @@ impl Shortcuts {
 			ShortcutAction::PreviousTab => self.previous_tab = shortcut,
 			ShortcutAction::NextTab => self.next_tab = shortcut,
 			ShortcutAction::QuickSelect => self.quick_select = shortcut,
+			ShortcutAction::Settings => self.settings = shortcut,
 		}
 	}
 
@@ -409,6 +430,22 @@ impl Shortcuts {
 		ShortcutAction::ALL
 			.into_iter()
 			.find(|other| *other != action && self.get(*other) == shortcut)
+	}
+}
+
+/// The fixed tab shortcuts leave Ctrl+digits to macOS terminal programs.
+pub(crate) fn numbered_tab(key: &Key, mods: Modifiers, mac: bool) -> Option<usize> {
+	let primary = Modifiers {
+		ctrl: !mac,
+		super_key: mac,
+		..Default::default()
+	};
+	let Key::Character(value) = key else {
+		return None;
+	};
+	match value.as_bytes() {
+		[digit @ b'1'..=b'9'] if mods == primary => Some(usize::from(digit - b'1')),
+		_ => None,
 	}
 }
 

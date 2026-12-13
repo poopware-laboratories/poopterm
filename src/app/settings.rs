@@ -305,6 +305,7 @@ impl App {
 	}
 
 	pub(super) fn settings_window_event(&mut self, event: WindowEvent) {
+		self.settings_mods.update(&event);
 		match event {
 			WindowEvent::CloseRequested => self.close_settings_window(),
 			WindowEvent::Resized(size) => {
@@ -362,15 +363,7 @@ impl App {
 			WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
 				self.settings_key(&event)
 			}
-			WindowEvent::ModifiersChanged(modifiers) => {
-				let state = modifiers.state();
-				self.settings_mods = Modifiers {
-					ctrl: state.control_key(),
-					shift: state.shift_key(),
-					alt: state.alt_key(),
-					super_key: state.super_key(),
-				};
-			}
+
 			WindowEvent::RedrawRequested => self.draw_settings(),
 			_ => {}
 		}

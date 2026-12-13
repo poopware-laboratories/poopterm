@@ -12,6 +12,24 @@ pub(crate) struct Modifiers {
 	pub super_key: bool,
 }
 
+impl Modifiers {
+	/// A desktop switcher can deliver the release to a different window.
+	pub(crate) fn update(&mut self, event: &winit::event::WindowEvent) {
+		use winit::event::WindowEvent;
+		match event {
+			WindowEvent::Focused(false) => *self = Self::default(),
+			WindowEvent::ModifiersChanged(m) => {
+				let state = m.state();
+				self.ctrl = state.control_key();
+				self.shift = state.shift_key();
+				self.alt = state.alt_key();
+				self.super_key = state.super_key();
+			}
+			_ => {}
+		}
+	}
+}
+
 /// Terminal modes that change key encoding.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct KeyModes {

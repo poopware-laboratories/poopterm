@@ -1,6 +1,6 @@
 //! winit `ApplicationHandler`: window creation and event dispatch.
 use super::*;
-use crate::{input::keys::Modifiers, ui::scale::rescaled};
+use crate::ui::scale::rescaled;
 use std::time::Instant;
 #[cfg(target_os = "macos")]
 use winit::platform::macos::WindowAttributesExtMacOS;
@@ -121,17 +121,21 @@ impl ApplicationHandler<UserEvent> for App {
 			self.settings_window_event(event);
 			return;
 		}
+		self.mods.update(&event);
 		match event {
-			WindowEvent::CloseRequested => self.close_window(event_loop),
-			WindowEvent::ModifiersChanged(m) => {
-				let state = m.state();
-				self.mods = Modifiers {
-					ctrl: state.control_key(),
-					shift: state.shift_key(),
-					alt: state.alt_key(),
-					super_key: state.super_key(),
-				};
+			WindowEvent::DroppedFile(path)
+				if !self.command_palette
+					&& !self.search_active
+					&& self.closing.is_none()
+					&& self.hint_mode.is_none() =>
+			{
+				let bracketed = self.active_term().bracketed_paste;
+				if let Some(bytes) = crate::input::paste::dropped_file(&path, bracketed) {
+					self.write_input(&bytes);
+				}
 			}
+			WindowEvent::CloseRequested => self.close_window(event_loop),
+
 			WindowEvent::Focused(focused) => {
 				self.focused = focused;
 				self.cursor_blink.restart(Instant::now());
