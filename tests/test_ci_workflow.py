@@ -61,6 +61,66 @@ def job(name):
     return ''.join(body)
 
 
+class ArmDebianPackage(unittest.TestCase):
+    """The arm64 .deb: built natively for every pull request, on an older
+    glibc than the runner's, and tried on Debian 13."""
+    SCRIPT = (Path(__file__).parents[1] / 'scripts/package-deb-arm64.sh').read_text()
+
+    def test_it_builds_on_a_native_arm64_runner(self):
+        package = job('debian-package-arm')
+        self.assertIn('runs-on: ubuntu-24.04-arm\n', package)
+        self.assertIn('run: bash scripts/package-deb-arm64.sh\n', step('Build the arm64 package and try it on Debian 13'))
+        self.assertNotIn('qemu', package)
+
+    def test_it_uploads_as_the_deb_itself_and_must_exist(self):
+        upload = step('Upload arm64 Debian package')
+        self.assertIn('actions/upload-artifact@', upload)
+        self.assertRegex(upload, r'archive: false\n')
+        self.assertRegex(upload, r'path: dist/\*_arm64\.deb\n')
+        self.assertRegex(upload, r'if-no-files-found: error\n')
+
+    def test_the_pull_request_build_cannot_write_or_sign(self):
+        package = job('debian-package-arm')
+        self.assertNotIn('permissions:', package)
+        self.assertIn('persist-credentials: false', package)
+
+    def test_it_links_the_same_glibc_as_the_amd64_package(self):
+        # Built on the runner's own Ubuntu 24.04 it needs glibc 2.39, and
+        # Debian 12, which the README promises, has 2.36.
+        amd64 = re.search(r'runs-on: ubuntu-(22\.04)\n', job('debian-package'))
+        self.assertIsNotNone(amd64)
+        self.assertIn(f'\tubuntu:{amd64[1]} bash scripts/package-deb-arm64.sh --inside', self.SCRIPT)
+
+    def test_the_package_is_installed_and_run_on_a_clean_debian_13(self):
+        built = self.SCRIPT.index('--inside "$build"')
+        tried = self.SCRIPT.index(' debian:13 ')
+        self.assertLess(built, tried)
+        for check in ['apt-get install -qy --no-install-recommends "/$1"', 'poopterm --version',
+                      'infocmp xterm-poopterm']:
+            self.assertIn(check, self.SCRIPT[tried:])
+
+    def test_the_release_attaches_it_between_the_draft_and_its_publication(self):
+        release = job('release-arm')
+        self.assertIn('runs-on: ubuntu-24.04-arm\n', release)
+        self.assertIn("if: needs.release.outputs.version != ''", release)
+        self.assertIn('ref: v${{ needs.release.outputs.version }}', release)
+        attach = step('Attach the arm64 package to the release')
+        # Never interpolated into the shell command itself.
+        self.assertIn('VERSION: ${{ needs.release.outputs.version }}', attach)
+        self.assertIn('run: bash scripts/release-arm64.sh "$VERSION"', attach)
+        self.assertIn('group: poopterm-release-arm\n', release)
+        self.assertIn('cancel-in-progress: false', release)
+
+    def test_the_released_package_gets_a_signed_build_provenance(self):
+        release = job('release-arm')
+        attest = step('Attest the released arm64 package')
+        self.assertIn('uses: actions/attest-build-provenance@', attest)
+        self.assertIn('subject-path: dist/poopterm_*_arm64.deb', attest)
+        self.assertIn("if: hashFiles('dist/poopterm_*_arm64.deb') != ''", attest)
+        self.assertLess(release.index('- name: Attach the arm64 package to the release'),
+                        release.index('- name: Attest the released arm64 package'))
+
+
 class Release(unittest.TestCase):
     def test_the_release_job_installs_a_python_with_tomllib(self):
         # Ubuntu 22.04, kept for the package's glibc floor, ships Python 3.10;
@@ -120,14 +180,14 @@ class Provenance(unittest.TestCase):
         self.assertIn("if: hashFiles('dist/poopterm_*.deb') != ''", attest)
 
     def test_only_the_release_jobs_may_sign(self):
-        for name in ['release', 'release-ios']:
+        for name in ['release', 'release-arm', 'release-ios']:
             for permission in ['contents: write', 'id-token: write', 'attestations: write']:
                 self.assertIn(permission, job(name), name)
         top = WORKFLOW.split('\njobs:', 1)[0]
         self.assertIn('contents: read', top)
         self.assertNotIn('id-token', top)
-        self.assertEqual(WORKFLOW.count('id-token: write'), 2)
-        self.assertEqual(WORKFLOW.count('contents: write'), 2)
+        self.assertEqual(WORKFLOW.count('id-token: write'), 3)
+        self.assertEqual(WORKFLOW.count('contents: write'), 3)
 
 
 class FedoraPackage(unittest.TestCase):
@@ -190,7 +250,7 @@ class CiPassed(unittest.TestCase):
     def test_it_waits_for_every_other_job(self):
         # A new job left out here would not be required by the ruleset.
         jobs = set(re.findall(r'(?m)^  ([a-z-]+):$', WORKFLOW.split('\njobs:\n', 1)[1]))
-        self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release', 'release-ios'})
+        self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release', 'release-arm', 'release-ios'})
         self.assertIn('macos', self.needs('ci-passed'))
         self.assertIn('ios', self.needs('ci-passed'))
 
@@ -207,7 +267,9 @@ class CiPassed(unittest.TestCase):
 
     def test_releases_wait_for_it_and_so_for_every_package(self):
         self.assertEqual(self.needs('release'), {'ci-passed'})
-        self.assertEqual(self.needs('release-ios'), {'release'})
+        self.assertEqual(self.needs('release-arm'), {'release'})
+        # It publishes, so every other package must be attached before it.
+        self.assertEqual(self.needs('release-ios'), {'release', 'release-arm'})
 
 
 class IosApp(unittest.TestCase):
@@ -701,7 +763,7 @@ class ToolDownloads(unittest.TestCase):
 class Python(unittest.TestCase):
     def test_every_job_installs_the_same_latest_release(self):
         versions = re.findall(r"python-version: '([^']+)'", WORKFLOW)
-        self.assertEqual(len(versions), 5, versions)
+        self.assertEqual(len(versions), 6, versions)
         self.assertEqual(set(versions), {'3.15'})
 
     def test_the_linux_suite_runs_on_it_not_on_the_runners_own(self):

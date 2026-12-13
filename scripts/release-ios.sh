@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Attach the iOS app to the draft release scripts/release.sh left, then
 # publish the release. Runs on macOS, from the release's tag, once
-# release.sh has attached the Debian and RPM packages on Linux:
+# release.sh and release-arm64.sh have attached the Debian and RPM packages
+# on Linux:
 #
 #   scripts/release-ios.sh VERSION
 #
@@ -21,7 +22,7 @@ releases=$(mktemp)
 clean_up() { local status=$?; rm -f "$releases"; exit "$status"; }
 trap clean_up EXIT
 gh api "repos/${GH_REPO}/releases?per_page=100" > "$releases"
-read -r state deb rpm ipa < <(python3 scripts/release.py --state "$version" < "$releases")
+read -r state deb rpm ipa arm64 < <(python3 scripts/release.py --state "$version" < "$releases")
 case $state in
 none)
   echo "v${version} has no release yet; scripts/release.sh makes it." >&2
@@ -35,6 +36,10 @@ published)
 esac
 if [[ $deb == no || $rpm == no ]]; then
   echo "v${version} lacks its Linux packages; rerun the release job first." >&2
+  exit 1
+fi
+if [[ $arm64 == no ]]; then
+  echo "v${version} lacks its arm64 package; rerun the release-arm job first." >&2
   exit 1
 fi
 # A rerun after the upload, if publishing failed, only publishes.
