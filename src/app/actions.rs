@@ -31,6 +31,7 @@ impl App {
 			ShortcutAction::PreviousTab => return self.switch_tab(-1),
 			ShortcutAction::NextTab => return self.switch_tab(1),
 			ShortcutAction::QuickSelect => return self.start_hints(),
+			ShortcutAction::Settings => return self.open_settings_window(event_loop),
 		};
 		// pr-check: end window glue
 		if let Some(zoom) = zoom {

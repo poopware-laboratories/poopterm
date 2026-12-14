@@ -58,7 +58,7 @@ fn the_page_keeps_its_own_shortcuts_beside_the_panes_page() {
 			Some(SettingsTarget::SetShortcut(pane))
 		);
 	}
-	// Below its four rows the page has nothing to click.
+	// Below its rows the page has nothing to click.
 	for &(_, top) in &PANE_ROWS[CLIPBOARD_ROWS.len()..] {
 		assert_eq!(target(SettingsPage::Clipboard, (600, top + 1), 1), None);
 	}
@@ -113,6 +113,7 @@ fn the_page_shows_each_action_with_its_binding() {
 				Shortcut::parse("alt+right").unwrap().display(mac)
 			),
 			("Quick select", binding(ShortcutAction::QuickSelect)),
+			("Settings", binding(ShortcutAction::Settings)),
 		]
 	);
 }

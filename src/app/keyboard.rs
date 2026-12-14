@@ -110,6 +110,9 @@ impl App {
 		if self.answer_close(&event.key, event_loop) {
 			return;
 		}
+		if self.shortcuts.settings.matches(&event.key, self.mods) {
+			return self.open_settings_window(event_loop);
+		}
 		if self.hint_key(&event.key) {
 			return;
 		}
@@ -176,10 +179,6 @@ impl App {
 							"New tab" => {
 								self.command_palette = false;
 								self.add_tab();
-							}
-							"Settings" => {
-								self.command_palette = false;
-								self.open_settings_window(event_loop);
 							}
 							"About poopterm" => {
 								self.command_palette = false;
@@ -297,15 +296,11 @@ impl App {
 			Some(_) => return,
 			None => {}
 		}
-		if (self.mods.super_key || self.mods.ctrl)
-			&& !self.mods.shift
-			&& let Key::Character(value) = &event.key
-			&& value.len() == 1
-			&& let Some(index) = value.chars().next().and_then(|ch| ch.to_digit(10))
-			&& (1..=9).contains(&index)
-			&& (index as usize) <= self.sessions.len()
+		if let Some(index) =
+			crate::input::shortcuts::numbered_tab(&event.key, self.mods, cfg!(target_os = "macos"))
+			&& index < self.sessions.len()
 		{
-			self.activate_tab(index as usize - 1);
+			self.activate_tab(index);
 			return;
 		}
 		if self.shortcuts.close_tab.matches(&event.key, self.mods) {
