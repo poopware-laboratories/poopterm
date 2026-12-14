@@ -288,6 +288,10 @@ fn ios_config_path(home: &Path) -> PathBuf {
 	ios_support_dir(home).join("Poopterm/config.toml")
 }
 
+#[cfg_attr(
+	all(windows, not(test)),
+	allow(dead_code, reason = "only the in-process device uses this on Unix")
+)]
 fn ios_user_dir(home: &Path, xdg: Option<PathBuf>) -> PathBuf {
 	xdg
 		.map(|path| path.join("poopterm"))
@@ -351,6 +355,10 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
 /// folder, made when missing: the one place the Files app shows and the
 /// user's files live, and the sandbox lets the app write. Elsewhere it is
 /// the home directory.
+#[cfg_attr(
+	all(windows, not(test)),
+	allow(dead_code, reason = "only the in-process device uses this on Unix")
+)]
 pub(crate) fn shell_home() -> Option<PathBuf> {
 	let home = home_dir()?;
 	let shell = shell_home_of(&home, cfg!(target_os = "ios"));
@@ -360,6 +368,10 @@ pub(crate) fn shell_home() -> Option<PathBuf> {
 	Some(shell)
 }
 
+#[cfg_attr(
+	all(windows, not(test)),
+	allow(dead_code, reason = "only the in-process device uses this on Unix")
+)]
 pub(crate) fn shell_home_of(home: &Path, ios: bool) -> PathBuf {
 	if ios {
 		home.join("Documents")
@@ -518,6 +530,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn ios_only_uses_config_overrides_inside_its_container() {
 		let home = Path::new("/sandbox/app");
@@ -534,6 +547,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn ios_only_uses_xdg_directories_inside_its_container() {
 		let home = Path::new("/sandbox/app");

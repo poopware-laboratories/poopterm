@@ -8,6 +8,7 @@
 //! `dl`, which has one implementation per platform too.
 #[cfg(unix)]
 pub(crate) mod command;
+#[cfg(unix)]
 pub(crate) mod dl;
 #[cfg(windows)]
 #[path = "dl_windows.rs"]
@@ -22,6 +23,7 @@ pub(crate) mod jit;
 	all(target_vendor = "apple", not(test)),
 	expect(dead_code, reason = "no window buffers")
 )]
+#[cfg(unix)]
 pub(crate) mod mem;
 pub(crate) mod process;
 #[cfg(unix)]

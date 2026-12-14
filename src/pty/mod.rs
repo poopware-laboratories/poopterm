@@ -22,6 +22,8 @@ use std::{
 	sync::{Arc, atomic::Ordering},
 	thread,
 };
+#[cfg(unix)]
+use std::{fs::File, os::fd::OwnedFd};
 
 use winit::event_loop::EventLoopProxy;
 
@@ -85,6 +87,7 @@ pub(crate) struct Session {
 	/// The size `master` was last given.
 	size: size::SentSize,
 	/// The in-process device's size, which no `ioctl` reaches.
+	#[cfg(unix)]
 	device_size: Option<Arc<crate::inproc::Size>>,
 	writer: PtyWriter,
 	output: Arc<OutputQueue>,
@@ -138,6 +141,7 @@ impl Session {
 	/// Tells the PTY, and so the shell, its size in cells of `cell` pixels
 	/// (width, height), when that changed since it was last told.
 	pub(crate) fn resize(&self, grid: (usize, usize), cell: (usize, usize)) {
+		#[cfg(unix)]
 		if let Some(size) = &self.device_size {
 			size.set(grid.0, grid.1);
 			return;
@@ -199,6 +203,7 @@ pub(crate) fn spawn_session(
 	let cwd = if cwd.is_dir() { cwd } else { default_cwd() };
 	// The cells' pixels come with the first resize.
 	let window = WindowSize::of(cols, rows, (0, 0));
+	#[cfg(unix)]
 	let mut device_size = None;
 	let (master, reader, input, child) = {
 		#[cfg(unix)]
@@ -222,10 +227,8 @@ pub(crate) fn spawn_session(
 				drop(pair.slave);
 				#[cfg(target_os = "linux")]
 				crate::cgroup::place(child.id());
-				let reader: Box<dyn std::io::Read + Send> =
-					Box::new(File::from(pair.master.try_clone()?));
-				let input: Box<dyn std::io::Write + Send> =
-					Box::new(File::from(pair.master.try_clone()?));
+				let reader: Box<dyn std::io::Read + Send> = Box::new(File::from(pair.master.try_clone()?));
+				let input: Box<dyn std::io::Write + Send> = Box::new(File::from(pair.master.try_clone()?));
 				(pair.master, reader, input, Some(child))
 			}
 		}
@@ -281,6 +284,7 @@ pub(crate) fn spawn_session(
 		custom_title: None,
 		master,
 		size: size::SentSize::new(window),
+		#[cfg(unix)]
 		device_size,
 		writer,
 		output,
@@ -291,6 +295,7 @@ pub(crate) fn spawn_session(
 
 /// Whether tabs run the in-process shell: always on iOS, where no other
 /// program may run, and on request (`POOPTERM_IN_PROCESS`) elsewhere.
+#[cfg(unix)]
 pub(crate) fn in_process() -> bool {
 	cfg!(target_os = "ios") || std::env::var_os("POOPTERM_IN_PROCESS").is_some()
 }

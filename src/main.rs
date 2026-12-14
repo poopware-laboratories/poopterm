@@ -42,6 +42,7 @@ mod gif;
 mod gpu;
 mod graphics;
 mod inflate;
+#[cfg(unix)]
 mod inproc;
 mod input;
 #[cfg(target_os = "ios")]
@@ -74,6 +75,7 @@ mod notifier;
 )]
 mod objc;
 mod parser;
+#[cfg(unix)]
 mod pkg;
 mod platform;
 mod png;

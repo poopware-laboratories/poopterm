@@ -285,7 +285,7 @@ impl<W> Gpu<W> {
 	/// background shows through: never on macOS, which fades the whole
 	/// window instead.
 	pub(super) fn translucent(&self) -> bool {
-		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+		#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 		return self.gpu.translucent();
 		#[cfg(target_vendor = "apple")]
 		false

@@ -1,6 +1,12 @@
 //! Gzip (RFC 1952) members, as `tar.gz` packages arrive: the header and its
 //! optional fields, the DEFLATE data, and the CRC-32 and size that end it,
 //! all checked, with output refused past a limit.
+//! Member reading serves package downloads, a Unix-only caller; the CRC-32
+//! above is also used by kitty graphics and PNG chunks everywhere.
+#![cfg_attr(
+	all(windows, not(test)),
+	allow(dead_code, reason = "only package downloads read gzip members")
+)]
 use super::Inflater;
 
 /// Tables for the CRC-32 (IEEE 802.3, reflected): table `k` has the CRC of

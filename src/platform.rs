@@ -1,7 +1,9 @@
 //! Platform-specific window tweaks.
 // Calls into C or the kernel; docs/unsafe.md lists each block.
 #![allow(unsafe_code)]
-use winit::window::{Window, WindowAttributes};
+#[cfg(not(windows))]
+use winit::window::Window;
+use winit::window::WindowAttributes;
 
 /// The app id `--app-id` chose, set once at startup.
 static APP_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
