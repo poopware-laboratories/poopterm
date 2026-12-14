@@ -245,6 +245,10 @@ font_family = "JetBrains Mono"
 a database of installed fonts in `~/.cache/poopterm/fonts.db` (under
 `$XDG_CACHE_HOME`), checks it against the font directories' modification times
 at startup, and reads only new or changed fonts when they differ.
+It scans `fonts` in each XDG data directory, `~/.fonts`, and the directories
+fontconfig's configuration names (`/etc/fonts/fonts.conf` or `FONTCONFIG_FILE`,
+with the files it includes), so fonts installed only there, as on NixOS, are
+found too.
 `font_path` or the `POOPTERM_FONT` environment variable selects a font file
 instead, and takes precedence over `font_family`; `POOPTERM_FONT` takes
 precedence over `font_path`. Glyphs missing from a custom font fall back to the
