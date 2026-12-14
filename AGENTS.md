@@ -38,7 +38,7 @@ cargo test --release -- --ignored --nocapture parser_throughput   # parser bench
 - CI (`.github/workflows/ci.yml`) runs fmt, test and clippy (including
   clippy for FreeBSD) on Linux; test and clippy in one macOS job and the
   iOS app (a fat LTO release build) in another, side by side; release
-  builds in the Debian (amd64 and arm64), Fedora and Arch package jobs; and the tests and a
+  builds in the Debian (amd64, arm64 and armhf), Fedora and Arch package jobs; and the tests and a
   debug build in a FreeBSD VM and on Alpine (musl). All must
   pass: the ruleset requires `CI passed`, which waits for every job.
 - **Platform-gated code** (`#[cfg(target_os = ...)]`) is not compiled on your
@@ -280,8 +280,9 @@ a week, or at once for a security fix.
   moved, the run skips; the newer commit's push catches up once eight days
   have passed, or run the workflow by hand. Then it builds
   the Debian and RPM packages from the tag and attaches them to a draft
-  release; the `release-arm` job attaches the arm64 Debian package
-  (`scripts/release-arm64.sh`), then the `release-ios` job builds the unsigned IPA from the same tag
+  release; the `release-arm` and `release-armhf` jobs attach the arm64 and
+  32-bit armhf Debian packages (`scripts/release-arm64.sh`,
+  `scripts/release-armhf.sh`), then the `release-ios` job builds the unsigned IPA from the same tag
   on macOS (`scripts/release-ios.sh`), attaches it and only then publishes
   the release, so releases can be immutable; a rerun resumes without
   pushing or uploading again. The changelog entry is built from

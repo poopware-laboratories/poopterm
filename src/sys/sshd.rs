@@ -15,16 +15,17 @@ pub(crate) trait Sessions {
 	/// Starts a shell (`command` none) or a command; `term` is the
 	/// terminal a pty was asked for, none without one. The descriptors are
 	/// the server's from now on: keys to write, output to read; and an id.
-	/// Otherwise an errno.
+	/// Otherwise an errno. Ids are C's `long`, as `sshd_engine.h` has them:
+	/// 32 bits wide on 32-bit targets.
 	fn open(
 		&self,
 		command: Option<&str>,
 		term: Option<&str>,
 		size: (u16, u16),
-	) -> Result<(OwnedFd, OwnedFd, i64), i32>;
-	fn resize(&self, id: i64, size: (u16, u16));
+	) -> Result<(OwnedFd, OwnedFd, c_long), i32>;
+	fn resize(&self, id: c_long, size: (u16, u16));
 	/// The exit status of a session that ended.
-	fn status(&self, id: i64) -> Option<i32>;
+	fn status(&self, id: c_long) -> Option<i32>;
 	/// One line of the server's log.
 	fn log(&self, line: &str);
 }
@@ -206,7 +207,7 @@ extern "C" fn open(
 			// SAFETY: as above.
 			unsafe { out_fd.write(output.into_raw_fd()) };
 			// SAFETY: the server's own `long`.
-			unsafe { id.write(session as c_long) };
+			unsafe { id.write(session) };
 			0
 		}
 		Err(errno) => -errno.abs(),
@@ -239,3 +240,7 @@ extern "C" fn log(ctx: *mut c_void, line: *const c_char) {
 		unsafe { sessions(ctx) }.log(&line);
 	}
 }
+
+#[cfg(test)]
+#[path = "sshd_tests.rs"]
+mod tests;
