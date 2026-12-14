@@ -189,6 +189,7 @@ class State(unittest.TestCase):
     RPM = 'poopterm-26.12.1-1.x86_64.rpm'
     IPA = 'Poopterm-26.12.1.ipa'
     ARM = 'poopterm_26.12.1-1_arm64.deb'
+    ARMHF = 'poopterm_26.12.1-1_armhf.deb'
 
     def releases(self, *assets, draft=True, tag='v26.12.1'):
         return [{'tag_name': 'v26.12.0', 'draft': False,
@@ -199,33 +200,34 @@ class State(unittest.TestCase):
         return release.release_state(releases, self.VERSION)
 
     def test_no_release_has_no_assets(self):
-        self.assertEqual(self.state([]), ('none', False, False, False, False))
+        self.assertEqual(self.state([]), ('none', False, False, False, False, False))
 
     def test_another_versions_release_does_not_count(self):
-        self.assertEqual(self.state(self.releases(self.DEB, tag='v26.12.2')), ('none', False, False, False, False))
+        self.assertEqual(self.state(self.releases(self.DEB, tag='v26.12.2')), ('none', False, False, False, False, False))
 
     def test_a_draft_reports_each_asset_it_holds(self):
-        self.assertEqual(self.state(self.releases(self.DEB)), ('draft', True, False, False, False))
-        self.assertEqual(self.state(self.releases(self.RPM)), ('draft', False, True, False, False))
-        self.assertEqual(self.state(self.releases(self.IPA)), ('draft', False, False, True, False))
-        self.assertEqual(self.state(self.releases(self.ARM)), ('draft', False, False, False, True))
-        self.assertEqual(self.state(self.releases(self.DEB, self.RPM, self.IPA, self.ARM)),
-                         ('draft', True, True, True, True))
+        self.assertEqual(self.state(self.releases(self.DEB)), ('draft', True, False, False, False, False))
+        self.assertEqual(self.state(self.releases(self.RPM)), ('draft', False, True, False, False, False))
+        self.assertEqual(self.state(self.releases(self.IPA)), ('draft', False, False, True, False, False))
+        self.assertEqual(self.state(self.releases(self.ARM)), ('draft', False, False, False, True, False))
+        self.assertEqual(self.state(self.releases(self.ARMHF)), ('draft', False, False, False, False, True))
+        self.assertEqual(self.state(self.releases(self.DEB, self.RPM, self.IPA, self.ARM, self.ARMHF)),
+                         ('draft', True, True, True, True, True))
 
     def test_a_published_release_is_told_apart_from_a_draft(self):
         self.assertEqual(self.state(self.releases(self.DEB, self.RPM, draft=False)),
-                         ('published', True, True, False, False))
+                         ('published', True, True, False, False, False))
 
     def test_one_architectures_debian_package_never_stands_for_the_other(self):
-        # Two jobs attach them: a rerun must see which one is missing.
-        self.assertEqual(self.state(self.releases(self.ARM, self.RPM)), ('draft', False, True, False, True))
-        self.assertEqual(self.state(self.releases(self.DEB, self.RPM)), ('draft', True, True, False, False))
+        # Three jobs attach them: a rerun must see which one is missing.
+        self.assertEqual(self.state(self.releases(self.ARM, self.RPM)), ('draft', False, True, False, True, False))
+        self.assertEqual(self.state(self.releases(self.DEB, self.RPM)), ('draft', True, True, False, False, False))
 
     def test_another_versions_packages_in_the_release_do_not_count(self):
         # 26.12.10 starts with 26.12.1: the separator after the version matters.
         assets = ['poopterm_26.12.10-1_amd64.deb', 'poopterm-26.12.10-1.x86_64.rpm', 'Poopterm-26.12.10.ipa',
-                  'poopterm_26.12.10-1_arm64.deb']
-        self.assertEqual(self.state(self.releases(*assets)), ('draft', False, False, False, False))
+                  'poopterm_26.12.10-1_arm64.deb', 'poopterm_26.12.10-1_armhf.deb']
+        self.assertEqual(self.state(self.releases(*assets)), ('draft', False, False, False, False, False))
 
     def test_the_app_needs_its_exact_name(self):
         for name in ['poopterm-26.12.1.ipa', 'Poopterm-26.12.1.ipa.zip', 'Poopterm.ipa']:
@@ -240,7 +242,7 @@ class State(unittest.TestCase):
             with listing.open() as stdin:
                 printed = subprocess.run([sys.executable, script, '--state', self.VERSION], stdin=stdin,
                                          capture_output=True, text=True, check=True).stdout
-        self.assertEqual(printed, 'draft yes no yes no\n')
+        self.assertEqual(printed, 'draft yes no yes no no\n')
 
     def test_the_command_line_fails_on_a_listing_that_is_not_json(self):
         result = subprocess.run([sys.executable, Path(__file__).parents[1] / 'scripts/release.py', '--state',

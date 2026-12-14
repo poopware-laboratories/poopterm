@@ -29,7 +29,7 @@ description: Use when driving an open Poopterm pull request to green - CI failur
 | Test release tools and PTY benchmark | `python3 tests/parallel.py` |
 | `freebsd` VM | Tests involving PTYs, shells and paths; check `cfg` branches and missing shells (tests must return early when a program is absent) |
 | `alpine` | musl: the binary must stay dynamically linked (`.cargo/config.toml`) |
-| `debian-package`, `debian-package-arm`, `fedora-package`, `arch-package` | `bash scripts/package-deb.sh`, `bash scripts/package-deb-arm64.sh` (docker, on arm64), `bash scripts/package-rpm.sh`; tests in `tests/test_package_*.py`, `tests/test_pkgbuild.py` |
+| `debian-package`, `debian-package-arm`, `debian-package-armhf`, `fedora-package`, `arch-package` | `bash scripts/package-deb.sh`, `bash scripts/package-deb-arm64.sh` and `bash scripts/package-deb-armhf.sh` (docker, on arm64; the second after `scripts/qemu-arm.sh`), `bash scripts/package-rpm.sh`; tests in `tests/test_package_*.py`, `tests/test_pkgbuild.py` |
 | Title and 3:1 test ratio | `python3 scripts/pr_check.py --base origin/main --title "<PR title>"` |
 | CodeQL | Read the alert; fix the code, never suppress it |
 
