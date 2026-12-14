@@ -94,7 +94,7 @@ fn the_palette_offers_its_commands_then_every_shortcut_action_once() {
 		assert_eq!(listed, expected, "{action:?}");
 		assert_eq!(command_action(action.label()), Some(action));
 	}
-	assert_eq!(command_action("Settings"), None, "no shortcut for it");
+	assert_eq!(command_action("Settings"), Some(ShortcutAction::Settings));
 }
 
 #[test]
@@ -535,13 +535,7 @@ fn commands_with_a_shortcut_name_its_action() {
 		Some(ShortcutAction::CycleTheme)
 	);
 	assert_eq!(command_action("Close tab"), Some(ShortcutAction::CloseTab));
-	for command in [
-		"Settings",
-		"About poopterm",
-		"Rename active tab",
-		"nonsense",
-		"",
-	] {
+	for command in ["About poopterm", "Rename active tab", "nonsense", ""] {
 		assert_eq!(command_action(command), None, "{command:?}");
 	}
 }
@@ -552,7 +546,7 @@ fn every_named_command_is_a_palette_command() {
 		.into_iter()
 		.filter(|command| command_action(command).is_some())
 		.collect();
-	assert_eq!(named, ["New tab", "Cycle theme", "Close tab"]);
+	assert_eq!(named, ["New tab", "Settings", "Cycle theme", "Close tab"]);
 }
 
 #[test]
@@ -560,7 +554,7 @@ fn hints_show_each_commands_bound_chord_in_the_platform_style() {
 	let shortcuts = Shortcuts::from_config("shortcut_new_tab = ctrl+shift+n");
 	let hints = shortcut_hints(&shortcuts, false);
 	assert_eq!(hints("New tab").as_deref(), Some("Ctrl+Shift+N"));
-	assert_eq!(hints("Settings"), None);
+	assert_eq!(hints("Settings"), Some(shortcuts.settings.display(false)));
 	let hints = shortcut_hints(&shortcuts, true);
 	assert_eq!(hints("New tab").as_deref(), Some("⌃⇧N"));
 }
@@ -588,7 +582,7 @@ fn rows_get_their_hints_and_the_rest_stay_bare() {
 		.collect();
 	// Every row with a shortcut, of those that fit: all but the palette's
 	// own commands that have none.
-	let mut expected = vec!["New tab", "Cycle theme", "Close tab"];
+	let mut expected = vec!["New tab", "Settings", "Cycle theme", "Close tab"];
 	expected.extend(&EVERY[9..14]);
 	assert_eq!(hinted, expected);
 }

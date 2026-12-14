@@ -70,7 +70,7 @@ said, or for an appearance without its own key, `theme` shows; and
 | Dark/Light Mode, AMOLED Black, Poop | Poopterm contributors | AGPL-3.0-or-later | this repository |
 
 Settings shows the picked theme's credit under the picker. Choose a theme in **Settings** or press
-**Ctrl+Shift+T** to cycle through them. The selection is saved to a config file
+**Cmd+Shift+T** on macOS or **Ctrl+Shift+T** elsewhere to cycle through them. The selection is saved to a config file
 and restored on the next launch. AMOLED Black uses a pure black background with
 warm gold accents.
 
@@ -110,8 +110,9 @@ screen_checksums = "off" # "off", "alternate" or "on": answer DECRQCRA (vttest, 
 wallpaper = "/Users/you/Pictures/terminal.webp" # optional PNG, JPEG, or WebP
 wallpaper_strength = 35 # 0–100; 0 hides the image, 100 shows it at full strength
 shortcut_new_tab = "super+t"
-shortcut_command_palette = "ctrl+shift+p"
-shortcut_cycle_theme = "ctrl+shift+t"
+shortcut_settings = "super+,"
+shortcut_command_palette = "super+shift+p"
+shortcut_cycle_theme = "super+shift+t"
 shortcut_search = "super+f"
 shortcut_close_tab = "super+w"
 ```
@@ -327,23 +328,30 @@ The `shortcut_new_tab`, `shortcut_command_palette`, `shortcut_cycle_theme`,
 `shortcut_zoom_reset` config keys accept `ctrl`, `shift`, `alt`, and `super`
 plus a character key or one of `up`, `down`, `left`, `right`, `pageup`,
 `pagedown`, `home`, `end`, `tab`, `enter`, `space`, or `plus`. Defaults use the platform's common
-shortcuts listed in the [README](../README.md#keyboard-shortcuts): **Cmd+T** / **Ctrl+Shift+N** opens a tab, **Ctrl+Shift+P**
-opens the command palette, **Ctrl+Shift+T** cycles themes, **Cmd+F** /
+shortcuts listed in the [README](../README.md#keyboard-shortcuts): **Cmd+T** / **Ctrl+Shift+N** opens a tab, **Cmd+Shift+P** / **Ctrl+Shift+P**
+opens the command palette, **Cmd+Shift+T** / **Ctrl+Shift+T** cycles themes, **Cmd+F** /
 **Ctrl+Shift+F** searches, **Cmd+W** / **Ctrl+Shift+W** closes a tab, and
 **Cmd+Up/Down** / **Ctrl+Shift+Up/Down** jumps between prompts, and **Cmd** /
 **Ctrl** with **=**, **-** or **0** zooms. The sample values
 above are for macOS. Selecting tabs 1 to 9 with **Cmd** / **Ctrl** and a
 digit is a fixed binding.
 
+**Cmd+,** on macOS or **Ctrl+,** elsewhere opens Settings or focuses its
+existing window. Change `shortcut_settings` on the Clipboard page.
+A chord the config gives to one action is taken from any other action it is the
+default of, which then has none until you bind it.
+
 Copy, paste and tab cycling have their own keys, also on the **Settings →
 Clipboard** page: `shortcut_copy` and `shortcut_paste` (**Cmd+C** and
 **Cmd+V** / **Ctrl+Shift+C** and **Ctrl+Shift+V**), and
-`shortcut_next_tab` and `shortcut_previous_tab` (**Ctrl+Tab** and
-**Ctrl+Shift+Tab** everywhere). Paste works in the search bar too. A
+`shortcut_next_tab` and `shortcut_previous_tab` (**Cmd+Shift+]** and
+**Cmd+Shift+[** on macOS, written `super+shift+}` and `super+shift+{` since
+Shift makes the brackets braces; **Ctrl+Tab** and **Ctrl+Shift+Tab** elsewhere).
+To keep Ctrl+Tab on macOS, set `shortcut_next_tab = "ctrl+tab"`. Paste works in the search bar too. A
 chord bound to one of them no longer reaches the program, and the old one
 does again: `shortcut_paste = "shift+insert"` frees **Ctrl+Shift+V**.
 
-`shortcut_quick_select` (**Ctrl+Shift+Space** everywhere) labels the URLs,
+`shortcut_quick_select` (**Cmd+Shift+Space** / **Ctrl+Shift+Space**) labels the URLs,
 paths, commit hashes and IPv4 addresses on the focused pane's screen with
 one or two letters, those nearest the bottom first and the same text with
 the same label. Typing a label copies its text; ending it with a capital

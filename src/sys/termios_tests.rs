@@ -42,11 +42,25 @@ fn backspace_is_del_and_erases_one_character() {
 	assert_eq!(line(b"ab\x08\n"), erased);
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 #[test]
 fn backspace_erases_a_whole_utf8_character() {
 	assert_eq!(line("aé\x7f\n".as_bytes()), b"a\n");
 	assert_eq!(line("x😀\x7f\x7f\n".as_bytes()), b"\n");
+	// Three bytes, and only the last character of several.
+	assert_eq!(line("한글\x7f\n".as_bytes()), "한\n".as_bytes());
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+#[test]
+fn the_kernel_keeps_the_utf8_flag_on_a_new_pty() {
+	let (_keyboard, program) = pair();
+	assert_ne!(IUTF8, 0, "this system has IUTF8");
+	assert_ne!(get(&program).unwrap().c_iflag & IUTF8, 0);
+	// Turned off by hand, the defaults turn it back on.
+	let mut plain = get(&program).unwrap();
+	plain.c_iflag &= !IUTF8;
+	assert_ne!(sane(plain).c_iflag & IUTF8, 0);
 }
 
 #[test]

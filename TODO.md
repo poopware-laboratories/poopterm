@@ -289,8 +289,8 @@ least as fast.
     `cgroup.procs`, or is created there with `clone3(CLONE_INTO_CGROUP)`, so
     nothing the shell starts escapes its group: the gap of today's
     after-the-fact move goes to zero.
-  - **Done: termios defaults** (`src/pty/termios.rs`). `IUTF8` where the
-    libc crate has it (Linux, macOS; not FreeBSD yet), DEL as erase, the
+  - **Done: termios defaults** (`src/sys/termios.rs`). `IUTF8` (Linux, macOS,
+    and FreeBSD 14 and later), DEL as erase, the
     usual control characters, line editing, `\n` out as `\r\n` and 38400
     baud, applied to every pair `device::open` makes.
   - **Done: window size in cells and pixels** (`src/pty/size.rs`).
