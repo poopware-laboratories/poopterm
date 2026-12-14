@@ -65,3 +65,6 @@ rust-project.json
 # Python benchmark and release-tool bytecode
 __pycache__/
 *.pyc
+# nix build output links
+/result
+/result-*

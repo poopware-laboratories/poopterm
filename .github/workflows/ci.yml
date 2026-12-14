@@ -553,6 +553,36 @@ jobs:
           poopterm --version
           infocmp xterm-poopterm >/dev/null
 
+  # The Nix flake on both Linux architectures: `nix flake check` builds the
+  # package as it ships (fat LTO, PGO, BOLT) with its install check, runs
+  # the tests, clippy and rustfmt in the sandbox, and checks the Nix files'
+  # formatting; then the package is run and its terminfo entry read.
+  nix:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes: keep the token out of .git/config.
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # flake.lock must already hold every input: a flake that needs
+      # updating to evaluate fails here instead of fetching something new.
+      - name: Check the flake
+        run: nix flake check -L --no-update-lock-file
+
+      - name: Run the Nix package
+        run: |
+          nix build -L --no-update-lock-file
+          ./result/bin/poopterm --version
+          TERMINFO_DIRS=$PWD/result/share/terminfo nix shell --inputs-from . nixpkgs#ncurses -c infocmp xterm-poopterm >/dev/null
+
   # The workflows and the scripts: actionlint checks the workflows' syntax,
   # expressions and job graph, and runs shellcheck on every `run:` script;
   # shellcheck checks the repository's shell scripts, and ruff its Python
@@ -599,7 +629,7 @@ jobs:
   # here, and a skipped or cancelled one cannot pass for green.
   ci-passed:
     name: CI passed
-    needs: [check, lint, macos, ios, freebsd, alpine, debian-package, debian-package-arm, debian-package-armhf, fedora-package, arch-package]
+    needs: [check, lint, macos, ios, freebsd, alpine, debian-package, debian-package-arm, debian-package-armhf, fedora-package, arch-package, nix]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
