@@ -1,0 +1,52 @@
+name: Update flake.lock
+
+# Moves the Nix flake's inputs (nixpkgs and rust-overlay) to their newest
+# commits once a week, in a pull request titled `build(nix): update
+# flake.lock`. Checked here with `nix flake check` before the pull request
+# opens.
+#
+# A pull request opened with GITHUB_TOKEN starts no workflows, so CI does
+# not run on it by itself: close and reopen it (or push to it) to start
+# CI, whose `CI passed` check the ruleset requires before it can merge.
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - name: Update the inputs
+        run: nix flake update
+
+      - name: Check the updated flake
+        run: nix flake check -L --no-update-lock-file
+
+      - name: Open the pull request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          branch: build/flake-update
+          delete-branch: true
+          add-paths: flake.lock
+          commit-message: "build(nix): update flake.lock"
+          title: "build(nix): update flake.lock"
+          body: |
+            The weekly move of the Nix flake's inputs to their newest commits,
+            checked with `nix flake check` before this pull request opened.
+
+            CI does not start on pull requests opened by this workflow: close
+            and reopen it to run CI.

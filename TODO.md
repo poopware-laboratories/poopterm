@@ -106,13 +106,6 @@ packaging files through `scripts/release.py`, in the release commit.
   with our own script, have `release.py` rename the ebuild per release,
   and build and install it in a `gentoo/stage3` CI job. The nightly
   toolchain is the hard part: Portage's Rust is stable only.
-- **Nix flake.** A `flake.nix` with a `packages.default` built by
-  `rustPlatform.buildRustPackage` from `Cargo.lock` (no vendor hash to
-  bump), a nightly toolchain from a pinned overlay, the display libraries
-  winit loads added to the runtime path (`patchelf --add-rpath`, since
-  NixOS has no global library path), and a `devShell`. CI runs
-  `nix build` and `nix flake check`; a scheduled job updates `flake.lock`
-  through a pull request.
 - **AUR.** Publish `packaging/arch/PKGBUILD` (with a generated `.SRCINFO`)
   to the AUR from the release job, with its own deploy key.
 

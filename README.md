@@ -126,6 +126,39 @@ makepkg -si
 </details>
 
 <details>
+<summary><b>NixOS and Nix</b> (flake)</summary>
+
+The flake builds for x86-64 and arm64 Linux with the nightly toolchain the
+repository pins, and ships what the releases ship: fat LTO, profile-guided
+optimization trained on the benchmark corpus, and BOLT. That means three
+builds and two training runs, so expect it to take a while; the plain LTO
+build is `.#poopterm-plain`.
+
+```sh
+nix run github:poopware-laboratories/poopterm
+nix profile install github:poopware-laboratories/poopterm
+```
+
+On NixOS, add the flake as an input and the package to the system, so the
+terminfo entry lands in `/etc/terminfo`, where root, `sudo` and Poopterm
+itself find it:
+
+```nix
+# flake.nix
+inputs.poopterm.url = "github:poopware-laboratories/poopterm";
+
+# configuration.nix
+environment.systemPackages = [ inputs.poopterm.packages.${pkgs.system}.default ];
+```
+
+`overlays.default` adds `pkgs.poopterm` instead. Installed only in a user
+profile, Poopterm does not see its terminfo entry and gives shells
+`TERM=xterm-256color`. `nix develop` opens a shell with the toolchain,
+clippy, rust-analyzer and the tools the checks run.
+
+</details>
+
+<details>
 <summary><b>Linux and FreeBSD</b> from source, system-wide</summary>
 
 `scripts/install.sh` builds with cargo as you, then asks for root (sudo or

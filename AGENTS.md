@@ -29,17 +29,19 @@ cargo test --release -- --ignored --nocapture parser_throughput   # parser bench
 ```
 
 - Toolchain: a dated **nightly** (`nightly-YYYY-MM-DD`, pinned by
-  `rust-toolchain.toml`) for `portable_simd`. CI, the packages and the
-  Homebrew formula all build with it. Move the date in a pull request of its
-  own (`build(toolchain): move to nightly-…`); CI's Rust caches start over
-  with each new pin.
+  `rust-toolchain.toml`) for `portable_simd`. CI, the packages, the
+  Homebrew formula and the Nix flake all build with it. Move the date in a
+  pull request of its own (`build(toolchain): move to nightly-…`), with
+  `nix flake update rust-overlay` so the flake knows the new nightly; CI's
+  Rust caches start over with each new pin.
 - Formatting: hard tabs, width 100 (`rustfmt.toml`). Always run `cargo fmt`.
 - Linux build deps: `pkg-config libx11-dev libxkbcommon-dev libwayland-dev`.
 - CI (`.github/workflows/ci.yml`) runs fmt, test and clippy (including
   clippy for FreeBSD) on Linux; test and clippy in one macOS job and the
   iOS app (a fat LTO release build) in another, side by side; release
-  builds in the Debian (amd64, arm64 and armhf), Fedora and Arch package jobs; and the tests and a
-  debug build in a FreeBSD VM and on Alpine (musl). All must
+  builds in the Debian (amd64, arm64 and armhf), Fedora and Arch package jobs; `nix flake check` (the PGO and BOLT
+  package, tests, clippy, rustfmt) on x86-64 and arm64; and the tests and
+  a debug build in a FreeBSD VM and on Alpine (musl). All must
   pass: the ruleset requires `CI passed`, which waits for every job.
 - **Platform-gated code** (`#[cfg(target_os = ...)]`) is not compiled on your
   host. Before committing such changes, check the other targets too:
