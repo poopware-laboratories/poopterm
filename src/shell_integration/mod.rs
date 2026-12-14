@@ -12,6 +12,8 @@ mod host_tests;
 pub(crate) mod inject;
 mod markers;
 #[cfg(test)]
+mod nushell_tests;
+#[cfg(test)]
 mod tests;
 
 use std::path::PathBuf;
@@ -45,8 +47,9 @@ pub(crate) fn script(shell: &str) -> Result<&'static str, String> {
 		"zsh" => Ok(include_str!("../../shell-integration/zsh.zsh")),
 		"bash" => Ok(include_str!("../../shell-integration/bash.sh")),
 		"fish" => Ok(include_str!("../../shell-integration/fish.fish")),
+		"nu" | "nushell" => Ok(include_str!("../../shell-integration/nushell.nu")),
 		_ => Err(format!(
-			"unsupported shell: {shell}; choose zsh, bash, or fish"
+			"unsupported shell: {shell}; choose zsh, bash, fish, or nu"
 		)),
 	}
 }

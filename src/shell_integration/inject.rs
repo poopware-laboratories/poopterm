@@ -6,6 +6,8 @@
 //! - fish: a `vendor_conf.d` script found through `XDG_DATA_DIRS`, which
 //!   removes its directory from `XDG_DATA_DIRS` again.
 //! - bash: `--rcfile` loads login startup files and then the hooks.
+//! - nushell: a vendor autoload script found through `XDG_DATA_DIRS`, run
+//!   after `config.nu`, which removes its directory again as fish's does.
 use std::{ffi::OsString, fs, io, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +15,7 @@ pub(crate) enum Shell {
 	Zsh,
 	Fish,
 	Bash,
+	Nu,
 	Other,
 }
 
@@ -23,6 +26,7 @@ impl Shell {
 			Some("zsh") => Self::Zsh,
 			Some("fish") => Self::Fish,
 			Some("bash") => Self::Bash,
+			Some("nu") => Self::Nu,
 			_ => Self::Other,
 		}
 	}
@@ -46,6 +50,11 @@ pub(crate) fn install_scripts(dir: &Path) -> io::Result<()> {
 			dir.join("bash/rcfile.sh"),
 			include_str!("../../shell-integration/bash-loader.sh").to_owned()
 				+ include_str!("../../shell-integration/bash.sh"),
+		),
+		(
+			dir.join("nu/nushell/vendor/autoload/poopterm.nu"),
+			include_str!("../../shell-integration/nushell-loader.nu").to_owned()
+				+ include_str!("../../shell-integration/nushell.nu"),
 		),
 	] {
 		if fs::read_to_string(&path).is_ok_and(|current| current == contents) {
@@ -72,22 +81,31 @@ pub(crate) fn injection_env(
 			}
 			env
 		}
-		Shell::Fish => {
-			let data = dir.join("fish").into_os_string();
-			let mut dirs = data.clone();
-			dirs.push(":");
-			dirs.push(lookup("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()));
-			vec![
-				("XDG_DATA_DIRS".to_owned(), dirs),
-				("POOPTERM_FISH_DATA_DIR".to_owned(), data),
-			]
-		}
+		Shell::Fish => data_dir_first(dir.join("fish"), "POOPTERM_FISH_DATA_DIR", lookup),
+		Shell::Nu => data_dir_first(dir.join("nu"), "POOPTERM_NU_DATA_DIR", lookup),
 		Shell::Bash => vec![(
 			"POOPTERM_BASH_RCFILE".to_owned(),
 			dir.join("bash/rcfile.sh").into_os_string(),
 		)],
 		Shell::Other => Vec::new(),
 	}
+}
+
+/// Puts `data` first in `XDG_DATA_DIRS`, and names it in `marker` for the
+/// loader that takes it out again.
+fn data_dir_first(
+	data: std::path::PathBuf,
+	marker: &str,
+	lookup: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(String, OsString)> {
+	let data = data.into_os_string();
+	let mut dirs = data.clone();
+	dirs.push(":");
+	dirs.push(lookup("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()));
+	vec![
+		("XDG_DATA_DIRS".to_owned(), dirs),
+		(marker.to_owned(), data),
+	]
 }
 
 /// Prepares automatic loading for `shell_path` per the `shell_integration`

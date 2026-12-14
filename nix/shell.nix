@@ -23,6 +23,8 @@ pkgs.mkShell {
     pkgs.ruff
     pkgs.actionlint
     pkgs.nixfmt
+    # The shell integration tests run nushell, and skip without it.
+    pkgs.nushell
   ];
 
   # cargo run and the tests open the display libraries the package puts on

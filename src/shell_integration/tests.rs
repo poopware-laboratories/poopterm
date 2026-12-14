@@ -124,10 +124,10 @@ fn bash_percent_encodes_unsafe_directory_bytes() {
 }
 
 /// A scratch directory removed on drop.
-struct Scratch(std::path::PathBuf);
+pub(super) struct Scratch(pub(super) std::path::PathBuf);
 
 impl Scratch {
-	fn new(name: &str) -> Self {
+	pub(super) fn new(name: &str) -> Self {
 		let dir = std::env::temp_dir().join(format!("poopterm-inject-{}-{name}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&dir);
 		std::fs::create_dir_all(&dir).unwrap();

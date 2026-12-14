@@ -392,9 +392,9 @@ Poopterm's hooks report command start/exit and the current working directory.
 They power prompt jumps, "Copy last command output", and a tab marker (plus a window attention request) when a
 command of 10 s or more finishes while you are not looking.
 
-**zsh, fish, and bash load them automatically**, without editing your startup files
-(zsh through a temporary `ZDOTDIR` that then restores yours, fish through
-`XDG_DATA_DIRS`, bash through `--rcfile`). Bash's loader reads `/etc/profile`
+**zsh, fish, bash and nushell load them automatically**, without editing your
+startup files (zsh through a temporary `ZDOTDIR` that then restores yours, fish
+and nushell through `XDG_DATA_DIRS`, bash through `--rcfile`). Bash's loader reads `/etc/profile`
 and the first available login profile before installing hooks, or `.bashrc`
 when no login profile exists. Bash ignores `--rcfile` with `-l`, so this shell
 is interactive but does not set bash's `login_shell` flag. Set `shell_integration = "off"` in `config.toml` to disable
@@ -404,6 +404,15 @@ remote hosts rarely have Poopterm's terminfo entry; set
 (its `mark-prompt` feature), so there the fish hook only reports the
 directory.
 
+Nushell marks prompts and commands and reports the directory itself (as
+`$env.config.shell_integration` sets, on by default), so its hook only adds
+the command line, with OSC 633 E. It loads from nushell's vendor autoload
+directories, after `config.nu` (a nushell with `$nu.vendor-autoload-dirs`;
+older ones need it added by hand, as below). Instead of wrapping `ssh`, which
+would replace an `ssh` command you define in `config.nu`, it sets
+`TERM=xterm-256color` while a command line that runs `ssh` runs, and restores it
+at the next prompt; nothing else, `SSH_AUTH_SOCK` included, changes.
+
 To install the hooks by hand, review the output and append it to
 the startup file for the shell you use:
 
@@ -411,6 +420,7 @@ the startup file for the shell you use:
 poopterm --print-shell-integration zsh >> ~/.zshrc
 poopterm --print-shell-integration bash >> ~/.bashrc
 poopterm --print-shell-integration fish >> ~/.config/fish/config.fish
+poopterm --print-shell-integration nu | save --append $nu.config-path
 ```
 
 Use only the command matching your shell. Restart the shell after adding it.

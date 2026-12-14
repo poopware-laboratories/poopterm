@@ -110,7 +110,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> Result<Command, S
 			Some(other) => return Err(unknown("terminfo entry", other, &["full", "small"])),
 		}),
 		"--print-shell-integration" => Command::ShellIntegration(args.next().ok_or(
-			"--print-shell-integration needs a shell: zsh, bash or fish\n\
+			"--print-shell-integration needs a shell: zsh, bash, fish or nu\n\
 			 For example: `poopterm --print-shell-integration zsh >> ~/.zshrc`",
 		)?),
 		"--benchmark" => Command::Benchmark(args.collect()),

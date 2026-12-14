@@ -68,7 +68,9 @@ fn shell_integration_needs_a_shell_and_names_the_choices() {
 	let run = poopterm(&["--print-shell-integration"]);
 	assert_eq!(run.status.code(), Some(1));
 	let error = text(&run.stderr);
-	assert!(error.starts_with("error: --print-shell-integration needs a shell: zsh, bash or fish\n"));
+	assert!(
+		error.starts_with("error: --print-shell-integration needs a shell: zsh, bash, fish or nu\n")
+	);
 	assert!(error.contains("poopterm --print-shell-integration zsh >> ~/.zshrc"));
 	let run = poopterm(&["--print-shell-integration", "tcsh"]);
 	assert_eq!(run.status.code(), Some(1));
@@ -81,7 +83,7 @@ fn shell_integration_needs_a_shell_and_names_the_choices() {
 
 #[test]
 fn shell_integration_prints_each_shells_hooks() {
-	for shell in ["zsh", "bash", "fish"] {
+	for shell in ["zsh", "bash", "fish", "nu"] {
 		let run = poopterm(&["--print-shell-integration", shell]);
 		assert!(run.status.success(), "{shell}");
 		assert!(
