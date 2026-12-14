@@ -34,7 +34,9 @@ The one part that is not a port is the PTY. ConPTY is not a PTY:
   installed.
 - A new tab runs `$SHELL` when it names one that exists, else PowerShell
   when installed (there both `ls` and `dir` list a directory; `cmd.exe`
-  knows only `dir`), else `%COMSPEC%`.
+  knows only `dir`), else `%COMSPEC%`. PowerShell and `cmd.exe` start with
+  no arguments: neither has a login-shell flag, and PowerShell reads `-l`
+  as a command name and exits.
 
 ## Workstreams
 
