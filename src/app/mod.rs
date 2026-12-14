@@ -12,7 +12,12 @@ mod closing;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod decorations;
 mod draw;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 mod draw_gpu;
 mod draw_panes;
 mod draw_tabs;
@@ -20,7 +25,12 @@ mod draw_vertical_tabs;
 mod effects;
 mod frame_pacer;
 mod frame_stats;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 mod gpu;
 mod handler;
 mod hints;

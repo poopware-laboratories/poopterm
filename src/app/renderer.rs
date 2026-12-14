@@ -2,7 +2,12 @@
 //! (Vulkan on Linux and FreeBSD, Metal on macOS), else the software
 //! backend, whose frames our own presenter shows on Wayland and softbuffer
 //! elsewhere.
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 use super::gpu::Gpu;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use super::wayland;
@@ -22,7 +27,12 @@ use std::num::NonZeroU32;
 
 pub(super) enum Renderer {
 	Software(Software),
-	#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 	Gpu(Box<Gpu>),
 }
 
@@ -199,7 +209,8 @@ impl Renderer {
 		let gpu_here = cfg!(any(
 			target_os = "linux",
 			target_os = "freebsd",
-			target_vendor = "apple"
+target_vendor = "apple",
+windows
 		));
 		let failure = gpu_failure.map(|(_, error)| error.as_str());
 		Ok((selected.value, started(selected.backend, failure, gpu_here)))
@@ -220,7 +231,12 @@ impl Renderer {
 	pub(super) fn gpu_time(&self) -> Option<std::time::Duration> {
 		match self {
 			Self::Software(_) => None,
-			#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 			Self::Gpu(gpu) => gpu.gpu_time(),
 		}
 	}
@@ -231,19 +247,34 @@ impl Renderer {
 	pub(super) fn facts(&self) -> Option<crate::gpu::facts::GpuFacts> {
 		match self {
 			Self::Software(_) => None,
-			#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 			Self::Gpu(gpu) => Some(gpu.facts()),
 		}
 	}
 	// pr-check: end window glue
 
 	// pr-check: window glue: the GPU draws in a real window's surface
-	#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 	fn gpu(window: &Arc<Window>, preference: RendererPreference) -> Result<Self, String> {
 		Gpu::new(window, preference).map(|gpu| Self::Gpu(Box::new(gpu)))
 	}
 
-	#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple")))]
+#[cfg(not(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+)))]
 	fn gpu(_: &Arc<Window>, _: RendererPreference) -> Result<Self, String> {
 		Err("not available on this system yet".to_owned())
 	}
@@ -251,7 +282,12 @@ impl Renderer {
 
 	/// The software renderer, for a window whose GPU failed with `error`.
 	// pr-check: window glue: hands a real window from its failed GPU to softbuffer
-	#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 	pub(super) fn after_gpu(gpu: Box<Gpu>, error: &str) -> Result<Self, String> {
 		let window = gpu.window().clone();
 		// Its swapchain goes before software presents in the window.
@@ -269,7 +305,12 @@ impl Renderer {
 	pub(super) fn after_presenter(self, error: &str) -> Result<Self, String> {
 		match self {
 			Self::Software(software) => software.fallback(error).map(Self::Software),
-			#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 			gpu @ Self::Gpu(_) => Ok(gpu),
 		}
 	}
@@ -279,7 +320,7 @@ impl Renderer {
 		match self {
 			Self::Software(software) => software.resize(width, height),
 			// The GPU makes its swapchain at the size of each frame.
-			#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+			#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 			Self::Gpu(_) => {}
 			// Metal's layer takes the scale with the size, as a move to
 			// another display changes both.
@@ -300,7 +341,12 @@ impl Renderer {
 		match self {
 			Self::Software(software) => software.present(pixels, width, bands, damage_only),
 			// The GPU shows its frames as it draws them.
-			#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 			Self::Gpu(_) => Shown::Done,
 		}
 	}

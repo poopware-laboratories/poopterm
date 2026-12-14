@@ -2,6 +2,8 @@
 //! driver of `driver_tests`, opened, made to fail, and what it recorded, or
 //! on the Vulkan of a machine to open one with; and headless on the
 //! system's Vulkan.
+// Calls the fake driver; docs/unsafe.md lists the test-only blocks.
+#![allow(unsafe_code)]
 use super::{
 	choose::{GRAPHICS, Kind},
 	driver_tests::{finish, install, with},

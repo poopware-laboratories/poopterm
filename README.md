@@ -23,9 +23,10 @@ the kernel's PTY itself delivers on 13 of 17 workloads; see
 [performance](docs/performance.md). It runs on Linux, macOS and FreeBSD,
 on [Linux phones](#linux-phones-and-tablets), and on
 [iPhone and iPad](#iphone-and-ipad) as a sideloaded app.
-Native Windows support is planned: shells will run in a ConPTY and the
-software renderer will draw the window, with the POSIX path unchanged; see
-[Windows](docs/windows.md). Until then, Windows users run the Linux build
+Native Windows support is implemented and under verification: shells run
+in a ConPTY, the software renderer draws the window (Vulkan too, where a
+loader is installed), and the POSIX path is unchanged; see
+[Windows](docs/windows.md). Windows users can also run the Linux build
 inside WSL2, with WSLg to show its window.
 Terminal compatibility is growing and is not yet a complete xterm
 implementation; see [protocols and compatibility](docs/protocols.md).

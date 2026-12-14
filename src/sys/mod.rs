@@ -4,9 +4,13 @@
 //!
 //! The PTY and process modules have one implementation per platform: POSIX
 //! `fork`/`exec` and a PTY pair on Unix, ConPTY and `CreateProcessW` on
-//! Windows. Everything else here is either shared or Unix-only.
+//! Windows. Everything else here is either shared or Unix-only, except
+//! `dl`, which has one implementation per platform too.
 #[cfg(unix)]
 pub(crate) mod command;
+pub(crate) mod dl;
+#[cfg(windows)]
+#[path = "dl_windows.rs"]
 pub(crate) mod dl;
 #[cfg(unix)]
 pub(crate) mod exits;

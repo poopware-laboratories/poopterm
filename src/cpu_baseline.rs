@@ -94,6 +94,23 @@ static CHECK_FIRST: extern "C" fn() = {
 	first
 };
 
+/// The Windows form of [`CHECK_FIRST`]: a CRT initializer in `.CRT$XIA`,
+/// which the linker runs before mimalloc's, in `.CRT$XIB`, so an older CPU
+/// is refused before the allocator's initializer runs (it is compiled for
+/// x86-64-v2 like the rest). Not in tests. `docs/unsafe.md` lists it.
+#[cfg(all(target_arch = "x86_64", windows, not(test)))]
+#[used]
+// SAFETY: a plain function pointer in `.CRT$XIA`, which the CRT startup
+// calls once, single-threaded, before `main`; the linker orders the
+// `.CRT$XI*` sections by name, and mimalloc's initializer is in `.CRT$XIB`.
+#[unsafe(link_section = ".CRT$XIA")]
+static CHECK_FIRST_WINDOWS: extern "system" fn() = {
+	extern "system" fn first() {
+		check();
+	}
+	first
+};
+
 #[cfg(test)]
 #[path = "cpu_baseline_tests.rs"]
 mod tests;

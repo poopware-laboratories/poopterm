@@ -66,10 +66,6 @@ pub(crate) fn differing(drawn: &[u32], painted: &[u32], layers: &[u32]) -> usize
 /// Draws every scene with a pen of `atlas` (side, pages), which `drawn`
 /// draws on the GPU and reads back, and says which differ from software,
 /// and by how many pixels.
-#[cfg_attr(
-	windows,
-	expect(dead_code, reason = "the GPU backends' tests do not build on Windows")
-)]
 pub(crate) fn unlike_software<E>(
 	atlas: (usize, usize),
 	mut drawn: impl FnMut(&mut QuadPen) -> Result<Vec<u32>, E>,
@@ -114,23 +110,11 @@ pub(crate) fn unlike_software<E>(
 
 /// The wallpaper's border, narrower than the grid's origin so the grid's
 /// first column and row sit over the wallpaper, and its color.
-#[cfg_attr(
-	windows,
-	expect(dead_code, reason = "the GPU backends' tests do not build on Windows")
-)]
 const BORDER: usize = 3;
-#[cfg_attr(
-	windows,
-	expect(dead_code, reason = "the GPU backends' tests do not build on Windows")
-)]
 const EDGE: u32 = 0x60_2040;
 
 /// A wallpaper for the inside of the scenes, as `Wallpaper::bitmap` makes
 /// it: opaque, and no two neighbors alike, so a texel off by one shows.
-#[cfg_attr(
-	windows,
-	expect(dead_code, reason = "the GPU backends' tests do not build on Windows")
-)]
 fn paper() -> Arc<Bitmap> {
 	let (width, height) = (SIZE.0 - 2 * BORDER, SIZE.1 - 2 * BORDER);
 	let pixels = (0..width * height)

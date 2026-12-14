@@ -121,8 +121,10 @@ plan, the ConPTY differences and the tests are in
 - Memory mappings and font discovery on Windows.
 - ConPTY: pairs, spawning, resize, exit and reaping.
 - Window and software presenter, clipboard, links, desktop paths.
-- Windows CI (tests and clippy), then the optional Vulkan surface and
-  PowerShell shell integration.
+- Windows CI (tests, clippy, a release build), the optional Vulkan Win32
+  surface, `sys::dl` and the startup CPU check: done. Still open:
+  verification with a real window and loader, PowerShell shell integration
+  and packaging (MSI/winget).
 
 ## Build and layout optimizations
 
