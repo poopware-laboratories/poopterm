@@ -264,22 +264,14 @@ impl Renderer {
 	// pr-check: end window glue
 
 	// pr-check: window glue: the GPU draws in a real window's surface
-	#[cfg(any(
-		target_os = "linux",
-		target_os = "freebsd",
-		target_vendor = "apple",
-		windows
-	))]
+	#[rustfmt::skip]
+	#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple", windows))]
 	fn gpu(window: &Arc<Window>, preference: RendererPreference) -> Result<Self, String> {
 		Gpu::new(window, preference).map(|gpu| Self::Gpu(Box::new(gpu)))
 	}
 
-	#[cfg(not(any(
-		target_os = "linux",
-		target_os = "freebsd",
-		target_vendor = "apple",
-		windows
-	)))]
+	#[rustfmt::skip]
+	#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple", windows)))]
 	fn gpu(_: &Arc<Window>, _: RendererPreference) -> Result<Self, String> {
 		Err("not available on this system yet".to_owned())
 	}
@@ -287,12 +279,8 @@ impl Renderer {
 
 	/// The software renderer, for a window whose GPU failed with `error`.
 	// pr-check: window glue: hands a real window from its failed GPU to softbuffer
-	#[cfg(any(
-		target_os = "linux",
-		target_os = "freebsd",
-		target_vendor = "apple",
-		windows
-	))]
+	#[rustfmt::skip]
+	#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple", windows))]
 	pub(super) fn after_gpu(gpu: Box<Gpu>, error: &str) -> Result<Self, String> {
 		let window = gpu.window().clone();
 		// Its swapchain goes before software presents in the window.
