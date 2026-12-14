@@ -26,6 +26,9 @@ mod font;
 mod font_bench;
 #[cfg(test)]
 mod font_tests;
+mod fontconfig;
+#[cfg(test)]
+mod fontconfig_tests;
 mod glyf;
 mod gsub;
 #[cfg(test)]
@@ -171,10 +174,13 @@ pub(crate) fn load_ui_font() -> Option<Font> {
 
 /// The installed fonts, from the cache in `$XDG_CACHE_HOME/poopterm`.
 pub(crate) fn system_fonts() -> db::Cache {
+	let home = crate::config::home_dir();
+	let fontconfig = fontconfig::system_dirs(home.as_deref(), |name| env::var_os(name));
 	let roots = font_roots(
-		crate::config::home_dir().map(Into::into),
+		home.map(Into::into),
 		env::var_os("XDG_DATA_HOME"),
 		env::var_os("XDG_DATA_DIRS"),
+		fontconfig,
 	);
 	match cache_dir() {
 		Some(dir) => db::load(&roots, &dir.join("fonts.db")),
@@ -182,12 +188,15 @@ pub(crate) fn system_fonts() -> db::Cache {
 	}
 }
 
-/// Font directories: `fonts` in each XDG data directory, then the macOS and
-/// legacy (`~/.fonts`) locations.
+/// Font directories: `fonts` in each XDG data directory, then those
+/// fontconfig's configuration names, then the macOS and legacy (`~/.fonts`)
+/// locations. A directory inside another one is dropped, since scanning
+/// that one covers it.
 fn font_roots(
 	home: Option<OsString>,
 	data_home: Option<OsString>,
 	data_dirs: Option<OsString>,
+	fontconfig: Vec<PathBuf>,
 ) -> Vec<PathBuf> {
 	let home = home.map(PathBuf::from);
 	let data_dirs = data_dirs.filter(|dirs| !dirs.is_empty());
@@ -199,6 +208,7 @@ fn font_roots(
 	.chain(xdg_base(data_home, home.as_deref(), ".local/share"))
 	.filter(|dir| dir.is_absolute())
 	.map(|dir| dir.join("fonts"))
+	.chain(fontconfig)
 	.collect();
 	roots.extend(["/Library/Fonts", "/System/Library/Fonts"].map(PathBuf::from));
 	if let Some(home) = home {
@@ -206,6 +216,12 @@ fn font_roots(
 	}
 	let mut seen = std::collections::HashSet::new();
 	roots.retain(|dir| seen.insert(dir.clone()));
+	let all = roots.clone();
+	roots.retain(|dir| {
+		!all
+			.iter()
+			.any(|other| other != dir && dir.starts_with(other))
+	});
 	roots
 }
 
@@ -298,6 +314,7 @@ mod tests {
 			Some("/h".into()),
 			Some("/data".into()),
 			Some("/a:relative::/usr/share".into()),
+			Vec::new(),
 		);
 		for dir in ["/a/fonts", "/usr/share/fonts", "/data/fonts", "/h/.fonts"] {
 			assert!(roots.contains(&PathBuf::from(dir)), "{dir} in {roots:?}");
@@ -310,7 +327,7 @@ mod tests {
 				.collect::<std::collections::BTreeSet<_>>()
 				.len()
 		);
-		let defaults = font_roots(Some("/h".into()), None, None);
+		let defaults = font_roots(Some("/h".into()), None, None, Vec::new());
 		for dir in [
 			"/usr/share/fonts",
 			"/usr/local/share/fonts",
@@ -321,5 +338,61 @@ mod tests {
 				"{dir} in {defaults:?}"
 			);
 		}
+	}
+
+	#[test]
+	fn fontconfig_directories_follow_the_xdg_ones_without_repeats() {
+		let fontconfig = [
+			"/nix/store/abc-inter",
+			"/usr/share/fonts",
+			"/h/.fonts",
+			"/nix/store/def-noto",
+		]
+		.map(PathBuf::from)
+		.to_vec();
+		let roots = font_roots(
+			Some("/h".into()),
+			None,
+			Some("/usr/share".into()),
+			fontconfig,
+		);
+		let at = |dir: &str| roots.iter().position(|root| root == Path::new(dir));
+		assert_eq!(at("/usr/share/fonts"), Some(0), "{roots:?}");
+		assert_eq!(at("/h/.local/share/fonts"), Some(1), "{roots:?}");
+		assert_eq!(at("/nix/store/abc-inter"), Some(2), "{roots:?}");
+		assert_eq!(at("/h/.fonts"), Some(3), "{roots:?}");
+		assert_eq!(at("/nix/store/def-noto"), Some(4), "{roots:?}");
+		let count = |dir: &str| roots.iter().filter(|root| *root == Path::new(dir)).count();
+		assert_eq!((count("/usr/share/fonts"), count("/h/.fonts")), (1, 1));
+	}
+
+	#[test]
+	fn directories_inside_another_root_are_not_scanned_twice() {
+		let fontconfig = [
+			"/usr/share/fonts/truetype",
+			"/usr/share/fonts-extra",
+			"/h/.fonts/nerd",
+		]
+		.map(PathBuf::from)
+		.to_vec();
+		let roots = font_roots(
+			Some("/h".into()),
+			None,
+			Some("/usr/share".into()),
+			fontconfig,
+		);
+		let has = |dir: &str| roots.contains(&PathBuf::from(dir));
+		assert!(!has("/usr/share/fonts/truetype"), "{roots:?}");
+		assert!(!has("/h/.fonts/nerd"), "{roots:?}");
+		// A trailing slash names the same directory.
+		let slashed = vec![PathBuf::from("/usr/share/fonts/"), "/opt/fonts/".into()];
+		let slashed = font_roots(None, None, Some("/usr/share".into()), slashed);
+		assert_eq!(
+			slashed[..2],
+			[PathBuf::from("/usr/share/fonts"), "/opt/fonts".into()]
+		);
+		// A shared name prefix is not nesting.
+		assert!(has("/usr/share/fonts-extra"), "{roots:?}");
+		assert!(has("/usr/share/fonts") && has("/h/.fonts"), "{roots:?}");
 	}
 }
