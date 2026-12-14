@@ -78,6 +78,13 @@ fn the_c0_keys_send_the_specifications_legacy_bytes() {
 	];
 	for (key, row) in table {
 		for (mods, expected) in mods.iter().zip(row) {
+			// Alt+Tab (with or without Shift) is the system's on Windows:
+			// nothing is sent there.
+			let expected: Vec<u8> = if cfg!(windows) && key == NamedKey::Tab && mods.alt {
+				Vec::new()
+			} else {
+				expected.to_vec()
+			};
 			assert_eq!(
 				sent(0, &Key::Named(key), *mods),
 				expected,

@@ -27,7 +27,7 @@ mod font_bench;
 #[cfg(test)]
 mod font_tests;
 mod fontconfig;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod fontconfig_tests;
 mod glyf;
 mod gsub;
@@ -359,6 +359,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn fontconfig_directories_follow_the_xdg_ones_without_repeats() {
 		let fontconfig = [
@@ -385,6 +386,7 @@ mod tests {
 		assert_eq!((count("/usr/share/fonts"), count("/h/.fonts")), (1, 1));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn directories_inside_another_root_are_not_scanned_twice() {
 		let fontconfig = [

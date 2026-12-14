@@ -15,6 +15,7 @@ use super::{
 	},
 	types::RawPhysicalDevice,
 };
+use crate::render::translucency::PER_PIXEL;
 use std::rc::Rc;
 
 pub(super) const BGRA: SurfaceFormat = SurfaceFormat {
@@ -157,7 +158,7 @@ fn a_mesa_wayland_surface_plans_mailbox_bgra_at_the_windows_size() {
 		images: 4,
 		transform: 1,
 		// A window drawn per pixel takes the pre-multiplied alpha offered.
-		alpha: PRE_MULTIPLIED,
+		alpha: if PER_PIXEL { PRE_MULTIPLIED } else { OPAQUE },
 	};
 	assert_eq!(made, Ok(expected));
 	let driver = finish();
@@ -195,7 +196,7 @@ fn what_the_driver_reports_reaches_the_plan() {
 		images: 2,
 		transform: 1,
 		// A window drawn per pixel takes the pre-multiplied alpha offered.
-		alpha: PRE_MULTIPLIED,
+		alpha: if PER_PIXEL { PRE_MULTIPLIED } else { OPAQUE },
 	};
 	assert_eq!(made, expected);
 	finish();

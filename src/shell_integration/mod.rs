@@ -11,7 +11,7 @@ mod fish_tests;
 mod host_tests;
 pub(crate) mod inject;
 mod markers;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod nushell_tests;
 #[cfg(all(test, unix))]
 mod tests;
