@@ -50,7 +50,7 @@ pub(super) const SHORTCUT_ROWS: [(ShortcutAction, usize); 10] = rows(ShortcutAct
 /// The pane shortcuts' rows, spaced as the Shortcuts page's.
 pub(super) const PANE_ROWS: [(ShortcutAction, usize); 8] = rows(ShortcutAction::PANES);
 /// The clipboard and tab cycling shortcuts' rows, spaced the same.
-pub(super) const CLIPBOARD_ROWS: [(ShortcutAction, usize); 5] = rows(ShortcutAction::CLIPBOARD);
+pub(super) const CLIPBOARD_ROWS: [(ShortcutAction, usize); 6] = rows(ShortcutAction::CLIPBOARD);
 
 /// `actions` with the tops of their rows, 44 logical pixels apart.
 const fn rows<const N: usize>(actions: [ShortcutAction; N]) -> [(ShortcutAction, usize); N] {

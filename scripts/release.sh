@@ -54,7 +54,7 @@ else
 fi
 # Look the release up first, drafts included (the tag endpoint omits them);
 # API failures must stop publication. State is none, draft or published,
-# then whether this version's Debian and RPM packages and iOS app are attached.
+# then whether this version's packages and iOS app are attached.
 gh api "repos/${GH_REPO}/releases?per_page=100" > "$work/releases.json"
 read -r state deb rpm _ < <(python3 scripts/release.py --state "$version" < "$work/releases.json")
 # A rerun of a finished release has nothing left to do.
@@ -91,9 +91,10 @@ fi
 if [[ $rpm == no ]]; then
   gh release upload "v${version}" "${rpms[0]}" --clobber
 fi
-# The release stays a draft until scripts/release-ios.sh, on macOS, attaches
-# the iOS app and publishes it; this run hands it the version.
+# The release stays a draft until scripts/release-arm64.sh, on arm64 Linux,
+# attaches the arm64 package, and scripts/release-ios.sh, on macOS, the iOS
+# app and publishes it; this run hands both the version.
 if [[ $state != published ]]; then
   echo "version=${version}" >> "${GITHUB_OUTPUT:-/dev/null}"
-  echo "v${version} is a draft holding its Linux packages; scripts/release-ios.sh publishes it."
+  echo "v${version} is a draft holding its x86-64 packages; scripts/release-ios.sh publishes it."
 fi

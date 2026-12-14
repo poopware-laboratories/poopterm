@@ -6,7 +6,8 @@ use std::{
 };
 
 use super::{
-	tests::{compress, sample},
+	pairs_tests::png_stream,
+	tests::{LIMIT, compress, miniz, sample},
 	zlib,
 };
 use crate::bench::corpus::Rng;
@@ -55,12 +56,20 @@ fn inflate_throughput() {
 	{
 		inputs.push((format!("{name} 1 MiB"), sample(&mut rng, kind, 1 << 20)));
 	}
+	let mut streams: Vec<(String, Vec<u8>, Vec<u8>)> = inputs
+		.into_iter()
+		.map(|(name, data)| (name, compress(&data, 6), data))
+		.collect();
+	for side in [32, 64, 128, 256] {
+		let stream = png_stream(side);
+		let data = miniz(&stream, LIMIT).unwrap();
+		streams.push((format!("png {side}x{side}"), stream, data));
+	}
 	println!(
 		"{:<20} {:>9} {:>12} {:>12}",
 		"input", "stream", "ours MB/s", "miniz MB/s"
 	);
-	for (name, data) in inputs {
-		let stream = compress(&data, 6);
+	for (name, stream, data) in streams {
 		let size = data.len();
 		assert_eq!(zlib(&stream, size, size).as_ref(), Some(&data));
 		let ours = best(size, &|| {

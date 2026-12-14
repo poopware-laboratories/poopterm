@@ -4,7 +4,9 @@ use std::simd::u8x16;
 
 use self::{
 	bits::Bits,
-	huffman::{BASE, END, INVALID, KIND, LITERAL, Table, extra, length},
+	huffman::{
+		BASE, END, INVALID, KIND, LITERAL, ONE, Table, extra, length, literals_are_common, pair,
+	},
 };
 
 mod adler;
@@ -16,13 +18,7 @@ mod huffman;
 /// header and checksum, with room for `expected` bytes allocated up front.
 /// Input after the checksum is ignored.
 pub(crate) fn zlib(data: &[u8], expected: usize, limit: usize) -> Option<Vec<u8>> {
-	let (&[method, flags], data) = data.split_first_chunk()?;
-	// Deflate with a window of 32 KiB at most, and no preset dictionary.
-	let check = u16::from_be_bytes([method, flags]) % 31;
-	if method & 0x0f != 8 || method >> 4 > 7 || check != 0 || flags & 0x20 != 0 {
-		return None;
-	}
-	let mut inflater = Inflater::new(data, expected.min(limit), limit);
+	let mut inflater = Inflater::new(zlib_body(data)?, expected.min(limit), limit);
 	inflater.run()?;
 	// The fast loop may finish a match past the limit.
 	if inflater.len > limit {
@@ -31,6 +27,28 @@ pub(crate) fn zlib(data: &[u8], expected: usize, limit: usize) -> Option<Vec<u8>
 	let checksum = inflater.bits.bytes(4)?;
 	let out = inflater.finish();
 	(adler::adler32(&out).to_be_bytes() == checksum).then_some(out)
+}
+
+/// Decompresses the first `size` bytes of a zlib stream, whatever follows
+/// them: more data, damage, or a checksum that is wrong or missing. For PNG,
+/// whose chunks have checksums of their own.
+pub(crate) fn zlib_start(data: &[u8], size: usize) -> Option<Vec<u8>> {
+	// The fast loop has room for the symbols that reach `size` to end past it.
+	let mut inflater = Inflater::new(zlib_body(data)?, size, size);
+	while inflater.len < size && inflater.block() == Some(false) {}
+	(inflater.len >= size && !inflater.bits.overrun()).then(|| {
+		inflater.len = size;
+		inflater.finish()
+	})
+}
+
+/// The DEFLATE data after a zlib header, if that is valid.
+fn zlib_body(data: &[u8]) -> Option<&[u8]> {
+	let (&[method, flags], data) = data.split_first_chunk()?;
+	// Deflate with a window of 32 KiB at most, and no preset dictionary.
+	let check = u16::from_be_bytes([method, flags]) % 31;
+	let valid = method & 0x0f == 8 && method >> 4 <= 7 && check == 0 && flags & 0x20 == 0;
+	valid.then_some(data)
 }
 
 /// Bases and extra bit counts for `N` symbols from `first` on, whose extra
@@ -70,7 +88,7 @@ fn base((base, extra): (u16, u8)) -> u32 {
 
 fn literal_or_length(symbol: usize) -> u32 {
 	match symbol {
-		0..256 => LITERAL | (symbol as u32) << 16,
+		0..256 => LITERAL | ONE | (symbol as u32) << 16,
 		256 => END,
 		257..286 => base(LENGTHS[symbol - 257]),
 		_ => INVALID,
@@ -96,8 +114,11 @@ const PERIODS: [[u8; 16]; 16] = {
 	periods
 };
 
-/// Room past the output for a whole match copied 16 bytes at a time.
-const FAST_ROOM: usize = 258 + 16;
+/// Lookups of literals per refill: their codes take 11 bits each at most.
+const LOOKUPS: usize = 4;
+/// Room past the output for the literals of one refill, then a whole match
+/// copied 16 bytes at a time.
+const FAST_ROOM: usize = 2 * LOOKUPS + 258 + 16;
 
 struct Inflater<'a> {
 	bits: Bits<'a>,
@@ -106,7 +127,7 @@ struct Inflater<'a> {
 	out: Vec<u8>,
 	len: usize,
 	limit: usize,
-	literals: Table<1024>,
+	literals: Table<2048>,
 	distances: Table<256>,
 	/// Whether the tables hold the fixed codes.
 	fixed: bool,
@@ -131,27 +152,29 @@ impl<'a> Inflater<'a> {
 	}
 
 	fn run(&mut self) -> Option<()> {
-		loop {
-			self.bits.refill().then_some(())?;
-			let header = self.bits.take(3);
-			match header >> 1 {
-				0 => self.stored()?,
-				1 => {
-					if !self.fixed {
-						self.fixed_tables();
-					}
-					self.codes()?;
+		while !self.block()? {}
+		Some(())
+	}
+
+	/// Decodes a block. Returns whether it was the last.
+	fn block(&mut self) -> Option<bool> {
+		self.bits.refill().then_some(())?;
+		let header = self.bits.take(3);
+		match header >> 1 {
+			0 => self.stored()?,
+			1 => {
+				if !self.fixed {
+					self.fixed_tables();
 				}
-				2 => {
-					self.dynamic_tables()?;
-					self.codes()?;
-				}
-				_ => return None,
+				self.codes()?;
 			}
-			if header & 1 == 1 {
-				return Some(());
+			2 => {
+				self.dynamic_tables()?;
+				self.codes()?;
 			}
+			_ => return None,
 		}
+		Some(header & 1 == 1)
 	}
 
 	fn stored(&mut self) -> Option<()> {
@@ -161,10 +184,12 @@ impl<'a> Inflater<'a> {
 			return None;
 		}
 		let bytes = self.bits.bytes(length.into())?;
-		self.reserve(bytes.len())?;
-		self.out[self.len..self.len + bytes.len()].copy_from_slice(bytes);
-		self.len += bytes.len();
-		Some(())
+		// Past the limit, the bytes before it still count for `zlib_start`.
+		let fits = &bytes[..bytes.len().min(self.limit.saturating_sub(self.len))];
+		self.reserve(fits.len())?;
+		self.out[self.len..self.len + fits.len()].copy_from_slice(fits);
+		self.len += fits.len();
+		(fits.len() == bytes.len()).then_some(())
 	}
 
 	fn fixed_tables(&mut self) {
@@ -173,6 +198,7 @@ impl<'a> Inflater<'a> {
 		lengths[256..280].fill(7);
 		// Complete codes cannot be refused.
 		self.literals.build(&lengths, literal_or_length).unwrap();
+		self.literals.pair_literals();
 		self.distances.build(&[5; 32], distance).unwrap();
 		self.fixed = true;
 	}
@@ -216,6 +242,9 @@ impl<'a> Inflater<'a> {
 		self
 			.literals
 			.build(&lengths[..literals], literal_or_length)?;
+		if literals_are_common(&lengths[..256]) {
+			self.literals.pair_literals();
+		}
 		self.distances.build(&lengths[literals..total], distance)
 	}
 
@@ -230,9 +259,10 @@ impl<'a> Inflater<'a> {
 			self.bits.consume(length(entry));
 			match entry & KIND {
 				LITERAL => {
-					self.reserve(1)?;
-					self.out[self.len] = (entry >> 16) as u8;
-					self.len += 1;
+					let count = extra(entry) as usize;
+					self.reserve(count)?;
+					self.out[self.len..self.len + 2].copy_from_slice(&pair(entry));
+					self.len += count;
 				}
 				BASE => {
 					let count = (entry >> 16) as usize + self.bits.take(extra(entry));
@@ -271,21 +301,22 @@ impl<'a> Inflater<'a> {
 			if !reader.refill() {
 				break None;
 			}
-			// Literals with codes the primary table covers skip resolving;
-			// longer ones are decoded with lengths, below.
 			let mut entry = literals.first(reader.peek());
-			// Three literals of at most 15 bits fit in one refill, and the
-			// room for a match is room for them.
-			let mut literal = 0;
-			while entry & KIND == LITERAL && literal < 3 {
+			let mut lookups = 0;
+			while entry & KIND == LITERAL && lookups < LOOKUPS {
 				reader.consume(length(entry));
-				out[at] = (entry >> 16) as u8;
-				at += 1;
-				literal += 1;
+				out[at..at + 2].copy_from_slice(&pair(entry));
+				at += extra(entry) as usize;
+				lookups += 1;
 				entry = literals.first(reader.peek());
 			}
-			if literal > 0 {
+			if lookups == LOOKUPS {
 				continue;
+			}
+			// A match needs up to 48 bits. Refilling keeps the bits `entry` was
+			// looked up with.
+			if lookups > 0 && !reader.refill() {
+				break None;
 			}
 			let entry = literals.resolve(entry, reader.peek());
 			reader.consume(length(entry));
@@ -385,6 +416,8 @@ mod gzip_tests;
 mod header_tests;
 #[cfg(test)]
 mod huffman_tests;
+#[cfg(test)]
+mod pairs_tests;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]

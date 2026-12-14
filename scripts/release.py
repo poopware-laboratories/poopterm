@@ -167,14 +167,14 @@ def update_pkgbuild(root, version):
 
 
 def release_state(releases, version):
-    """(state, deb, rpm, ipa) of `version` in a GitHub release listing: state is
-    none, draft or published, then whether each of its assets is attached."""
+    """(state, deb, rpm, ipa, arm64 deb) of `version` in a GitHub release listing:
+    state is none, draft or published, then whether each of its assets is attached."""
     release = next((r for r in releases if r['tag_name'] == f'v{version}'), None)
     names = [asset['name'] for asset in release['assets']] if release else []
     state = 'none' if release is None else 'draft' if release['draft'] else 'published'
-    return (state, any(name.startswith(f'poopterm_{version}-1_') for name in names),
+    return (state, f'poopterm_{version}-1_amd64.deb' in names,
             any(name.startswith(f'poopterm-{version}-1.') for name in names),
-            f'Poopterm-{version}.ipa' in names)
+            f'Poopterm-{version}.ipa' in names, f'poopterm_{version}-1_arm64.deb' in names)
 
 
 if __name__ == '__main__':

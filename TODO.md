@@ -77,10 +77,10 @@ match text throughput, within the explicit size limits on untrusted input.
   pixels (~193 MB/s headless at 26.11.51); remaining candidates are SIMD
   band decoding and streaming decode instead of buffering the whole DCS.
 - **Kitty image decoding.** Raw RGBA parses at ~1.2 GB/s and zlib through
-  our own inflate at ~304 MB/s (26.11.51); PNG, at ~144 MB/s, spent ~60%
-  inflating and ~20% unfiltering inside the PNG crate when last profiled. Our own PNG decoder (our inflate plus a
-  SIMD unfilter) is the next step; the RGBA path could decode base64
-  straight into pixels instead of through a byte buffer.
+  our own inflate at ~304 MB/s (26.11.51). PNG goes through our own decoder
+  (`src/png`), 16% faster than the `image` crate end to end; small images
+  spend most of their time building Huffman tables. The RGBA path could
+  decode base64 straight into pixels instead of through a byte buffer.
 - **Rendering during floods:** frames still write unchanged background pixels,
   competing with parsing for memory bandwidth. Evaluate skipping those pixels
   or lowering internal resolution, retaining a change only with repeatable
@@ -289,8 +289,8 @@ least as fast.
     `cgroup.procs`, or is created there with `clone3(CLONE_INTO_CGROUP)`, so
     nothing the shell starts escapes its group: the gap of today's
     after-the-fact move goes to zero.
-  - **Done: termios defaults** (`src/pty/termios.rs`). `IUTF8` where the
-    libc crate has it (Linux, macOS; not FreeBSD yet), DEL as erase, the
+  - **Done: termios defaults** (`src/sys/termios.rs`). `IUTF8` (Linux, macOS,
+    and FreeBSD 14 and later), DEL as erase, the
     usual control characters, line editing, `\n` out as `\r\n` and 38400
     baud, applied to every pair `device::open` makes.
   - **Done: window size in cells and pixels** (`src/pty/size.rs`).
@@ -330,12 +330,12 @@ least as fast.
   the oracle with it.
 - **`miniz_oxide` → our own inflate (RFC 1950/1951):** done for kitty
   `o=z` (`src/inflate`: no `unsafe`, output bounded by a limit before it
-  grows, two-level Huffman tables, a fast loop that decodes up to three
-  literals per refill, `u8x16` match copies, SIMD Adler-32). Randomized and
+  grows, two-level Huffman tables, a fast loop that decodes up to
+  eight literals per refill, `u8x16` match copies, SIMD Adler-32). Randomized and
   damaged streams are tested against `miniz_oxide`, which stays only to
   compress the benchmark corpus and as the test oracle;
-  `inflate_throughput` compares the two. Still to do: PNG, which needs our
-  own PNG decoder (unfiltering) in place of the `image` crate.
+  `inflate_throughput` compares the two. PNG uses it too, through our own decoder
+  (`src/png`); JPEG and WebP still need the `image` crate.
 - **`fontdue` → our own rasterizer:** done for drawing (`src/fonts`: cmap,
   glyf, CFF/CFF2, a SIMD coverage rasterizer), with fontdue kept as the
   test oracle (`font_tests.rs`). Loading is lazy, so startup no longer

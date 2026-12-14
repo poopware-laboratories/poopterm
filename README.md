@@ -72,7 +72,7 @@ find your tools; see [macOS app bundle](docs/configuration.md#macos-app-bundle).
 <details>
 <summary><b>Debian and Ubuntu</b> (APT)</summary>
 
-Packages for 64-bit Debian 12 or newer are published through the
+Packages for x86-64 Debian 12 or newer are published through the
 [pooplabs APT repository](https://github.com/poopware-laboratories/pooplabs-apt-repo):
 
 ```sh
@@ -85,6 +85,13 @@ sudo apt install poopterm
 The repository is unsigned, so `trusted=yes` skips APT's signature check;
 install from it only if you trust Poopterm Labs. The package includes the
 desktop launcher, icons and terminfo entry.
+
+On 64-bit ARM, releases after 26.12.1 carry an arm64 package on the
+[releases page](https://github.com/poopware-laboratories/poopterm/releases):
+
+```sh
+sudo apt install ./poopterm_*-1_arm64.deb
+```
 
 </details>
 
@@ -148,7 +155,9 @@ mouse: tap the terminal to raise the on-screen keyboard (squeekboard or
 Maliit), and use the key bar above it for Esc, Ctrl, Tab and the arrows.
 A finger dragging scrolls, and a tap clicks. `touch_ui = "on"` or `"off"`
 in the [config file](docs/configuration.md#config-file) forces it either way.
-Build it from source on the device, or cross-compile for `aarch64`.
+On Debian-based systems (Mobian, Droidian) install the arm64 `.deb` from the
+[releases page](https://github.com/poopware-laboratories/poopterm/releases);
+elsewhere, build it from source on the device or cross-compile for `aarch64`.
 
 ## iPhone and iPad
 
@@ -263,16 +272,21 @@ session restore and terminfo are described in
 | Split pane right / down | Cmd+D / Cmd+Shift+D | Ctrl+Shift+D / Ctrl+Shift+E |
 | Focus pane left, right, up, down | Cmd+Option+arrows | Ctrl+Alt+arrows |
 | Next / previous pane | Cmd+] / Cmd+[ | Ctrl+Alt+] / Ctrl+Alt+[ |
-| Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| Next / previous tab | Cmd+Shift+] / Cmd+Shift+[ | Ctrl+Tab / Ctrl+Shift+Tab |
 | Go to tab 1–9 | Cmd+1–9 | Ctrl+1–9 |
 | Copy / paste | Cmd+C / Cmd+V | Ctrl+Shift+C / Ctrl+Shift+V |
 | Search scrollback | Cmd+F | Ctrl+Shift+F |
-| Quick select: copy a URL, path or hash by its label | Ctrl+Shift+Space | Ctrl+Shift+Space |
+| Quick select: copy a URL, path or hash by its label | Cmd+Shift+Space | Ctrl+Shift+Space |
 | Previous / next prompt | Cmd+Up / Cmd+Down | Ctrl+Shift+Up / Ctrl+Shift+Down |
 | Zoom in / out / reset | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
-| Command palette | Ctrl+Shift+P | Ctrl+Shift+P |
-| Cycle themes | Ctrl+Shift+T | Ctrl+Shift+T |
+| Settings | Cmd+, | Ctrl+, |
+| Command palette | Cmd+Shift+P | Ctrl+Shift+P |
+| Cycle themes | Cmd+Shift+T | Ctrl+Shift+T |
 | Open link, copy path | Cmd-click | Ctrl-click |
+
+Drop files or folders from Finder, Dolphin or GNOME Files into the terminal
+to insert their full paths. Each path is quoted as a separate shell argument.
+Press Enter when the command is ready.
 
 In search, **Enter** and **Shift+Enter** move to the next and previous
 match, and **Esc** closes it. Search is case-insensitive for ASCII and finds
@@ -287,7 +301,8 @@ by side splits again into one big pane beside two stacked ones. Each pane
 runs its own shell; clicking a pane focuses it, and closing one gives its
 room to the panes beside it.
 
-Change bindings in **Settings → Shortcuts**, and the pane ones in
+Change bindings in **Settings → Shortcuts**, **Settings → Clipboard**
+(including the Settings shortcut), and for panes in
 **Settings → Panes** (click a binding and press a new chord), or with the
 `shortcut_*` keys described in [configuration](docs/configuration.md#shortcuts).
 On Linux, the clipboard needs `wl-clipboard` on Wayland or `xclip`/`xsel` on

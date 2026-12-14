@@ -257,3 +257,36 @@ fn a_tiny_window_prefers_corners_and_never_panics() {
 	);
 	assert_eq!(resize_edge((0.0, 0.0), (0, 0), 1, false), None);
 }
+
+#[test]
+fn plain_gnome_falls_back_to_a_close_button() {
+	for session in ["GNOME", "gnome", "GNOME:GNOME-Flashback"] {
+		let layout = ButtonLayout::for_desktop(session);
+		assert!(layout.left.is_empty(), "{session}");
+		assert_eq!(layout.right, [Close], "{session}");
+		let header = place(&layout, 800, 1);
+		assert_eq!(xs(&header), [(Close, 756)]);
+		assert_eq!(button_at(&header, (720., 22.), (0, 44), 1), None);
+	}
+}
+
+#[test]
+fn other_desktops_fall_back_to_all_three_buttons() {
+	for session in [
+		"ubuntu:GNOME",
+		"GNOME-Classic:GNOME",
+		"KDE",
+		"KDE:GNOME",
+		"plasma",
+		"",
+		":GNOME",
+		"X-GNOME",
+		"sway",
+	] {
+		let layout = ButtonLayout::for_desktop(session);
+		assert_eq!(layout, ButtonLayout::fallback(), "{session}");
+		let header = place(&layout, 800, 1);
+		assert_eq!(button_at(&header, (720., 22.), (0, 44), 1), Some(Maximize));
+		assert_eq!(button_at(&header, (700., 22.), (0, 44), 1), Some(Minimize));
+	}
+}

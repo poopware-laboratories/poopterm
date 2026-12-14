@@ -33,6 +33,17 @@ impl ButtonLayout {
 		}
 	}
 
+	/// The layout when the settings portal could not supply one, from
+	/// `XDG_CURRENT_DESKTOP`, which names the most specific desktop first.
+	/// Only plain GNOME shows just a close button: the desktops built on it
+	/// (`ubuntu:GNOME`, `GNOME-Classic:GNOME`) bring all three back.
+	pub(crate) fn for_desktop(session: &str) -> Self {
+		match session.split(':').next() {
+			Some(name) if name.eq_ignore_ascii_case("GNOME") => Self::parse(":close"),
+			_ => Self::fallback(),
+		}
+	}
+
 	/// Reads a GNOME `button-layout` value such as `appmenu:minimize,close`:
 	/// the buttons before the colon go left, those after it right. Names we
 	/// do not draw (`appmenu`, `icon`, `spacer`) are skipped, and each

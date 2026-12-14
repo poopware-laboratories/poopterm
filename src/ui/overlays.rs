@@ -68,8 +68,8 @@ pub(crate) fn shortcut_hints(
 	mac: bool,
 ) -> impl Fn(&str) -> Option<String> + '_ {
 	move |command| {
-		let action = command_action(command)?;
-		Some(shortcuts.get(action).display(mac))
+		let shortcut = shortcuts.get(command_action(command)?);
+		(!shortcut.is_unbound()).then(|| shortcut.display(mac))
 	}
 }
 

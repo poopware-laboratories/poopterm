@@ -47,6 +47,7 @@ pub(crate) fn button_layout(connection: &mut Connection) -> io::Result<ButtonLay
 pub(crate) fn read_button_layout(
 	address: Option<String>,
 	timeout: Duration,
+	fallback: ButtonLayout,
 	done: impl FnOnce(ButtonLayout) + Send + 'static,
 ) {
 	let read = move || {
@@ -59,7 +60,7 @@ pub(crate) fn read_button_layout(
 	};
 	let spawned = thread::Builder::new()
 		.name("desktop settings".into())
-		.spawn(move || done(read().unwrap_or_else(|_| ButtonLayout::fallback())));
+		.spawn(move || done(read().unwrap_or(fallback)));
 	if let Err(error) = spawned {
 		crate::warnings::warning!("could not read the desktop's window buttons: {error}");
 	}

@@ -9,10 +9,14 @@ use std::{
 	os::fd::{AsFd, AsRawFd},
 };
 
-/// `IUTF8`, where the libc crate declares it (not for FreeBSD).
+/// `IUTF8`, where the libc crate declares it. It does not for FreeBSD,
+/// which has had the flag since 14.0 with this value (`sys/_termios.h`,
+/// `termios(4)`, `stty(1)`); older kernels keep the bit and ignore it.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 const IUTF8: libc::tcflag_t = libc::IUTF8;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(target_os = "freebsd")]
+const IUTF8: libc::tcflag_t = 0x0000_4000;
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
 const IUTF8: libc::tcflag_t = 0;
 
 /// The control characters, as login terminals set them: `^C` interrupts,

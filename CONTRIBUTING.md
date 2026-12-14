@@ -136,7 +136,8 @@ flowchart TD
 	bump --> push["one atomic push of the commit<br/>and its tag, with the deploy key"]
 	push --> build[PGO build, Debian and RPM packages]
 	build --> draft[draft GitHub release with both packages]
-	draft --> publish([publish, then attest the packages])
+	draft --> arm[arm64 Debian package attached]
+	arm --> publish([attach the iOS app, then publish])
 ```
 
 A rerun after a failure resumes the same release without bumping again.
