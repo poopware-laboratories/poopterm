@@ -92,6 +92,9 @@ On 64-bit ARM, releases after 26.12.1 carry an arm64 package on the
 sudo apt install ./poopterm_*-1_arm64.deb
 ```
 
+On 32-bit ARM (`armhf`: ARMv7 with VFPv3, NEON not needed) take the
+`poopterm_*-1_armhf.deb` of releases after 26.12.1 the same way.
+
 </details>
 
 <details>
@@ -154,7 +157,7 @@ mouse: tap the terminal to raise the on-screen keyboard (squeekboard or
 Maliit), and use the key bar above it for Esc, Ctrl, Tab and the arrows.
 A finger dragging scrolls, and a tap clicks. `touch_ui = "on"` or `"off"`
 in the [config file](docs/configuration.md#config-file) forces it either way.
-On Debian-based systems (Mobian, Droidian) install the arm64 `.deb` from the
+On Debian-based systems (Mobian, Droidian) install the arm64 or armhf `.deb` from the
 [releases page](https://github.com/poopware-laboratories/poopterm/releases);
 elsewhere, build it from source on the device or cross-compile for `aarch64`.
 

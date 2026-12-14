@@ -136,7 +136,7 @@ flowchart TD
 	bump --> push["one atomic push of the commit<br/>and its tag, with the deploy key"]
 	push --> build[PGO build, Debian and RPM packages]
 	build --> draft[draft GitHub release with both packages]
-	draft --> arm[arm64 Debian package attached]
+	draft --> arm[arm64 and armhf Debian packages attached]
 	arm --> publish([attach the iOS app, then publish])
 ```
 

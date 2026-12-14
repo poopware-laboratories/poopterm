@@ -91,9 +91,10 @@ fi
 if [[ $rpm == no ]]; then
   gh release upload "v${version}" "${rpms[0]}" --clobber
 fi
-# The release stays a draft until scripts/release-arm64.sh, on arm64 Linux,
-# attaches the arm64 package, and scripts/release-ios.sh, on macOS, the iOS
-# app and publishes it; this run hands both the version.
+# The release stays a draft until scripts/release-arm64.sh and
+# scripts/release-armhf.sh, on arm64 Linux, attach the ARM packages, and
+# scripts/release-ios.sh, on macOS, the iOS app and publishes it; this run
+# hands them the version.
 if [[ $state != published ]]; then
   echo "version=${version}" >> "${GITHUB_OUTPUT:-/dev/null}"
   echo "v${version} is a draft holding its x86-64 packages; scripts/release-ios.sh publishes it."

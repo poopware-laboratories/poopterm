@@ -38,7 +38,7 @@ class Publish(unittest.TestCase):
         self.git('remote', 'add', 'origin', str(self.remote))
         (self.repo / 'scripts').mkdir()
         (self.repo / 'Formula').mkdir()
-        for name in ['release.py', 'release.sh', 'release-arm64.sh', 'release-ios.sh']:
+        for name in ['release.py', 'release.sh', 'release-arm64.sh', 'release-armhf.sh', 'release-ios.sh']:
             shutil.copy(SOURCE / 'scripts' / name, self.repo / 'scripts' / name)
         today = datetime.datetime.now(datetime.UTC).date()
         self.version = f'{today.year % 100}.{today.month}.0'
@@ -80,6 +80,15 @@ rm -f dist/poopterm_*.deb
 echo "arm64 $* $version" >> "$FAKE_GH_ROOT/build.log"
 [ ! -e "$FAKE_GH_ROOT/fail-arm" ]
 echo built > "dist/poopterm_${version}-1_arm64.deb"
+''')
+        armhf = self.repo / 'scripts/package-deb-armhf.sh'
+        armhf.write_text('''#!/usr/bin/env bash
+set -euo pipefail
+version=${FAKE_ARMHF_VERSION:-$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)}
+rm -f dist/poopterm_*.deb
+echo "armhf${*:+ $*} $version" >> "$FAKE_GH_ROOT/build.log"
+[ ! -e "$FAKE_GH_ROOT/fail-armhf" ]
+echo built > "dist/poopterm_${version}-1_armhf.deb"
 ''')
         # The app of whatever version Cargo.toml holds (ios/bundle-ipa.sh).
         (self.repo / 'ios').mkdir()
@@ -156,8 +165,8 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         return subprocess.check_output(['git', *args], cwd=self.repo, stderr=subprocess.PIPE, text=True)
 
     def publish(self):
-        """release.sh, then, if it handed over a version, release-arm64.sh and
-        release-ios.sh, as CI runs them."""
+        """release.sh, then, if it handed over a version, release-arm64.sh,
+        release-armhf.sh and release-ios.sh, as CI runs them."""
         output = self.root / 'github-output'
         output.write_text('')
         linux = subprocess.run(['bash', 'scripts/release.sh'], cwd=self.repo, capture_output=True, text=True,
@@ -168,12 +177,16 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         arm = self.release_arm(handed[-1])
         if arm.returncode != 0:
             return arm
+        armhf = self.release_arm(handed[-1], 'armhf')
+        if armhf.returncode != 0:
+            return armhf
         ios = self.release_ios(handed[-1])
-        return subprocess.CompletedProcess(ios.args, ios.returncode, linux.stdout + arm.stdout + ios.stdout,
-                                           linux.stderr + arm.stderr + ios.stderr)
+        return subprocess.CompletedProcess(ios.args, ios.returncode,
+                                           linux.stdout + arm.stdout + armhf.stdout + ios.stdout,
+                                           linux.stderr + arm.stderr + armhf.stderr + ios.stderr)
 
-    def release_arm(self, version):
-        return subprocess.run(['bash', 'scripts/release-arm64.sh', version], cwd=self.repo, env=self.env,
+    def release_arm(self, version, arch='arm64'):
+        return subprocess.run(['bash', f'scripts/release-{arch}.sh', version], cwd=self.repo, env=self.env,
                               capture_output=True, text=True, check=False)
 
     def release_ios(self, version):
@@ -190,8 +203,8 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         self.assertEqual(rerun.returncode, 0)
         self.assertIn('already published', rerun.stdout)
         self.assertEqual((self.root / 'api.log').read_text().count('release create'), 1)
-        self.assertEqual((self.root / 'api.log').read_text().count('release upload'), 4)
-        self.assertEqual(len((self.root / 'build.log').read_text().splitlines()), 5)
+        self.assertEqual((self.root / 'api.log').read_text().count('release upload'), 5)
+        self.assertEqual(len((self.root / 'build.log').read_text().splitlines()), 6)
 
     def test_a_release_without_its_package_gets_it_on_a_rerun(self):
         # Published without its package, as before releases started as
@@ -339,7 +352,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         (self.root / 'immutable').touch()
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.calls(), ['release create', *['release upload'] * 4, 'release edit'])
+        self.assertEqual(self.calls(), ['release create', *['release upload'] * 5, 'release edit'])
         log = (self.root / 'api.log').read_text()
         self.assertIn(f'release create v{self.next_version()} --draft', log)
         self.assertIn(f'release edit v{self.next_version()} --draft=false', log)
@@ -355,7 +368,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         (self.root / 'api.log').unlink()
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.calls(), [*['release upload'] * 4, 'release edit'])
+        self.assertEqual(self.calls(), [*['release upload'] * 5, 'release edit'])
         self.assertEqual(self.uploads(), self.everything(self.next_version()))
         self.assertFalse((self.root / 'draft').exists())
 
@@ -374,7 +387,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn('v0.1.0', (self.root / 'api.log').read_text().split('\n', 1)[1])
-        self.assertEqual(self.calls(), ['release create', *['release upload'] * 4, 'release edit'])
+        self.assertEqual(self.calls(), ['release create', *['release upload'] * 5, 'release edit'])
 
     def uploads(self):
         log = (self.root / 'api.log').read_text().splitlines()
@@ -387,16 +400,16 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         self.assertEqual(self.uploads(), self.everything(version))
         build = (self.root / 'build.log').read_text().splitlines()
         self.assertEqual(build, [f'pgo dist {version}', f'package {version}', f'rpm {version}',
-                                 f'arm64 dist {version}', f'ipa {version}'])
+                                 f'arm64 dist {version}', f'armhf {version}', f'ipa {version}'])
 
     def packages(self, version):
         return [f'dist/poopterm_{version}-1_amd64.deb', f'dist/poopterm-{version}-1.x86_64.rpm']
 
-    def arm(self, version):
-        return f'dist/poopterm_{version}-1_arm64.deb'
+    def arm(self, version, arch='arm64'):
+        return f'dist/poopterm_{version}-1_{arch}.deb'
 
     def everything(self, version):
-        return [*self.packages(version), self.arm(version), self.app(version)]
+        return [*self.packages(version), self.arm(version), self.arm(version, 'armhf'), self.app(version)]
 
     def app(self, version):
         return f'dist/Poopterm-{version}.ipa'
@@ -409,8 +422,8 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.uploads(), [f'dist/poopterm-{self.next_version()}-1.x86_64.rpm',
-                                          self.arm(self.next_version()), self.app(self.next_version())])
-        self.assertEqual(self.calls(), [*['release upload'] * 3, 'release edit'])
+                                          *self.everything(self.next_version())[2:]])
+        self.assertEqual(self.calls(), [*['release upload'] * 4, 'release edit'])
 
     def test_a_release_holding_only_its_rpm_gets_the_debian_package(self):
         (self.root / 'released').write_text(f'v{self.next_version()}')
@@ -483,7 +496,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         self.assertEqual(list(self.tmp.iterdir()), [])
 
     def test_no_script_names_a_fixed_temporary_path(self):
-        for name in ['release.sh', 'release-arm64.sh', 'release-ios.sh']:
+        for name in ['release.sh', 'release-arm64.sh', 'release-armhf.sh', 'release-ios.sh']:
             source = (SOURCE / 'scripts' / name).read_text()
             self.assertNotIn('/tmp/', source, name)
             self.assertIn('mktemp', source, name)
@@ -586,7 +599,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         (self.root / 'api.log').unlink()
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.uploads(), [self.arm(self.next_version()), self.app(self.next_version())])
+        self.assertEqual(self.uploads(), self.everything(self.next_version())[2:])
         self.assertFalse((self.root / 'draft').exists())
 
     def draft_of_this_version(self, *assets):
@@ -648,6 +661,84 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         self.assertEqual(self.calls(), [])
         self.assertFalse((self.root / 'build.log').exists())
 
+    def test_a_failed_armhf_build_leaves_a_draft_that_a_rerun_finishes(self):
+        (self.root / 'immutable').touch()
+        (self.root / 'fail-armhf').touch()
+        self.assertNotEqual(self.publish().returncode, 0)
+        self.assertTrue((self.root / 'draft').exists())
+        self.assertEqual(self.uploads(), self.everything(self.next_version())[:3])
+        (self.root / 'fail-armhf').unlink()
+        (self.root / 'api.log').unlink()
+        (self.root / 'build.log').unlink()
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # What the first run attached is neither built nor uploaded again.
+        self.assertEqual(self.uploads(), self.everything(self.next_version())[3:])
+        self.assertEqual((self.root / 'build.log').read_text().splitlines(),
+                         [f'armhf {self.next_version()}', f'ipa {self.next_version()}'])
+        self.assertFalse((self.root / 'draft').exists())
+
+    def test_the_arm_jobs_attach_their_packages_in_either_order(self):
+        # They run side by side.
+        self.draft_of_this_version()
+        for arch in ['armhf', 'arm64']:
+            result = self.release_arm(self.version, arch)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.uploads(), [self.arm(self.version, 'armhf'), self.arm(self.version)])
+        self.assertTrue((self.root / 'draft').exists())
+        self.assertEqual(list(self.tmp.iterdir()), [])
+
+    def test_a_rerun_of_the_armhf_job_builds_nothing_once_attached(self):
+        self.draft_of_this_version(f'poopterm_{self.version}-1_armhf.deb')
+        result = self.release_arm(self.version, 'armhf')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('already holds its armhf package', result.stdout)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((self.root / 'build.log').exists())
+
+    def test_one_arm_package_does_not_stand_for_the_other(self):
+        for held, arch in [('arm64', 'armhf'), ('armhf', 'arm64')]:
+            with self.subTest(held=held):
+                (self.root / 'api.log').unlink(missing_ok=True)
+                self.draft_of_this_version(f'poopterm_{self.version}-1_{held}.deb')
+                result = self.release_arm(self.version, arch)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(self.uploads(), [self.arm(self.version, arch)])
+
+    def test_the_armhf_job_never_uploads_another_versions_package(self):
+        self.draft_of_this_version()
+        self.env['FAKE_ARMHF_VERSION'] = '1.2.3'
+        result = self.release_arm(self.version, 'armhf')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"expected {self.arm(self.version, 'armhf')}", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_the_armhf_job_refuses_a_checkout_of_another_version(self):
+        result = self.release_arm(self.next_version(), 'armhf')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'the checkout is {self.version}, not the release {self.next_version()}', result.stderr)
+        self.assertFalse((self.root / 'api.log').exists())
+
+    def test_the_armhf_job_builds_only_for_a_draft(self):
+        missing = self.release_arm(self.version, 'armhf')
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn('has no release yet', missing.stderr)
+        (self.root / 'released').write_text(f'v{self.version}')
+        published = self.release_arm(self.version, 'armhf')
+        self.assertEqual(published.returncode, 0, published.stdout + published.stderr)
+        self.assertIn('already published', published.stdout)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((self.root / 'build.log').exists())
+
+    def test_the_ios_job_never_publishes_a_draft_missing_the_armhf_package(self):
+        self.draft_of_this_version(f'poopterm_{self.version}-1_amd64.deb', f'poopterm-{self.version}-1.x86_64.rpm',
+                                   f'poopterm_{self.version}-1_arm64.deb')
+        result = self.release_ios(self.version)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('lacks its armhf package', result.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((self.root / 'build.log').exists())
+
     def test_the_ios_job_leaves_a_published_release_alone(self):
         (self.root / 'released').write_text(f'v{self.version}')
         result = self.release_ios(self.version)
@@ -686,7 +777,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len(self.git('tag').splitlines()), 1)
         self.assertEqual((self.root / 'api.log').read_text().count('release create'), 1)
-        self.assertEqual((self.root / 'api.log').read_text().count('release upload'), 4)
+        self.assertEqual((self.root / 'api.log').read_text().count('release upload'), 5)
         version = self.version.rsplit('.', 1)[0] + '.1'
         self.assertEqual(self.uploads(), self.everything(version))
 

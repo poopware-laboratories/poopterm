@@ -121,6 +121,71 @@ class ArmDebianPackage(unittest.TestCase):
                         release.index('- name: Attest the released arm64 package'))
 
 
+class ArmhfDebianPackage(unittest.TestCase):
+    """The 32-bit ARM .deb: cross-compiled for every pull request, and
+    tried on Debian 13 as a CPU without NEON."""
+    SCRIPT = (Path(__file__).parents[1] / 'scripts/package-deb-armhf.sh').read_text()
+
+    def test_the_runner_learns_to_run_32_bit_programs_first(self):
+        # Its CPU cannot, and the armhf containers would not start.
+        for name, build in [('debian-package-armhf', 'bash scripts/package-deb-armhf.sh\n'),
+                            ('release-armhf', 'bash scripts/release-armhf.sh "$VERSION"\n')]:
+            with self.subTest(job=name):
+                package = job(name)
+                self.assertIn('runs-on: ubuntu-24.04-arm\n', package)
+                self.assertLess(package.index('run: bash scripts/qemu-arm.sh\n'), package.index(f'run: {build}'))
+
+    def test_it_uploads_as_the_deb_itself_and_must_exist(self):
+        upload = step('Upload armhf Debian package')
+        self.assertIn('actions/upload-artifact@', upload)
+        self.assertRegex(upload, r'archive: false\n')
+        self.assertRegex(upload, r'path: dist/\*_armhf\.deb\n')
+        self.assertRegex(upload, r'if-no-files-found: error\n')
+
+    def test_the_pull_request_build_cannot_write_or_sign(self):
+        package = job('debian-package-armhf')
+        self.assertNotIn('permissions:', package)
+        self.assertIn('persist-credentials: false', package)
+
+    def test_it_links_the_same_glibc_as_the_amd64_package(self):
+        amd64 = re.search(r'runs-on: ubuntu-(22\.04)\n', job('debian-package'))
+        self.assertIsNotNone(amd64)
+        for stage in ['--inside', '--pack']:
+            self.assertIn(f'\tubuntu:{amd64[1]} bash scripts/package-deb-armhf.sh {stage}\n', self.SCRIPT)
+
+    def test_a_build_that_needs_neon_is_refused_before_it_is_packed(self):
+        build = self.SCRIPT[self.SCRIPT.index('--inside)'):self.SCRIPT.index('--pack)')]
+        self.assertIn("!= *'Tag_FP_arch: VFPv3-D16'*", build)
+        self.assertIn('== *Tag_Advanced_SIMD_arch*', build)
+        self.assertNotIn('target-feature', self.SCRIPT)
+
+    def test_the_package_is_installed_and_run_on_a_clean_debian_13_without_neon(self):
+        tried = self.SCRIPT.index(' debian:13 ')
+        self.assertLess(self.SCRIPT.index('-armhf.sh --pack\n'), tried)
+        self.assertIn('QEMU_CPU=cortex-a9,neon=off,vfp-d32=off', self.SCRIPT[:tried])
+        for check in ['apt-get install -qy --no-install-recommends "/$1"', 'poopterm --version',
+                      'poopterm --benchmark', 'infocmp xterm-poopterm']:
+            self.assertIn(check, self.SCRIPT[tried:])
+
+    def test_the_release_attaches_it_between_the_draft_and_its_publication(self):
+        release = job('release-armhf')
+        self.assertIn("if: needs.release.outputs.version != ''", release)
+        self.assertIn('ref: v${{ needs.release.outputs.version }}', release)
+        # Never interpolated into the shell command itself.
+        self.assertIn('VERSION: ${{ needs.release.outputs.version }}', step('Attach the armhf package to the release'))
+        self.assertIn('group: poopterm-release-armhf\n', release)
+        self.assertIn('cancel-in-progress: false', release)
+
+    def test_the_released_package_gets_a_signed_build_provenance(self):
+        release = job('release-armhf')
+        attest = step('Attest the released armhf package')
+        self.assertIn('uses: actions/attest-build-provenance@', attest)
+        self.assertIn('subject-path: dist/poopterm_*_armhf.deb', attest)
+        self.assertIn("if: hashFiles('dist/poopterm_*_armhf.deb') != ''", attest)
+        self.assertLess(release.index('- name: Attach the armhf package to the release'),
+                        release.index('- name: Attest the released armhf package'))
+
+
 class Release(unittest.TestCase):
     def test_the_release_job_installs_a_python_with_tomllib(self):
         # Ubuntu 22.04, kept for the package's glibc floor, ships Python 3.10;
@@ -180,14 +245,14 @@ class Provenance(unittest.TestCase):
         self.assertIn("if: hashFiles('dist/poopterm_*.deb') != ''", attest)
 
     def test_only_the_release_jobs_may_sign(self):
-        for name in ['release', 'release-arm', 'release-ios']:
+        for name in ['release', 'release-arm', 'release-armhf', 'release-ios']:
             for permission in ['contents: write', 'id-token: write', 'attestations: write']:
                 self.assertIn(permission, job(name), name)
         top = WORKFLOW.split('\njobs:', 1)[0]
         self.assertIn('contents: read', top)
         self.assertNotIn('id-token', top)
-        self.assertEqual(WORKFLOW.count('id-token: write'), 3)
-        self.assertEqual(WORKFLOW.count('contents: write'), 3)
+        self.assertEqual(WORKFLOW.count('id-token: write'), 4)
+        self.assertEqual(WORKFLOW.count('contents: write'), 4)
 
 
 class FedoraPackage(unittest.TestCase):
@@ -250,7 +315,7 @@ class CiPassed(unittest.TestCase):
     def test_it_waits_for_every_other_job(self):
         # A new job left out here would not be required by the ruleset.
         jobs = set(re.findall(r'(?m)^  ([a-z-]+):$', WORKFLOW.split('\njobs:\n', 1)[1]))
-        self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release', 'release-arm', 'release-ios'})
+        self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release', 'release-arm', 'release-armhf', 'release-ios'})
         self.assertIn('macos', self.needs('ci-passed'))
         self.assertIn('ios', self.needs('ci-passed'))
 
@@ -268,8 +333,9 @@ class CiPassed(unittest.TestCase):
     def test_releases_wait_for_it_and_so_for_every_package(self):
         self.assertEqual(self.needs('release'), {'ci-passed'})
         self.assertEqual(self.needs('release-arm'), {'release'})
+        self.assertEqual(self.needs('release-armhf'), {'release'})
         # It publishes, so every other package must be attached before it.
-        self.assertEqual(self.needs('release-ios'), {'release', 'release-arm'})
+        self.assertEqual(self.needs('release-ios'), {'release', 'release-arm', 'release-armhf'})
 
 
 class IosApp(unittest.TestCase):
@@ -763,7 +829,7 @@ class ToolDownloads(unittest.TestCase):
 class Python(unittest.TestCase):
     def test_every_job_installs_the_same_latest_release(self):
         versions = re.findall(r"python-version: '([^']+)'", WORKFLOW)
-        self.assertEqual(len(versions), 6, versions)
+        self.assertEqual(len(versions), 7, versions)
         self.assertEqual(set(versions), {'3.15'})
 
     def test_the_linux_suite_runs_on_it_not_on_the_runners_own(self):

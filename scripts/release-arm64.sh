@@ -18,7 +18,7 @@ releases=$(mktemp)
 clean_up() { local status=$?; rm -f "$releases"; exit "$status"; }
 trap clean_up EXIT
 gh api "repos/${GH_REPO}/releases?per_page=100" > "$releases"
-read -r state _ _ _ arm64 < <(python3 scripts/release.py --state "$version" < "$releases")
+read -r state _ _ _ arm64 _ < <(python3 scripts/release.py --state "$version" < "$releases")
 case $state in
 none)
   echo "v${version} has no release yet; scripts/release.sh makes it." >&2
