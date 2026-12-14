@@ -36,6 +36,9 @@ pub(crate) mod images;
 pub(crate) mod label;
 #[cfg(test)]
 mod label_tests;
+mod minimal;
+#[cfg(test)]
+mod minimal_tests;
 mod multicell;
 pub(crate) mod optical;
 #[cfg(test)]

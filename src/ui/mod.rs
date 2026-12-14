@@ -102,6 +102,8 @@ mod mouse_report_tests;
 pub(crate) mod overlays;
 #[cfg(test)]
 mod overlays_tests;
+#[cfg(test)]
+mod palette_page_tests;
 pub(crate) mod pane_sessions;
 #[cfg(test)]
 mod pane_sessions_tests;
@@ -135,6 +137,8 @@ mod tabs_arrows_tests;
 mod tabs_horizontal_edge_tests;
 #[cfg(test)]
 mod tabs_horizontal_tests;
+#[cfg(test)]
+mod tabs_minimal_tests;
 #[cfg(test)]
 mod tabs_vertical_edge_tests;
 #[cfg(test)]

@@ -309,6 +309,7 @@ fn a_button_at_rest_draws_no_face() {
 #[test]
 fn the_bevelled_status_bar_has_its_edge_toward_the_terminal_above() {
 	let bar = StatusBar {
+		icon: None,
 		rect: (0, 100, WIDTH, 26),
 		style: style(),
 		left: ("left".to_owned(), 0xffffff),
@@ -391,6 +392,7 @@ fn popover(
 			..style()
 		},
 		field: Field {
+			search: true,
 			rect: (31, 28, 278, 34),
 			text: "",
 			placeholder: "Search",

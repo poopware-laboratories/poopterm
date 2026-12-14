@@ -22,7 +22,10 @@ use winit::{dpi::LogicalSize, event::MouseScrollDelta};
 /// Unsaved preference edits shown in the Settings window.
 pub(crate) struct SettingsEditor {
 	pub(crate) theme: ThemeKind,
+	pub(crate) palette_overrides: [Option<u32>; 8],
 	pub(crate) preferences: Preferences,
+	/// The chrome style picked here since the last save, if any.
+	pub(crate) picked_style: Option<Look>,
 	pub(crate) wallpaper_path: Option<PathBuf>,
 	pub(crate) wallpaper_strength: usize,
 	pub(crate) status: String,
@@ -37,9 +40,9 @@ pub(crate) struct SettingsEditor {
 	pub(crate) copied: String,
 }
 
-/// The `config.toml` key and value that save `look`.
-pub(super) fn chrome_style_entry(look: Look) -> (&'static str, String) {
-	("chrome_style", format!("\"{}\"", look.name()))
+/// Snapshot overrides once when opening Settings, so browsing previews does no file I/O.
+pub(super) fn palette_overrides(text: &str) -> [Option<u32>; 8] {
+	std::array::from_fn(|i| crate::theme::parse_color(&config::value(text, &format!("color{i}"))?))
 }
 
 impl SettingsEditor {
@@ -48,30 +51,34 @@ impl SettingsEditor {
 	pub(super) fn choose(&mut self, target: SettingsTarget) {
 		match target {
 			SettingsTarget::SetVerticalTabs(side) => self.preferences.vertical_tabs = side,
-			SettingsTarget::SetChromeStyle(look) => self.preferences.chrome_style = look,
+			SettingsTarget::SetChromeStyle(look) => {
+				self.preferences.chrome_style = look;
+				self.picked_style = Some(look);
+			}
 			_ => {}
 		}
 	}
 
 	pub(super) fn load() -> Self {
+		let text = std::fs::read_to_string(config_path()).unwrap_or_default();
+		let value = |key| config::value(&text, key);
 		Self {
-			theme: Theme::load().kind,
-			preferences: Preferences::load(),
-			wallpaper_path: read_config_value("wallpaper")
+			theme: Theme::from_config(&text, std::env::var("POOPTERM_THEME").ok().as_deref(), None).kind,
+			palette_overrides: palette_overrides(&text),
+			preferences: Preferences::parse(&text),
+			picked_style: None,
+			wallpaper_path: value("wallpaper")
 				.filter(|path| !path.is_empty())
 				.map(PathBuf::from),
-			wallpaper_strength: read_config_value("wallpaper_strength")
+			wallpaper_strength: value("wallpaper_strength")
 				.and_then(|value| value.parse().ok())
 				.unwrap_or(35)
 				.clamp(0, 100),
 			status: "Change preferences, then click Save.".into(),
 			page: SettingsPage::Main,
 			recording_shortcut: None,
-			shortcuts: Shortcuts::load(),
-			fonts: FontPicker::new(
-				Vec::new(),
-				&read_config_value("font_family").unwrap_or_default(),
-			),
+			shortcuts: Shortcuts::from_config(&text),
+			fonts: FontPicker::new(Vec::new(), &value("font_family").unwrap_or_default()),
 			diagnostics_section: Section::default(),
 			copied: String::new(),
 		}
@@ -206,9 +213,12 @@ impl App {
 			window.request_redraw();
 		}
 	}
+}
 
-	pub(super) fn save_settings_config(&mut self) {
-		let editor = &self.settings_editor;
+impl SettingsEditor {
+	/// The `config.toml` keys Save writes, and their values.
+	pub(super) fn saved_values(&self) -> Vec<(&'static str, String)> {
+		let editor = self;
 		let preferences = editor.preferences;
 		let wallpaper_path = editor.wallpaper_path.as_ref().map_or_else(
 			|| "\"\"".to_owned(),
@@ -238,23 +248,36 @@ impl App {
 			),
 			("show_bottom_bar", preferences.show_bottom_bar.to_string()),
 			("padding", preferences.padding.to_string()),
-			chrome_style_entry(preferences.chrome_style),
 			("wallpaper", wallpaper_path),
 			("wallpaper_strength", editor.wallpaper_strength.to_string()),
 			("font_family", quote_config_string(&editor.fonts.chosen)),
 		];
-		let font_changed =
-			read_config_value("font_family").unwrap_or_default().trim() != editor.fonts.chosen;
+		// Only a style picked here is written: the file may name one this
+		// window does not offer.
+		if let Some(look) = editor.picked_style {
+			values.push(("chrome_style", format!("\"{}\"", look.name())));
+		}
 		for action in ShortcutAction::ALL {
 			values.push((
 				action.config_key(),
 				quote_config_string(&editor.shortcuts.get(action).binding()),
 			));
 		}
-		let result = config::save(&config_path(), &values);
+		values
+	}
+}
+
+impl App {
+	pub(super) fn save_settings_config(&mut self) {
+		let editor = &self.settings_editor;
+		let preferences = editor.preferences;
+		let font_changed =
+			read_config_value("font_family").unwrap_or_default().trim() != editor.fonts.chosen;
+		let result = config::save(&config_path(), &editor.saved_values());
 		if let Err(error) = result {
 			self.settings_editor.status = format!("Could not save: {error}");
 		} else {
+			self.settings_editor.picked_style = None;
 			self.apply_saved_settings(preferences, font_changed);
 		}
 		self.redraw_settings();

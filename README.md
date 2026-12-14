@@ -35,6 +35,7 @@ implementation; see [protocols and compatibility](docs/protocols.md).
 | **Text** | 16, 256 and truecolor (semicolon and colon forms), bold, italic, styled and colored underlines, DEC line drawing, wide characters, combining marks, and color emoji with ZWJ sequences, flags and skin tones. |
 | **Fonts** | Any installed family or font file, with the bundled DejaVu Sans Mono for Powerline, Nerd Font symbols and a system fallback for missing glyphs. |
 | **Images** | Sixel and the kitty graphics protocol, including animation and Unicode placeholders, within explicit memory limits. |
+| **Window style** | Choose Flat or [Minimal](docs/screenshots/minimal/) under Settings → Layout. |
 | **Tabs** | Independent shells with activity and bell indicators, renaming, a command palette, and restore of up to 12 tabs and their directories. |
 | **Shell integration** | OSC 133 and OSC 7, loaded automatically for zsh, fish and bash: prompt jumps, copy the last command's output, and a notice when a long command finishes. |
 | **Input** | The kitty keyboard protocol, SGR mouse reporting, bracketed paste, drag and rectangle selection, double-click word and triple-click row selection, and the system clipboard. |

@@ -133,19 +133,47 @@ fn palette_taps_hit_only_visible_rows_and_respect_the_current_query() {
 	let center = (row.0 + row.2 / 2, row.1 + row.3 / 2);
 	let center = (center.0 as f64, center.1 as f64);
 	assert_eq!(
-		palette_row_at(place, ("settings", false), false, center, &theme),
+		palette_row_at(
+			place,
+			("settings", false),
+			false,
+			center,
+			&theme,
+			(super::bevel::Look::Flat, 0)
+		),
 		Some(0)
 	);
 	assert_eq!(
-		palette_row_at(place, ("settings", false), true, center, &theme),
+		palette_row_at(
+			place,
+			("settings", false),
+			true,
+			center,
+			&theme,
+			(super::bevel::Look::Flat, 0)
+		),
 		None
 	);
 	assert_eq!(
-		palette_row_at(place, ("settings", false), false, (0.0, 0.0), &theme),
+		palette_row_at(
+			place,
+			("settings", false),
+			false,
+			(0.0, 0.0),
+			&theme,
+			(super::bevel::Look::Flat, 0)
+		),
 		None
 	);
 	assert_eq!(
-		palette_row_at(place, ("no match", false), false, center, &theme),
+		palette_row_at(
+			place,
+			("no match", false),
+			false,
+			center,
+			&theme,
+			(super::bevel::Look::Flat, 0)
+		),
 		None
 	);
 }

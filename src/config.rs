@@ -73,7 +73,7 @@ pub struct Preferences {
 	pub(crate) decorations: DecorationPreference,
 	/// Whether the window keeps its frame or is just a square.
 	pub(crate) window_frame: WindowFrame,
-	/// How the chrome is drawn: flat or bevelled.
+	/// How the chrome is drawn: flat, bevelled or minimal.
 	pub(crate) chrome_style: crate::ui::bevel::Look,
 	/// Whether the phone UI shows: key bar, on-screen keyboard on a tap.
 	pub(crate) touch_ui: crate::ui::touch_ui::TouchUi,

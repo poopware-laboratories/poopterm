@@ -91,9 +91,11 @@ pub(super) fn compose_nav(
 ) {
 	let (s, height) = (pen.scale, p.height);
 	let nav = NAV_WIDTH * s;
-	let inner = height.saturating_sub(4 * s);
-	p.rect(2 * s, 2 * s, nav - 2 * s, inner, colors.chrome);
-	p.rect(nav - s, 2 * s, s, inner, colors.hairline);
+	let minimal = colors.look == Look::Minimal;
+	let inset = if minimal { 0 } else { 2 * s };
+	let inner = height.saturating_sub(2 * inset);
+	p.rect(inset, inset, nav - inset, inner, colors.chrome);
+	p.rect(nav - s, inset, s, inner, colors.hairline);
 	let radius = Corner::Control.radius(s);
 	for (index, &(item, label)) in ITEMS.iter().enumerate() {
 		let (x, y, w, h) = item_rect(index, s);
@@ -107,6 +109,9 @@ pub(super) fn compose_nav(
 		let selection = gloss_base(colors.chrome, colors.accent);
 		match (open, under, bevel) {
 			(true, _, true) => glossy(p, (x, y, w, h), radius, (selection, edge_of(selection)), s),
+			(true, _, false) if minimal => {
+				p.round_rect(x, y, w, h, radius, blend(colors.chrome, colors.accent, 48))
+			}
 			(true, _, false) => p.round_rect(x, y, w, h, radius, blend(colors.chrome, fg, 36)),
 			(false, true, true) => {
 				let face = raised(colors.hover, dark(colors.chrome));
@@ -120,6 +125,12 @@ pub(super) fn compose_nav(
 			(true, false) => fg,
 			(false, _) => colors.muted,
 		};
-		pen.tinted(p, x + 12 * s, y / s + 8, label, 0.82, color);
+		if minimal {
+			let px = pen.px * 0.78;
+			let (top, ascent) = crate::render::optical::label_top(pen.fonts, px, (y, h));
+			p.text(pen.fonts, x + 12 * s, top, label, px, ascent, color);
+		} else {
+			pen.tinted(p, x + 12 * s, y / s + 8, label, 0.82, color);
+		}
 	}
 }

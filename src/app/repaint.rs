@@ -62,7 +62,7 @@ impl App {
 	/// Redraws the tab bar or the sidebar, if it changed, and the status
 	/// bar, at a whole-number `scale`. Returns the pixel rows they changed.
 	pub(super) fn redraw_bars(&mut self, p: &mut Painter, scale: usize) -> Vec<(usize, usize)> {
-		let ui = self.ui_font(18.0 * scale as f32);
+		let ui = self.ui_font(scale);
 		let status_y = p.height.saturating_sub(self.status_height + self.border);
 		let mut bands = vec![(status_y, p.height)];
 		if self.sidebar_width() > 0 {

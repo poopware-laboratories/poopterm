@@ -16,14 +16,23 @@ pub(crate) enum Look {
 	/// Lit from above: bevelled bars and buttons, glossy active tabs,
 	/// sunken fields and popovers with shadows.
 	Bevel,
+	/// Low-contrast surfaces with a single accent for the current item.
+	Minimal,
 }
 
 impl Look {
+	/// Base text size for tabs, overlays and the status bar.
+	pub(crate) fn toolbar_px(self, scale: usize) -> f32 {
+		let points = if self == Self::Minimal { 16.2 } else { 18.0 };
+		points * scale as f32
+	}
+
 	/// The look saved as `name`, ignoring case and spaces.
 	pub(crate) fn named(name: &str) -> Option<Self> {
 		match name.trim().to_ascii_lowercase().as_str() {
 			"flat" => Some(Self::Flat),
 			"bevel" => Some(Self::Bevel),
+			"minimal" => Some(Self::Minimal),
 			_ => None,
 		}
 	}
@@ -33,6 +42,7 @@ impl Look {
 		match self {
 			Self::Flat => "flat",
 			Self::Bevel => "bevel",
+			Self::Minimal => "minimal",
 		}
 	}
 }

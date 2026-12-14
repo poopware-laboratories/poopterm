@@ -124,6 +124,7 @@ pub(crate) fn chrome_scenes(theme: &Theme, scale: usize, look: Look) -> Vec<(Str
 	}
 	let shell = ShellIntegration::default();
 	let input = StatusInput {
+		look,
 		link: None,
 		place: Some("root@box"),
 		cwd: "poopterm",
@@ -133,8 +134,7 @@ pub(crate) fn chrome_scenes(theme: &Theme, scale: usize, look: Look) -> Vec<(Str
 		broadcast: false,
 	};
 	let rect = (0, height - 26 * scale, width, 26 * scale);
-	let mut bar = status_bar(&input, rect, (scale, 12.0 * scale as f32), theme);
-	bar.style.colors.look = look;
+	let bar = status_bar(&input, rect, (scale, 12.0 * scale as f32), theme);
 	let mut scene = Scene::new(width, height);
 	draw_status_bar(&mut scene, &mut fonts(), &bar);
 	scenes.push(("status bar".to_owned(), scene, rect));

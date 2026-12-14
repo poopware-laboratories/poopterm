@@ -28,6 +28,7 @@ const COLORS: HeaderColors = HeaderColors {
 
 fn bar(left: &str, right: &str) -> StatusBar {
 	StatusBar {
+		icon: None,
 		rect: (0, 40, WIDTH, 26),
 		style: Style {
 			scale: 1,

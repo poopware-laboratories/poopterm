@@ -41,8 +41,9 @@ pub(super) const PADDING_ROW: usize = 392;
 pub(super) const FRAME_ROW: usize = 440;
 pub(super) const CHROME_STYLE_ROW: usize = 488;
 /// The chrome style control's segments, left to right, and their labels.
-pub(super) const CHROME_STYLES: [Look; 2] = [Look::Flat, Look::Bevel];
-const CHROME_STYLE_LABELS: [&str; 2] = ["Flat", "Bevel"];
+/// Bevel is left out on purpose: only `config.toml` turns it on.
+pub(super) const CHROME_STYLES: [Look; 2] = [Look::Flat, Look::Minimal];
+const CHROME_STYLE_LABELS: [&str; 2] = ["Flat", "Minimal"];
 /// Shortcut rows sit closer than other pages' rows so all ten clear the
 /// footer at the smallest window size.
 pub(super) const SHORTCUT_ROWS: [(ShortcutAction, usize); 10] = rows(ShortcutAction::TABS);
@@ -164,7 +165,11 @@ impl App {
 
 	fn compose_settings(&mut self, p: &mut Scene, scale: usize) {
 		let (width, height) = (p.width, p.height);
-		p.fill(self.theme.border);
+		p.fill(if self.preferences.chrome_style == Look::Minimal {
+			self.theme.bg
+		} else {
+			self.theme.border
+		});
 		p.rect(
 			2 * scale,
 			2 * scale,
@@ -382,6 +387,9 @@ pub(super) fn compose_layout_settings(
 		p,
 		"Tabs, toolbar buttons, the bottom bar, and the window frame.",
 	);
+	if style.look == Look::Minimal {
+		settings_minimal::layout_groups(p, style, pen.color);
+	}
 	let prefs = editor.preferences;
 	for (row, label, enabled) in [
 		(SHOW_TABS_ROW, "Show tabs", prefs.show_tabs),
@@ -424,7 +432,7 @@ pub(super) fn compose_layout_settings(
 		style,
 		CHROME_STYLE_ROW,
 		&CHROME_STYLE_LABELS,
-		chosen.unwrap_or(0),
+		chosen.unwrap_or(CHROME_STYLES.len()),
 	);
 	pen.text(p, x, PADDING_ROW + 8, "Padding", 0.82);
 	pen.stepper(p, style, PADDING_ROW, &format!("{} px", prefs.padding));
@@ -464,8 +472,13 @@ pub(super) fn compose_main_settings(
 	let (width, s) = (p.width, pen.scale);
 	let x = 24 * s;
 	let content_w = width.saturating_sub(48 * s);
-	pen.text(p, x, 24, "Settings", 1.0);
-	pen.text(p, x, MAIN.heading, "Appearance", 0.82);
+	if style.look == Look::Minimal {
+		pen.text(p, x, 24, "Appearance", 1.0);
+		settings_minimal::swatches(p, editor, s);
+	} else {
+		pen.text(p, x, 24, "Settings", 1.0);
+		pen.text(p, x, MAIN.heading, "Appearance", 0.82);
+	}
 	pen.text(p, x, MAIN.theme_label, "Color theme", 0.76);
 
 	let button_w = 48 * s;

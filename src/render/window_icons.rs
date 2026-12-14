@@ -1,4 +1,4 @@
-//! The window buttons' icons, drawn in code as the design draws them: lines
+//! Window chrome icons, drawn in code as the design draws them: lines
 //! on a 12-unit square, 1.5 units wide with round ends, made into coverage
 //! at any scale so both renderers draw them as glyphs.
 use super::{boxdraw::segment_distance, glyphs::Glyph};
@@ -11,6 +11,10 @@ pub(crate) enum WindowIcon {
 	/// Maximize's icon while the window is maximized.
 	Restore,
 	Close,
+	Prompt,
+	Settings,
+	Search,
+	Folder,
 }
 
 /// An icon's side, before scaling.
@@ -45,6 +49,29 @@ fn rounded_square((x, y): (f32, f32), side: f32, radius: f32) -> Line {
 
 fn lines(icon: WindowIcon) -> Vec<Line> {
 	match icon {
+		WindowIcon::Prompt => vec![
+			vec![(1.5, 2.5), (5., 6.), (1.5, 9.5)],
+			vec![(6.5, 9.5), (10.5, 9.5)],
+		],
+		WindowIcon::Settings => vec![
+			vec![(1., 3.5), (10.9, 3.5)],
+			vec![(4., 1.5), (4., 5.5)],
+			vec![(1., 8.5), (10.9, 8.5)],
+			vec![(8., 6.5), (8., 10.5)],
+		],
+		WindowIcon::Search => {
+			let lens = (0..4).flat_map(|i| arc((4.9, 4.9), 3.6, 90. * i as f32));
+			vec![lens.collect(), vec![(7.5, 7.5), (10.75, 10.75)]]
+		}
+		WindowIcon::Folder => vec![vec![
+			(1., 2.),
+			(4.5, 2.),
+			(6., 3.5),
+			(11., 3.5),
+			(11., 10.),
+			(1., 10.),
+			(1., 2.),
+		]],
 		WindowIcon::Minimize => vec![vec![(2.0, 6.5), (10.0, 6.5)]],
 		WindowIcon::Maximize => vec![rounded_square((2.0, 2.0), 8.0, 1.5)],
 		WindowIcon::Restore => {

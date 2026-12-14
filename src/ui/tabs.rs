@@ -1,5 +1,5 @@
 //! Tab-strip geometry and markers.
-use crate::term::status::State;
+use crate::{term::status::State, ui::bevel::Look};
 
 pub(crate) struct TabLayout {
 	pub(crate) start: usize,
@@ -147,11 +147,23 @@ pub(crate) fn tab_layout(
 	)
 }
 
+#[cfg(test)]
 pub(crate) fn tab_layout_with_compaction(
 	width: usize,
 	count: usize,
 	scale: usize,
 	options: TabStripOptions,
+) -> TabLayout {
+	tab_layout_for_look(width, count, scale, options, Look::Flat)
+}
+
+/// Lays out the strip for both drawing and pointer input.
+pub(crate) fn tab_layout_for_look(
+	width: usize,
+	count: usize,
+	scale: usize,
+	options: TabStripOptions,
+	look: Look,
 ) -> TabLayout {
 	let TabStripOptions {
 		left_reserve,
@@ -184,7 +196,15 @@ pub(crate) fn tab_layout_with_compaction(
 	let left_arrow_x = left_reserve + 8 * scale;
 	let fit = |start: usize, end: usize| {
 		let room = end.saturating_sub(start);
-		fit_tabs(room, count, scale, gap, scroll, active_tab, compact_tabs)
+		if look == Look::Minimal && !compact_tabs {
+			// Use all available width up to 200 points per tab. Below 120,
+			// drop a slot rather than squeezing its title and close control.
+			let slots = ((room + gap) / (120 * scale + gap)).min(count).max(1);
+			let width = ((room + gap) / slots - gap).min(200 * scale);
+			(width, width, slots)
+		} else {
+			fit_tabs(room, count, scale, gap, scroll, active_tab, compact_tabs)
+		}
 	};
 	// Arrows take room only when the tabs overflow without them.
 	let unscrolled = fit(left_arrow_x, controls_left.saturating_sub(8 * scale));
@@ -201,7 +221,7 @@ pub(crate) fn tab_layout_with_compaction(
 		)
 	};
 	let first_visible = scroll.min(count.saturating_sub(visible_count));
-	TabLayout {
+	let mut layout = TabLayout {
 		start,
 		width: tab_width,
 		compact_width,
@@ -218,7 +238,13 @@ pub(crate) fn tab_layout_with_compaction(
 		settings_x,
 		settings_w,
 		scale,
+	};
+	// Keep the overflow controls together. Otherwise "+" follows the tabs,
+	// leaving the rest of the strip free for dragging the window.
+	if look == Look::Minimal && show_plus && arrow_w == 0 {
+		layout.plus_x = plus_x.min(layout.tab_x(count));
 	}
+	layout
 }
 
 /// Tab width, compact width and visible slots for tabs in `room` pixels.

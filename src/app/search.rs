@@ -83,11 +83,7 @@ impl App {
 	fn search_place(&self) -> Option<Place> {
 		// pr-check: window glue: reads the live window's size for the tested geometry
 		let size = self.window.as_ref()?.inner_size();
-		Some(Place {
-			window: (size.width as usize, size.height as usize),
-			top: self.top,
-			scale: self.scale(),
-		})
+		Some(self.overlay_place((size.width as usize, size.height as usize), self.scale()))
 		// pr-check: end window glue
 	}
 

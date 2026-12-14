@@ -27,7 +27,7 @@ impl App {
 
 	pub(super) fn tab_layout(&self) -> TabLayout {
 		let controls = self.window_controls();
-		tab_layout_with_compaction(
+		tab_layout_for_look(
 			self.width as usize,
 			self.sessions.len(),
 			self.scale(),
@@ -44,6 +44,7 @@ impl App {
 				active_tab: self.active,
 				compact_tabs: self.preferences.compact_tabs,
 			},
+			self.preferences.chrome_style,
 		)
 	}
 
