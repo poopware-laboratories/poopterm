@@ -32,6 +32,9 @@ The one part that is not a port is the PTY. ConPTY is not a PTY:
 - `TERM` is `xterm-256color` by default. Native Windows programs ignore
   terminfo; MSYS2 and Cygwin programs do not, and can use our entry if it is
   installed.
+- A new tab runs `$SHELL` when it names one that exists, else PowerShell
+  when installed (there both `ls` and `dir` list a directory; `cmd.exe`
+  knows only `dir`), else `%COMSPEC%`.
 
 ## Workstreams
 

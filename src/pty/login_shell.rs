@@ -1,6 +1,8 @@
 //! Which shell a new tab runs: `$SHELL` when it names one that exists, else
 //! the login shell from the account database (what `chsh` sets), else
 //! `/bin/sh`. A program started from the Dock or Finder has no `$SHELL`.
+//! On Windows there is no account shell: `$SHELL` when usable, else
+//! PowerShell, else `%COMSPEC%` (`cmd.exe`).
 
 /// The shell to run. `usable` says whether a path can be started.
 #[cfg(unix)]
@@ -25,14 +27,58 @@ pub(super) fn account_shell() -> Option<String> {
 	crate::sys::user::shell(crate::platform::uid())
 }
 
+/// The shell to run on Windows. `usable` says whether a path can be started.
+/// PowerShell comes before `%COMSPEC%`: there both `ls` and `dir` list a
+/// directory, while `cmd.exe` knows only `dir`.
+#[cfg(windows)]
+pub(super) fn choose_windows(
+	env: Option<&str>,
+	powershell: Option<&str>,
+	comspec: Option<&str>,
+	usable: impl Fn(&str) -> bool,
+) -> String {
+	[env, powershell, comspec]
+		.into_iter()
+		.flatten()
+		.find(|path| usable(path))
+		.unwrap_or("cmd.exe")
+		.to_string()
+}
+
+/// Where PowerShell is: `powershell.exe` on `PATH`, else its standard home
+/// under `%SystemRoot%`.
+#[cfg(windows)]
+fn powershell() -> Option<String> {
+	let on_path = std::env::var_os("PATH").and_then(|paths| {
+		std::env::split_paths(&paths)
+			.map(|dir| dir.join("powershell.exe"))
+			.find(|candidate| candidate.is_file())
+	});
+	on_path
+		.or_else(|| {
+			std::env::var_os("SystemRoot").and_then(|root| {
+				let candidate = std::path::PathBuf::from(root)
+					.join("System32")
+					.join("WindowsPowerShell")
+					.join("v1.0")
+					.join("powershell.exe");
+				candidate.is_file().then_some(candidate)
+			})
+		})
+		.map(|path| path.to_string_lossy().into_owned())
+}
+
 /// The shell for a new tab.
 #[cfg(windows)]
 pub(crate) fn login_shell() -> String {
-	// `%COMSPEC%` names the command interpreter Windows installs.
-	std::env::var("COMSPEC")
-		.ok()
-		.filter(|path| is_program(path))
-		.unwrap_or_else(|| "cmd.exe".to_owned())
+	let env = std::env::var("SHELL").ok();
+	let comspec = std::env::var("COMSPEC").ok();
+	choose_windows(
+		env.as_deref(),
+		powershell().as_deref(),
+		comspec.as_deref(),
+		is_program,
+	)
 }
 
 /// The shell for a new tab.
@@ -51,3 +97,7 @@ pub(super) fn is_program(path: &str) -> bool {
 #[cfg(all(test, unix))]
 #[path = "login_shell_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "login_shell_windows_tests.rs"]
+mod windows_tests;
