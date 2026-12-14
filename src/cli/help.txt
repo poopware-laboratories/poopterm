@@ -20,10 +20,10 @@ OPTIONS
 	small one for macOS's tic, which answers
 	"error writing" to the full one.
       --print-shell-integration SHELL
-	Print the hooks for zsh, bash or fish that mark
-	prompts and commands (OSC 133) and report the
-	working directory (OSC 7). Poopterm loads them
-	by itself; print them to add them by hand.
+	Print the hooks for zsh, bash, fish or nu that
+	mark prompts and commands (OSC 133) and report
+	the working directory (OSC 7). Poopterm loads
+	them by itself; print them to add them by hand.
       --benchmark [OPTIONS]	Feed real-world output to the parser and the
 	renderer, through a PTY, or to the terminal
 	this runs in, and print each workload's

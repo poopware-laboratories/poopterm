@@ -48,6 +48,7 @@ in
     cargoCheck "tests"
       [
         pkgs.bashInteractive
+        pkgs.nushell
         pkgs.procps
         pkgs.util-linux
       ]
