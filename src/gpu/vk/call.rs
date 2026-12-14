@@ -141,8 +141,12 @@ pub(crate) fn enumerate<T: Copy>(
 }
 
 /// The text of a fixed-size C string field, up to its first NUL or its
-/// end, with bytes that are not UTF-8 replaced.
+/// end, with bytes that are not UTF-8 replaced. `c_char` is `i8` on x86-64
+/// and `u8` on arm64 Linux; reading its byte works for both without a cast.
 pub(crate) fn fixed_string(field: &[c_char]) -> String {
-	let bytes = field.iter().map(|&c| c as u8).take_while(|&byte| byte != 0);
+	let bytes = field
+		.iter()
+		.map(|&c| u8::from_ne_bytes(c.to_ne_bytes()))
+		.take_while(|&byte| byte != 0);
 	String::from_utf8_lossy(&bytes.collect::<Vec<u8>>()).into_owned()
 }
