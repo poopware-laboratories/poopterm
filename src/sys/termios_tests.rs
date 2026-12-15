@@ -93,12 +93,11 @@ fn ctrl_d_at_the_start_of_a_line_ends_input() {
 
 #[test]
 fn typed_keys_echo_with_control_characters_shown() {
-	let (mut keyboard, program) = pair();
+	let (mut keyboard, _program) = pair();
 	keyboard.write_all(b"hi\x07\n").unwrap();
-	let mut echo = vec![0; 64];
-	let n = keyboard.read(&mut echo).unwrap();
-	assert_eq!(&echo[..n], b"hi^G\r\n");
-	drop(program);
+	// Linux echoes typed keys from a kernel worker, so one read may catch
+	// only the first of them (Alpine CI once read just "h").
+	assert_eq!(echo_of(&mut keyboard), b"hi^G\r\n");
 }
 
 #[test]
