@@ -1,5 +1,56 @@
 # Changelog
 
+## 26.12.2 "Frosty Firefly" — 2026-12-15
+
+### Added
+
+- Keep the kitty keyboard flags on a stack for each screen (#419) (parser).
+- Encode keys with every kitty keyboard flag (#421) (input).
+- Answer DECRQCRA rectangle checksums when screen_checksums allows (#423) (parser).
+- Wrap before a tab after a full line with xterm's more(1) fix (#425) (parser).
+- Make DECSCL's conformance levels leave out later features (#426) (parser).
+- Claim DEC technical characters in primary device attributes (#428) (parser).
+- Report the pointer through the DEC locator (#429) (input).
+- Ship an arm64 Debian package with every release (#453) (release).
+- Use macOS shortcuts and paste dropped files as full paths (#448) (input).
+- Ship a 32-bit ARM Debian package with every release (#454) (release).
+- Add a minimal desktop style and leave bevel to the config (#449) (ui).
+- Load the nushell hook automatically (#458) (shell).
+
+### Fixed
+
+- Follow the crate version in the secondary DA reply test (#420) (test).
+- Give every stand-in shell a directory of its own (#422) (test).
+- Keep the screen_checksums setting through a full reset (#427) (parser).
+- Stop aborting when the last tab's shell exits (#430) (app).
+- Keep the release scripts' scratch files out of fixed /tmp paths (#435) (release).
+- Present whole images after a frame that was not shown (#444) (gpu).
+- Let go of the selection when its screen is replaced (#445) (ui).
+- Count a terminal that got ready and exited between two looks (#450) (bench).
+- Respect the desktop when the button layout portal is unavailable (#447) (ui).
+- Erase whole UTF-8 characters on FreeBSD too (#451) (pty).
+- Find fonts in the directories fontconfig names (#457) (fonts).
+
+### Performance
+
+- Decode two literals per table lookup (#446) (inflate).
+- Decode PNGs with our own decoder (#369) (graphics).
+
+### Maintenance
+
+- Bump anthropics/claude-code-action from 1.0.287 to 1.0.291 in the actions group (#424) (deps).
+- Build the iOS app in a job of its own (#431).
+- Pin every action to a commit and lint the workflows (#432).
+- Shellcheck the repository's shell scripts (#433).
+- Lint the Python scripts with ruff (#434).
+- Run the Python suite in parallel processes (#436).
+- Move to nightly-2026-12-09 (#443) (toolchain).
+- Download the pinned tools into the job's own temporary directory (#438).
+- Update shellcheck to 0.12.0 and the Vulkan SDK to 1.4.363.1 (#439).
+- Run every Python step on Python 3.15 (#440).
+- Wait for the WINCH trap to return before the next resize (#452) (pty).
+- Add a flake that builds the pgo and bolt package (#456) (nix).
+
 ## 26.12.1 "Frosty Firefly" — 2026-12-07
 
 ### Added
