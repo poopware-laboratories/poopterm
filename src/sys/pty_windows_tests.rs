@@ -8,8 +8,8 @@ fn a_program_runs_on_the_pseudoconsole_and_its_output_arrives() {
 	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
 	let command = Command::new("cmd.exe").arg("/C").arg("echo conpty-ok");
 	let mut child = spawn(&command, &pair).unwrap();
-	// The reader drains while the program runs; waiting closes the console,
-	// which gives the reader end of file, as a closing PTY does.
+	// The reader drains while the program runs and to end of file after it
+	// ends: waiting for the program must not cost the output it wrote last.
 	let reader = pair.reader().unwrap();
 	let reading = std::thread::spawn(move || {
 		let mut output = String::new();
@@ -17,9 +17,6 @@ fn a_program_runs_on_the_pseudoconsole_and_its_output_arrives() {
 		reader.read_to_string(&mut output).unwrap();
 		output
 	});
-	// Give the reader a moment to drain what the quick program wrote before
-	// closing the console, which discards anything still buffered.
-	std::thread::sleep(std::time::Duration::from_millis(300));
 	assert_eq!(child.wait().unwrap(), Exit::Code(0));
 	let output = reading.join().unwrap();
 	assert!(output.contains("conpty-ok"), "{output:?}");
@@ -42,6 +39,17 @@ fn resizing_a_pseudoconsole_is_taken() {
 		foreground(&pair.master).unwrap_err().kind(),
 		io::ErrorKind::NotFound
 	);
+}
+
+#[test]
+fn pipe_ends_are_not_inherited_by_other_children() {
+	let (read, write) = pipe().unwrap();
+	for handle in [read.as_raw_handle(), write.as_raw_handle()] {
+		let mut flags = 0u32;
+		// SAFETY: asks the flags of a handle this test owns.
+		assert_eq!(unsafe { GetHandleInformation(handle, &mut flags) }, 1);
+		assert_eq!(flags & INHERIT, 0, "pipe end must not be inheritable");
+	}
 }
 
 #[test]

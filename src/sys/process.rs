@@ -9,11 +9,8 @@ use std::io;
 pub(crate) enum Exit {
 	/// It exited with this status.
 	Code(i32),
-	/// A signal killed it.
-	#[cfg_attr(
-		windows,
-		expect(dead_code, reason = "Windows processes report exit codes, not signals")
-	)]
+	/// A signal killed it. Windows reports fatal NTSTATUS codes here too
+	/// (see `spawn_windows::exit_of`).
 	Signal(i32),
 }
 
@@ -35,7 +32,14 @@ pub(crate) fn name(pid: i32) -> Option<String> {
 /// A command name as the system gave it, without a directory or the
 /// newline `/proc` ends it with; `None` when nothing is left.
 pub(crate) fn short_name(raw: &str) -> Option<String> {
-	let name = raw.rsplit(['/', '\\']).next().unwrap_or_default().trim();
+	// Windows command lines name the full path (`C:\…\powershell.exe`), so
+	// both separators strip there. Elsewhere a backslash is a legitimate
+	// name character and only `/` separates.
+	#[cfg(windows)]
+	let name = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+	#[cfg(not(windows))]
+	let name = raw.rsplit('/').next().unwrap_or_default();
+	let name = name.trim();
 	(!name.is_empty()).then(|| name.to_owned())
 }
 
@@ -159,3 +163,33 @@ fn check(result: i32) -> io::Result<i32> {
 #[cfg(all(test, unix))]
 #[path = "process_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod name_tests {
+	use super::short_name;
+
+	#[test]
+	fn directories_and_newlines_are_stripped() {
+		assert_eq!(short_name("/usr/bin/tool\n").as_deref(), Some("tool"));
+		assert_eq!(short_name("tool"), Some("tool".to_owned()));
+		assert_eq!(short_name(""), None);
+		assert_eq!(short_name("/"), None);
+		assert_eq!(short_name("  \n"), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_paths_strip_both_separators() {
+		assert_eq!(
+			short_name(r"C:\Windows\System32\cmd.exe").as_deref(),
+			Some("cmd.exe")
+		);
+		assert_eq!(short_name(r"C:\tools\run").as_deref(), Some("run"));
+	}
+
+	#[cfg(not(windows))]
+	#[test]
+	fn a_backslash_is_a_name_character_off_windows() {
+		assert_eq!(short_name(r"/opt/a\b").as_deref(), Some(r"a\b"));
+	}
+}

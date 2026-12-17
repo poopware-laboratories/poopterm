@@ -133,13 +133,32 @@ fn finish((mut child, then): (Child, Then)) {
 }
 
 #[cfg(windows)]
-/// Reaps `child` on a thread of its own, so the UI thread never waits.
-pub(crate) fn reap_later(mut child: Child) {
-	let _ = thread::Builder::new()
+/// Reaps `child` on a thread of its own, so the UI thread never waits. A
+/// thread that cannot start must not strand the child unwaited (its
+/// console would never close): reap here instead.
+pub(crate) fn reap_later(child: Child) {
+	use std::sync::{Arc, Mutex};
+	let shared = Arc::new(Mutex::new(Some(child)));
+	let worker = Arc::clone(&shared);
+	let spawned = thread::Builder::new()
 		.name("pty-reaper".into())
 		.spawn(move || {
-			let _ = child.wait();
+			let mut guard = worker
+				.lock()
+				.unwrap_or_else(std::sync::PoisonError::into_inner);
+			if let Some(mut child) = guard.take() {
+				let _ = child.wait();
+			}
 		});
+	if let Err(error) = spawned {
+		crate::warnings::warning!("could not start the reaper thread ({error}); reaping here");
+		let mut guard = shared
+			.lock()
+			.unwrap_or_else(std::sync::PoisonError::into_inner);
+		if let Some(mut child) = guard.take() {
+			let _ = child.wait();
+		}
+	}
 }
 
 #[cfg(all(test, unix))]

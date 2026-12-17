@@ -3,40 +3,11 @@
 #[cfg(unix)]
 use std::ffi::CStr;
 
-/// This process's real user ID. Windows has no account database entry for
-/// it, so the ID is only used as a key and is always 0.
-#[cfg(windows)]
-#[cfg_attr(
-	windows,
-	expect(
-		dead_code,
-		reason = "Windows runtime paths do not use POSIX user ids yet"
-	)
-)]
-pub(crate) fn uid() -> u32 {
-	0
-}
-
 /// This process's real user ID.
 #[cfg(unix)]
 pub(crate) fn uid() -> u32 {
 	// SAFETY: `getuid` takes no arguments, touches no memory and cannot fail.
 	unsafe { libc::getuid() }
-}
-
-/// The login shell the account database lists for user `uid` (what `chsh`
-/// sets), or None for an unknown user or a lookup error. Windows names its
-/// shell in `%COMSPEC` instead, which [`login_shell`] reads.
-#[cfg(windows)]
-#[cfg_attr(
-	windows,
-	expect(
-		dead_code,
-		reason = "Windows uses %COMSPEC instead of the account database"
-	)
-)]
-pub(crate) fn shell(_uid: u32) -> Option<String> {
-	None
 }
 
 /// The login shell the account database lists for user `uid` (what `chsh`
@@ -82,8 +53,29 @@ fn account(uid: u32, pick: fn(&libc::passwd) -> *mut libc::c_char) -> Option<Str
 }
 
 /// This machine's host name, or None if the system cannot say.
+///
+/// The DNS host name, not `%COMPUTERNAME%`: that is the NetBIOS name,
+/// upper-case and cut to 15 characters, while shells report the DNS name
+/// in OSC 7 — a longer name would read as a remote directory.
 #[cfg(windows)]
 pub(crate) fn hostname() -> Option<String> {
+	#[link(name = "kernel32")]
+	unsafe extern "system" {
+		fn GetComputerNameExW(name_type: i32, buffer: *mut u16, size: *mut u32) -> i32;
+	}
+	/// `ComputerNameDnsHostname`.
+	const DNS_HOSTNAME: i32 = 1;
+	let mut buffer = [0u16; 256];
+	let mut length = buffer.len() as u32;
+	// SAFETY: the buffer holds 256 UTF-16 units and `length` says so before
+	// the call; it returns the count written excluding the terminator.
+	let ok = unsafe { GetComputerNameExW(DNS_HOSTNAME, buffer.as_mut_ptr(), &mut length) };
+	if ok != 0 {
+		let name = String::from_utf16_lossy(&buffer[..length as usize]);
+		if !name.is_empty() {
+			return Some(name);
+		}
+	}
 	std::env::var("COMPUTERNAME")
 		.ok()
 		.filter(|name| !name.is_empty())
@@ -108,3 +100,23 @@ pub(crate) fn hostname() -> Option<String> {
 #[cfg(all(test, not(windows)))]
 #[path = "user_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+mod tests {
+	#[test]
+	fn the_windows_host_name_is_the_dns_one() {
+		let name = super::hostname().expect("this machine has a host name");
+		assert!(!name.is_empty());
+		if let Ok(netbios) = std::env::var("COMPUTERNAME") {
+			// The DNS name starts with the NetBIOS name where the latter was
+			// not cut at 15 characters, and may continue past it.
+			let head = &netbios[..netbios.len().min(15)];
+			assert!(
+				name
+					.to_ascii_lowercase()
+					.starts_with(&head.to_ascii_lowercase()),
+				"{name} vs {netbios}"
+			);
+		}
+	}
+}

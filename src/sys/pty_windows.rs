@@ -3,8 +3,8 @@
 //! `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` sees as its console. There is no
 //! slave descriptor: the pseudoconsole holds the child's ends itself.
 //!
-//! The window size is cells only, as `COORD` carries no pixels; a program
-//! asking for pixels gets zeroes, and the app's own grid knows the rest.
+//! The window size given to ConPTY is cells only, as `COORD` carries no
+//! pixels; [`WindowSize`] still computes the pixel size for the app.
 use std::{
 	ffi::c_void,
 	fs::File,
@@ -17,8 +17,9 @@ use std::{
 	},
 };
 
-/// A terminal's size, as ConPTY takes it. The pixel fields are always 0:
-/// `COORD` has no room for them.
+/// A terminal's size: cells for ConPTY (the only thing `COORD` carries),
+/// and the computed pixel size for everyone else. Each value saturates to
+/// what the widest field holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WindowSize {
 	pub cols: u16,
@@ -29,7 +30,7 @@ pub(crate) struct WindowSize {
 
 impl WindowSize {
 	/// A grid of `cols`×`rows` cells of `cell` pixels (width, height), each
-	/// value saturated to what the ioctl carries.
+	/// value saturated to what a `u16` carries.
 	pub(crate) fn of(cols: usize, rows: usize, cell: (usize, usize)) -> Self {
 		let fit = |n: usize| n.min(u16::MAX.into()) as u16;
 		Self {
@@ -66,7 +67,17 @@ unsafe extern "system" {
 		attributes: *const SecurityAttributes,
 		size: u32,
 	) -> i32;
-	fn SetHandleInformation(handle: Handle, mask: u32, flags: u32) -> i32;
+	fn PeekNamedPipe(
+		pipe: Handle,
+		buffer: *mut c_void,
+		size: u32,
+		read: *mut u32,
+		available: *mut u32,
+		left: *mut u32,
+	) -> i32;
+	fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+	#[cfg(test)]
+	fn GetHandleInformation(handle: Handle, flags: *mut u32) -> i32;
 	fn CreatePseudoConsole(
 		size: Coord,
 		input: Handle,
@@ -78,7 +89,8 @@ unsafe extern "system" {
 	fn ClosePseudoConsole(console: Hpcon);
 }
 
-/// `HANDLE_FLAG_INHERIT`, the only handle flag we change.
+/// `HANDLE_FLAG_INHERIT`, asked about in tests.
+#[cfg(test)]
 const INHERIT: u32 = 0x0000_0001;
 
 /// The pseudoconsole itself, closed once: when the child ends, or when the
@@ -86,6 +98,12 @@ const INHERIT: u32 = 0x0000_0001;
 pub(crate) struct Console {
 	handle: Hpcon,
 	closed: AtomicBool,
+	/// Set when the child on this console ended: the reader drains what is
+	/// left in the pipe, then reports end of file (see [`DrainReader`]).
+	exited: AtomicBool,
+	/// A duplicate of the child's process handle, so the reader can notice
+	/// the child ending (a session never calls `wait` while it runs).
+	process: std::sync::Mutex<Option<OwnedHandle>>,
 }
 
 // SAFETY: `HPCON` names a kernel object, not memory of ours; closing is
@@ -99,11 +117,40 @@ impl Console {
 		Self {
 			handle,
 			closed: AtomicBool::new(false),
+			exited: AtomicBool::new(false),
+			process: std::sync::Mutex::new(None),
 		}
+	}
+
+	/// Keeps a duplicate of the child's process handle for the reader.
+	pub(crate) fn register_process(&self, process: &OwnedHandle) {
+		if let Ok(duplicate) = process.try_clone() {
+			*self.process.lock().expect("console lock") = Some(duplicate);
+		}
+	}
+
+	/// Whether the registered child has ended, without waiting for it.
+	fn child_ended(&self) -> bool {
+		let guard = self.process.lock().expect("console lock");
+		let Some(process) = guard.as_ref() else {
+			return false;
+		};
+		// SAFETY: asks, without waiting, about a handle this console keeps.
+		let waited = unsafe { WaitForSingleObject(process.as_raw_handle(), 0) };
+		waited == 0
 	}
 
 	pub(crate) fn handle(&self) -> Hpcon {
 		self.handle
+	}
+
+	/// Marks the child as ended, so the reader finishes the pipe.
+	pub(crate) fn mark_exited(&self) {
+		self.exited.store(true, Ordering::Release);
+	}
+
+	fn exited(&self) -> bool {
+		self.exited.load(Ordering::Acquire)
 	}
 
 	/// Closes the console, once, waking the reader with end of file.
@@ -146,6 +193,71 @@ pub(crate) struct Pair {
 	pub(crate) master: Master,
 }
 
+/// How long the reader waits, in empty polls, after the child ended
+/// before believing the pipe is drained: the console may still flush its
+/// last output after the process is gone.
+const DRAIN_POLLS: u32 = 10;
+const DRAIN_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// The output end, aware of the console's child. ConPTY never signals end
+/// of file on its own — the pipe stays open while the pseudoconsole
+/// exists — so closing the console is not how the reader learns the
+/// program ended. Once the child is marked exited, this reader returns
+/// what is buffered and then end of file, which keeps a fast program's
+/// last output from being discarded by an early close.
+pub(crate) struct DrainReader {
+	inner: File,
+	console: Arc<Console>,
+}
+
+impl DrainReader {
+	fn available(&self) -> Option<usize> {
+		let mut available = 0u32;
+		// SAFETY: asks how many bytes the pipe holds; writes only into the
+		// locals it is given, with no buffer to overflow.
+		let peeked = unsafe {
+			PeekNamedPipe(
+				self.inner.as_raw_handle(),
+				ptr::null_mut(),
+				0,
+				ptr::null_mut(),
+				&mut available,
+				ptr::null_mut(),
+			)
+		};
+		(peeked != 0).then_some(available as usize)
+	}
+}
+
+impl Read for DrainReader {
+	fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+		let mut empty_polls = 0;
+		loop {
+			match self.available() {
+				Some(0) => {
+					if self.console.child_ended() {
+						self.console.mark_exited();
+					}
+					if self.console.exited() {
+						empty_polls += 1;
+						if empty_polls >= DRAIN_POLLS {
+							return Ok(0);
+						}
+					}
+					std::thread::sleep(DRAIN_PAUSE);
+				}
+				Some(ready) => {
+					let want = ready.min(buffer.len());
+					return self.inner.read(&mut buffer[..want]);
+				}
+				// The pipe is gone (the console closed under us): a plain
+				// read reports end of file or the error, as before.
+				None => return self.inner.read(buffer),
+			}
+		}
+	}
+}
+
 impl Pair {
 	pub(crate) fn reader(&mut self) -> io::Result<Box<dyn Read + Send>> {
 		let output = self
@@ -153,7 +265,10 @@ impl Pair {
 			.output
 			.take()
 			.ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
-		Ok(Box::new(File::from(output)))
+		Ok(Box::new(DrainReader {
+			inner: File::from(output),
+			console: self.master.console(),
+		}))
 	}
 
 	pub(crate) fn writer(&mut self) -> io::Result<Box<dyn Write + Send>> {
@@ -166,14 +281,16 @@ impl Pair {
 	}
 }
 
-/// A new pseudoconsole of `size`, with both of our pipe ends not inherited
-/// by any program we start later.
+/// A new pseudoconsole of `size`. Both pipes are created non-inheritable:
+/// ConPTY does not need inheritable handles, and an inheritable end
+/// inherited by an unrelated child would keep our reader from ever
+/// seeing end of file.
 pub(crate) fn open(size: WindowSize) -> io::Result<Pair> {
 	let (input_read, input_write) = pipe()?;
 	let (output_read, output_write) = pipe()?;
 	let mut console = ptr::null_mut();
-	// SAFETY: both console ends are open and inheritable; `console` is a
-	// local for the call to fill.
+	// SAFETY: both console ends are open; `console` is a local for the
+	// call to fill.
 	let made = unsafe {
 		CreatePseudoConsole(
 			coord(size),
@@ -189,25 +306,21 @@ pub(crate) fn open(size: WindowSize) -> io::Result<Pair> {
 	if made != 0 {
 		return Err(io::Error::last_os_error());
 	}
-	let pair = Pair {
+	Ok(Pair {
 		master: Master {
 			console: Arc::new(Console::new(console)),
 			input: Some(input_write),
 			output: Some(output_read),
 		},
-	};
-	set_inherit(pair.master.input.as_ref().expect("input is ours"), false)?;
-	set_inherit(pair.master.output.as_ref().expect("output is ours"), false)?;
-	Ok(pair)
+	})
 }
 
-/// A pipe whose ends both start inheritable; the caller clears the flag on
-/// its own end.
+/// A pipe whose ends are not inherited by any child process.
 fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
 	let attributes = SecurityAttributes {
 		length: std::mem::size_of::<SecurityAttributes>() as u32,
 		descriptor: ptr::null_mut(),
-		inherit: 1,
+		inherit: 0,
 	};
 	let (mut read, mut write) = (ptr::null_mut(), ptr::null_mut());
 	// SAFETY: writes the two new handles into the locals we own.
@@ -219,15 +332,6 @@ fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
 	// SAFETY: the write end was just created and nothing else owns it.
 	let write = unsafe { OwnedHandle::from_raw_handle(write) };
 	Ok((read, write))
-}
-
-fn set_inherit(handle: &OwnedHandle, inherit: bool) -> io::Result<()> {
-	let flags = u32::from(inherit);
-	// SAFETY: sets a flag on a handle we own; takes no memory.
-	if unsafe { SetHandleInformation(handle.as_raw_handle(), INHERIT, flags) } == 0 {
-		return Err(io::Error::last_os_error());
-	}
-	Ok(())
 }
 
 /// `size` as ConPTY takes it, saturating to a `SHORT`.

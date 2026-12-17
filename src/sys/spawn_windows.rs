@@ -61,12 +61,7 @@ impl Command {
 
 	/// Our environment with this command's changes, later ones winning.
 	fn environment(&self) -> Vec<(OsString, OsString)> {
-		let mut vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-		for (name, value) in &self.env {
-			vars.retain(|(other, _)| other != name);
-			vars.push((name.clone(), value.clone()));
-		}
-		vars
+		merge_environment(std::env::vars_os().collect(), &self.env)
 	}
 }
 
@@ -84,6 +79,12 @@ impl Child {
 	}
 
 	/// Waits for the program to end.
+	///
+	/// The console is deliberately not closed here: closing it discards
+	/// output the reader thread has not drained yet, so a fast program
+	/// loses its last output. The reader drains the pipe to end of file on
+	/// its own once the program is gone; the console closes when the
+	/// session hangs up or the last owner drops.
 	pub(crate) fn wait(&mut self) -> io::Result<Exit> {
 		// SAFETY: waits on a process handle this child owns.
 		let waited = unsafe { WaitForSingleObject(self.process.as_raw_handle(), INFINITE) };
@@ -91,9 +92,9 @@ impl Child {
 			return Err(io::Error::last_os_error());
 		}
 		let exit = self.exit_code()?;
-		// The console outlives the program in the kernel; closing it is what
-		// ends the output stream for the reader thread.
-		self.console.close();
+		// The reader drains what the program left in the pipe and then
+		// sees end of file; it must not lose that output to a close here.
+		self.console.mark_exited();
 		Ok(exit)
 	}
 
@@ -103,6 +104,7 @@ impl Child {
 		if unsafe { TerminateProcess(self.process.as_raw_handle(), 1) } == 0 {
 			return Err(io::Error::last_os_error());
 		}
+		self.console.mark_exited();
 		self.console.close();
 		Ok(())
 	}
@@ -113,7 +115,22 @@ impl Child {
 		if unsafe { GetExitCodeProcess(self.process.as_raw_handle(), &mut code) } == 0 {
 			return Err(io::Error::last_os_error());
 		}
-		Ok(Exit::Code(code as i32))
+		Ok(exit_of(code))
+	}
+}
+
+/// A Windows exit code as an [`Exit`]. Ordinary codes pass through;
+/// fatal NTSTATUS codes (severity "error", high bit set) are crashes, not
+/// exit codes — casting `0xC0000005` to `i32` would report a negative
+/// status — so the familiar ones name the signal they correspond to on
+/// POSIX: access violations and stack overflow read as SIGSEGV, an
+/// illegal instruction as SIGILL, and the rest as SIGABRT.
+fn exit_of(code: u32) -> Exit {
+	match code {
+		0xC000_0005 | 0xC000_00FD => Exit::Signal(11),
+		0xC000_001D | 0xC000_0096 => Exit::Signal(4),
+		0x8000_0000.. => Exit::Signal(6),
+		_ => Exit::Code(code as i32),
 	}
 }
 
@@ -197,10 +214,14 @@ pub(crate) fn spawn(command: &Command, pair: &Pair) -> io::Result<Child> {
 	unsafe { CloseHandle(info.thread) };
 	// SAFETY: the process handle was just created and nothing else owns it.
 	let process = unsafe { OwnedHandle::from_raw_handle(info.process) };
+	let console = pair.master.console();
+	// The reader watches this handle to learn the child ended (see
+	// `pty::DrainReader`); it keeps its own duplicate.
+	console.register_process(&process);
 	Ok(Child {
 		pid: info.process_id,
 		process,
-		console: pair.master.console(),
+		console,
 	})
 }
 
@@ -239,17 +260,54 @@ fn push_arg(line: &mut Vec<u16>, arg: &OsStr) {
 	line.push(b' ' as u16);
 }
 
+/// `inherited` with `overrides` applied, later ones winning. Windows
+/// variable names are case-insensitive, so an override replaces an
+/// inherited entry under any spelling (`TERM` over `Term`).
+fn merge_environment(
+	mut vars: Vec<(OsString, OsString)>,
+	overrides: &[(OsString, OsString)],
+) -> Vec<(OsString, OsString)> {
+	for (name, value) in overrides {
+		vars.retain(|(other, _)| !same_name(other, name));
+		vars.push((name.clone(), value.clone()));
+	}
+	vars
+}
+
+fn same_name(a: &OsStr, b: &OsStr) -> bool {
+	match (a.to_str(), b.to_str()) {
+		(Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+		_ => a == b,
+	}
+}
+
+/// The entries of an environment block: sorted by name, case-insensitively,
+/// as `CreateProcessW` expects, without names that would end an entry
+/// early. The hidden per-drive variables (`=C:`) start with `=` by
+/// definition and are kept; an `=` anywhere else in a name is not.
+fn block_entries(vars: &[(OsString, OsString)]) -> Vec<&(OsString, OsString)> {
+	let mut entries: Vec<&(OsString, OsString)> = vars
+		.iter()
+		.filter(|(name, _)| {
+			let name: Vec<u16> = name.encode_wide().collect();
+			!name.is_empty() && (name[0] == b'=' as u16 || !name.contains(&(b'=' as u16)))
+		})
+		.collect();
+	entries.sort_by(|a, b| {
+		a.0
+			.to_string_lossy()
+			.to_ascii_lowercase()
+			.cmp(&b.0.to_string_lossy().to_ascii_lowercase())
+	});
+	entries
+}
+
 /// `command`'s environment as the NUL-separated, double-NUL-terminated block
 /// `CreateProcessW` takes with `CREATE_UNICODE_ENVIRONMENT`.
 fn environment_block(command: &Command) -> Vec<u16> {
 	let mut block = Vec::new();
-	for (name, value) in command.environment() {
-		let name = name.encode_wide().collect::<Vec<_>>();
-		// An empty name or one with `=` would end the block early.
-		if name.is_empty() || name.contains(&(b'=' as u16)) {
-			continue;
-		}
-		block.extend(name);
+	for (name, value) in block_entries(&command.environment()) {
+		block.extend(name.encode_wide());
 		block.push(b'=' as u16);
 		block.extend(value.encode_wide());
 		block.push(0);
@@ -375,6 +433,58 @@ mod tests {
 		assert!(block.ends_with(&[0, 0]));
 		let entry: Vec<u16> = "POOPTERM_TEST=kept\0".encode_utf16().collect();
 		assert!(block.windows(entry.len()).any(|window| window == entry));
+	}
+
+	fn pairs(entries: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+		entries
+			.iter()
+			.map(|(name, value)| (OsString::from(name), OsString::from(value)))
+			.collect()
+	}
+
+	#[test]
+	fn overrides_replace_inherited_names_under_any_case() {
+		let merged = merge_environment(
+			pairs(&[("Term", "old"), ("PATH", "a"), ("Path", "b")]),
+			&pairs(&[("TERM", "new"), ("path", "c")]),
+		);
+		assert_eq!(merged, pairs(&[("TERM", "new"), ("path", "c")]));
+	}
+
+	#[test]
+	fn entries_sort_by_name_case_insensitively_and_keep_drive_variables() {
+		let vars = pairs(&[
+			("zebra", "1"),
+			("Alpha", "2"),
+			("=C:", r"C:\work"),
+			("beta", "3"),
+		]);
+		let names: Vec<String> = block_entries(&vars)
+			.iter()
+			.map(|(name, _)| name.to_string_lossy().into_owned())
+			.collect();
+		assert_eq!(names, ["=C:", "Alpha", "beta", "zebra"]);
+	}
+
+	#[test]
+	fn entries_drop_empty_and_embedded_equals_names() {
+		let vars = pairs(&[("", "x"), ("A=B", "y"), ("GOOD", "z"), ("=D:", r"D:\")]);
+		let kept: Vec<(OsString, OsString)> = block_entries(&vars)
+			.iter()
+			.map(|(name, value)| (name.clone(), value.clone()))
+			.collect();
+		assert_eq!(kept, pairs(&[("=D:", r"D:\"), ("GOOD", "z")]));
+	}
+
+	#[test]
+	fn ordinary_exit_codes_pass_through_and_crashes_name_signals() {
+		assert_eq!(exit_of(0), Exit::Code(0));
+		assert_eq!(exit_of(3), Exit::Code(3));
+		assert_eq!(exit_of(0x7fff_ffff), Exit::Code(0x7fff_ffff));
+		assert_eq!(exit_of(0xC000_0005), Exit::Signal(11));
+		assert_eq!(exit_of(0xC000_00FD), Exit::Signal(11));
+		assert_eq!(exit_of(0xC000_001D), Exit::Signal(4));
+		assert_eq!(exit_of(0xC000_013A), Exit::Signal(6));
 	}
 
 	#[test]

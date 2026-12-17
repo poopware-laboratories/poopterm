@@ -16,14 +16,14 @@ mod writer;
 #[cfg(test)]
 mod writer_tests;
 
+#[cfg(unix)]
+use std::os::fd::OwnedFd;
 use std::{
 	error::Error,
 	path::{Path, PathBuf},
 	sync::{Arc, atomic::Ordering},
 	thread,
 };
-#[cfg(unix)]
-use std::{fs::File, os::fd::OwnedFd};
 
 use winit::event_loop::EventLoopProxy;
 
@@ -227,8 +227,8 @@ pub(crate) fn spawn_session(
 				drop(pair.slave);
 				#[cfg(target_os = "linux")]
 				crate::cgroup::place(child.id());
-				let reader: Box<dyn std::io::Read + Send> = Box::new(File::from(pair.master.try_clone()?));
-				let input: Box<dyn std::io::Write + Send> = Box::new(File::from(pair.master.try_clone()?));
+				let reader = pair.reader()?;
+				let input = pair.writer()?;
 				(pair.master, reader, input, Some(child))
 			}
 		}
