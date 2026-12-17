@@ -121,9 +121,11 @@ plan, the ConPTY differences and the tests are in
 - Memory mappings and font discovery on Windows.
 - ConPTY: pairs, spawning, resize, exit and reaping.
 - Window and software presenter, clipboard, links, desktop paths.
-- Windows CI (tests, clippy, a release build), the optional Vulkan Win32
-  surface, `sys::dl` and the startup CPU check: done. Still open:
-  verification with a real window and loader, PowerShell shell integration
+- The port is implemented (ConPTY, software renderer, clipboard, links,
+  paths, CI, the optional Vulkan surface, `sys::dl` and the startup CPU
+  check) and in a pull request under review, not merged or released.
+  Still open: verification with a real window and loader (the Windows CI
+  job, Vulkan tests and the 3:1 test ratio), PowerShell shell integration
   and packaging (MSI/winget).
 
 ## Build and layout optimizations

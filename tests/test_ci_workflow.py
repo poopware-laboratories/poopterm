@@ -829,7 +829,7 @@ class ToolDownloads(unittest.TestCase):
 class Python(unittest.TestCase):
     def test_every_job_installs_the_same_latest_release(self):
         versions = re.findall(r"python-version: '([^']+)'", WORKFLOW)
-        self.assertEqual(len(versions), 7, versions)
+        self.assertEqual(len(versions), 8, versions)
         self.assertEqual(set(versions), {'3.15'})
 
     def test_the_linux_suite_runs_on_it_not_on_the_runners_own(self):
