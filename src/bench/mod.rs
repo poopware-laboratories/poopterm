@@ -14,6 +14,10 @@ pub(crate) mod corpus;
 pub(crate) mod images;
 pub(crate) mod mark;
 pub(crate) mod memory;
+#[cfg(unix)]
+pub(crate) mod pty;
+#[cfg(windows)]
+#[path = "pty_windows.rs"]
 pub(crate) mod pty;
 pub(crate) mod replies;
 pub(crate) mod report;
@@ -301,7 +305,7 @@ pub(crate) fn print_corpus(mut args: impl Iterator<Item = String>) -> Result<(),
 	Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
 	use super::*;
 

@@ -53,6 +53,21 @@ fn paths_are_targets_and_slashes_alone_are_not() {
 	);
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_paths_are_targets() {
+	assert_eq!(
+		found(r"see C:\Users\me\notes.txt now"),
+		[r"C:\Users\me\notes.txt"]
+	);
+	assert_eq!(
+		found(r"\\server\share\file.txt"),
+		[r"\\server\share\file.txt"]
+	);
+	// A bare drive is not a file to select.
+	assert!(found("C: D:").is_empty());
+}
+
 #[test]
 fn commit_hashes_need_digits_and_letters() {
 	assert_eq!(

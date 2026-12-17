@@ -7,19 +7,19 @@ mod queue;
 pub(crate) mod reader;
 pub(crate) mod reap;
 pub(crate) mod running;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod running_tests;
 mod size;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod size_tests;
 mod writer;
 #[cfg(test)]
 mod writer_tests;
 
+#[cfg(unix)]
+use std::os::fd::OwnedFd;
 use std::{
 	error::Error,
-	fs::File,
-	os::fd::OwnedFd,
 	path::{Path, PathBuf},
 	sync::{Arc, atomic::Ordering},
 	thread,
@@ -80,10 +80,14 @@ pub(crate) struct Session {
 	/// Tab-relevant state the UI last saw, to detect changes.
 	pub(crate) seen: Seen,
 	pub(crate) custom_title: Option<String>,
+	#[cfg(unix)]
 	master: OwnedFd,
+	#[cfg(windows)]
+	master: device::Master,
 	/// The size `master` was last given.
 	size: size::SentSize,
 	/// The in-process device's size, which no `ioctl` reaches.
+	#[cfg(unix)]
 	device_size: Option<Arc<crate::inproc::Size>>,
 	writer: PtyWriter,
 	output: Arc<OutputQueue>,
@@ -137,6 +141,7 @@ impl Session {
 	/// Tells the PTY, and so the shell, its size in cells of `cell` pixels
 	/// (width, height), when that changed since it was last told.
 	pub(crate) fn resize(&self, grid: (usize, usize), cell: (usize, usize)) {
+		#[cfg(unix)]
 		if let Some(size) = &self.device_size {
 			size.set(grid.0, grid.1);
 			return;
@@ -198,29 +203,46 @@ pub(crate) fn spawn_session(
 	let cwd = if cwd.is_dir() { cwd } else { default_cwd() };
 	// The cells' pixels come with the first resize.
 	let window = WindowSize::of(cols, rows, (0, 0));
+	#[cfg(unix)]
 	let mut device_size = None;
-	let (master, reader, input, child) = if in_process() {
-		// No program may run: a built-in shell in this process stands in.
-		let support = crate::config::home_dir().unwrap_or_else(|| cwd.clone());
-		let home = crate::config::shell_home().unwrap_or_else(|| support.clone());
-		let device = crate::inproc::spawn(id, cwd.clone(), home, support, (cols, rows))?;
-		device_size = Some(device.size.clone());
-		let master = OwnedFd::from(device.output.try_clone()?);
-		let reader: Box<dyn std::io::Read + Send> = Box::new(device.output);
-		let input: Box<dyn std::io::Write + Send> = Box::new(device.input);
-		(master, reader, input, None)
-	} else {
-		let pair = device::open(window)?;
-		let shell = login_shell::login_shell();
-		let child = spawn::spawn(&shell_command(&shell, term_env, &cwd), &pair.slave)?;
-		// The shell holds the slave now; ours would keep the PTY open after
-		// it exits, and the reader would never see the end.
-		drop(pair.slave);
-		#[cfg(target_os = "linux")]
-		crate::cgroup::place(child.id());
-		let reader: Box<dyn std::io::Read + Send> = Box::new(File::from(pair.master.try_clone()?));
-		let input: Box<dyn std::io::Write + Send> = Box::new(File::from(pair.master.try_clone()?));
-		(pair.master, reader, input, Some(child))
+	let (master, reader, input, child) = {
+		#[cfg(unix)]
+		{
+			if in_process() {
+				// No program may run: a built-in shell in this process stands in.
+				let support = crate::config::home_dir().unwrap_or_else(|| cwd.clone());
+				let home = crate::config::shell_home().unwrap_or_else(|| support.clone());
+				let device = crate::inproc::spawn(id, cwd.clone(), home, support, (cols, rows))?;
+				device_size = Some(device.size.clone());
+				let master = OwnedFd::from(device.output.try_clone()?);
+				let reader: Box<dyn std::io::Read + Send> = Box::new(device.output);
+				let input: Box<dyn std::io::Write + Send> = Box::new(device.input);
+				(master, reader, input, None)
+			} else {
+				let pair = device::open(window)?;
+				let shell = login_shell::login_shell();
+				let child = spawn::spawn(&shell_command(&shell, term_env, &cwd), &pair.slave)?;
+				// The shell holds the slave now; ours would keep the PTY open after
+				// it exits, and the reader would never see the end.
+				drop(pair.slave);
+				#[cfg(target_os = "linux")]
+				crate::cgroup::place(child.id());
+				let reader = pair.reader()?;
+				let input = pair.writer()?;
+				(pair.master, reader, input, Some(child))
+			}
+		}
+		#[cfg(windows)]
+		{
+			let mut pair = device::open(window)?;
+			let shell = login_shell::login_shell();
+			let child = spawn::spawn(&shell_command(&shell, term_env, &cwd), &pair)?;
+			// ConPTY keeps both pipes itself, so there is nothing to release
+			// there after the shell starts.
+			let reader = pair.reader()?;
+			let input = pair.writer()?;
+			(pair.master, reader, input, Some(child))
+		}
 	};
 	let writer = PtyWriter::spawn(input);
 	let output = Arc::new(OutputQueue::new(OUTPUT_LIMIT));
@@ -262,6 +284,7 @@ pub(crate) fn spawn_session(
 		custom_title: None,
 		master,
 		size: size::SentSize::new(window),
+		#[cfg(unix)]
 		device_size,
 		writer,
 		output,
@@ -272,6 +295,7 @@ pub(crate) fn spawn_session(
 
 /// Whether tabs run the in-process shell: always on iOS, where no other
 /// program may run, and on request (`POOPTERM_IN_PROCESS`) elsewhere.
+#[cfg(unix)]
 pub(crate) fn in_process() -> bool {
 	cfg!(target_os = "ios") || std::env::var_os("POOPTERM_IN_PROCESS").is_some()
 }
@@ -295,6 +319,6 @@ fn shell_command(shell: &str, term_env: &TermEnv, cwd: &Path) -> Command {
 		.cwd(cwd)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "session_tests.rs"]
 mod tests;

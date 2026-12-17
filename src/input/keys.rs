@@ -30,6 +30,36 @@ impl Modifiers {
 	}
 }
 
+/// The Tab that finishes an Alt+Tab switch back to this window. Observed
+/// on Windows: leaving with Alt held and returning the same way delivers
+/// that Tab press to the refocused window, where the shell reads it as
+/// name completion (PowerShell silently picks a file). Arming on focus
+/// loss with Alt held and swallowing the first Tab after the return
+/// keeps the switcher's keypress out of the terminal, while the pure
+/// encoder keeps encoding Alt+Tab for programs that ask for it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SwitchTab {
+	armed: bool,
+}
+
+impl SwitchTab {
+	/// The window lost focus: remember whether Alt was held.
+	pub(crate) fn focus_lost(&mut self, alt_held: bool) {
+		self.armed = alt_held;
+	}
+
+	/// Whether `key` is the switch's Tab, consuming it: only the first
+	/// Tab after such a return counts, other keys leave the flag set.
+	pub(crate) fn take(&mut self, key: &Key) -> bool {
+		if self.armed && *key == Key::Named(NamedKey::Tab) {
+			self.armed = false;
+			true
+		} else {
+			false
+		}
+	}
+}
+
 /// Terminal modes that change key encoding.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct KeyModes {
@@ -229,6 +259,40 @@ mod tests {
 		alt: true,
 		super_key: false,
 	};
+
+	#[test]
+	fn alt_tab_still_encodes_in_the_pure_encoder() {
+		// The encoder knows nothing of window switching: Alt+Tab is the
+		// shell's Escape+Tab here. The switch Tab is swallowed at the
+		// focus layer instead (see `the_switch_tab_is_swallowed_once`).
+		assert_eq!(legacy(named(NamedKey::Tab), ALT), b"\x1b\t");
+		let alt_shift = Modifiers {
+			alt: true,
+			shift: true,
+			..Default::default()
+		};
+		assert_eq!(legacy(named(NamedKey::Tab), alt_shift), b"\x1b\x1b[Z");
+		let kitty = KeyModes {
+			kitty: true,
+			..KeyModes::default()
+		};
+		assert!(encode_key(&named(NamedKey::Tab), ALT, kitty).is_some());
+	}
+
+	#[test]
+	fn the_switch_tab_is_swallowed_once_after_refocus() {
+		let mut guard = SwitchTab::default();
+		// The switch Tab is not swallowed before any switch.
+		assert!(!guard.take(&named(NamedKey::Tab)));
+		guard.focus_lost(true);
+		// Another key first does not consume the switch Tab.
+		assert!(!guard.take(&named(NamedKey::Enter)));
+		assert!(guard.take(&named(NamedKey::Tab)));
+		assert!(!guard.take(&named(NamedKey::Tab)));
+		// Leaving without Alt arms nothing.
+		guard.focus_lost(false);
+		assert!(!guard.take(&named(NamedKey::Tab)));
+	}
 
 	#[test]
 	fn alt_prefixes_characters_with_escape() {

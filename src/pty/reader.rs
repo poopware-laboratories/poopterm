@@ -86,9 +86,10 @@ mod tests {
 
 	#[test]
 	fn an_exited_shell_ends_the_stream() {
-		// Linux reports EIO on the master once the last slave closes.
+		// Linux reports EIO (5 on every Unix we run on) on the master once
+		// the last slave closes; any error ends the stream the same way.
 		let queue = OutputQueue::new(1 << 20);
-		let gone = io::Error::from_raw_os_error(libc::EIO);
+		let gone = io::Error::from_raw_os_error(5);
 		forward(script([Ok(&b"bye"[..]), Err(gone), Ok(b"never")]), &queue);
 		assert_eq!(drained(&queue), b"bye");
 	}

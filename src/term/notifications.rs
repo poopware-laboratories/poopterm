@@ -105,7 +105,7 @@ pub(crate) enum Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
 	/// Clicked, or one of its buttons (from 1) was. Not reported on macOS.
-	#[cfg_attr(target_os = "macos", allow(dead_code))]
+	#[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
 	Activated(Option<u32>),
 	Closed,
 	/// The desktop will not say when it closes (macOS).

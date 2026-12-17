@@ -2,10 +2,12 @@
 //! the cache file format, and face matching.
 use super::db::*;
 use super::sfnt::FaceInfo;
+#[cfg(unix)]
+use std::time::SystemTime;
 use std::{
 	fs,
 	path::{Path, PathBuf},
-	time::{Duration, SystemTime},
+	time::Duration,
 };
 
 const BUNDLED: &[u8] = include_bytes!("../../assets/font.ttf");
@@ -20,10 +22,19 @@ fn scratch(name: &str) -> PathBuf {
 
 /// Sets a directory's mtime, as adding a file a few seconds later would.
 /// File timestamps come from a coarse clock, so tests cannot rely on time
-/// passing between two writes.
+/// passing between two writes. Windows cannot open a directory to set its
+/// time, so there the clock has to pass instead.
+#[cfg(unix)]
 fn touch(dir: &Path, seconds: u64) {
 	let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + seconds);
 	fs::File::open(dir).unwrap().set_modified(time).unwrap();
+}
+
+#[cfg(windows)]
+fn touch(_dir: &Path, _seconds: u64) {
+	// NTFS timestamps move with every write, and their resolution is far
+	// finer than this.
+	std::thread::sleep(Duration::from_millis(20));
 }
 
 #[test]

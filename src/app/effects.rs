@@ -26,7 +26,7 @@ impl App {
 			super::blur::update(&mut self.blur, on, open, super::blur::Compositor::set);
 		}
 		// pr-check: end window glue
-		#[cfg(target_os = "ios")]
+		#[cfg(any(target_os = "ios", windows))]
 		let _ = (window, preferences);
 	}
 }

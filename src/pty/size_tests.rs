@@ -5,7 +5,7 @@ use super::{
 	device::{self, WindowSize},
 	size::SentSize,
 };
-use std::fs::File;
+use std::{fs::File, os::fd::OwnedFd};
 
 fn pair(size: WindowSize) -> device::Pair {
 	device::open(size).unwrap()
@@ -94,7 +94,7 @@ fn each_field_counts_on_its_own() {
 #[test]
 fn a_size_the_kernel_refused_is_not_remembered() {
 	let sent = SentSize::default();
-	let not_a_terminal = File::open("/dev/null").unwrap();
+	let not_a_terminal = OwnedFd::from(File::open("/dev/null").unwrap());
 	assert!(sent.set(&not_a_terminal, (80, 24), (10, 20)).is_err());
 	// The same size still goes to a real terminal afterwards.
 	let pty = pair(WindowSize::default());

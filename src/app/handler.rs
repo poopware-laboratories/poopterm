@@ -121,6 +121,11 @@ impl ApplicationHandler<UserEvent> for App {
 			self.settings_window_event(event);
 			return;
 		}
+		// pr-check: window glue: remember Alt held as focus is lost, before the modifier reset
+		if matches!(event, WindowEvent::Focused(false)) {
+			self.switch_tab.focus_lost(self.mods.alt);
+		}
+		// pr-check: end window glue
 		self.mods.update(&event);
 		match event {
 			WindowEvent::DroppedFile(path)

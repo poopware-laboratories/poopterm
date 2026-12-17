@@ -1,0 +1,495 @@
+//! Starting a program on a pseudoconsole, from `CreateProcessW`: in a
+//! process of its own, with the console made by [`super::pty::open`] as its
+//! standard streams through `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`.
+//!
+//! Windows has no `fork`, so there is no child-side `exec` to prepare: the
+//! program, its arguments, environment and directory are handed to
+//! `CreateProcessW` in one call, which reports a failure before returning.
+use std::{
+	ffi::{OsStr, OsString, c_void},
+	io,
+	os::windows::{
+		ffi::OsStrExt,
+		io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
+	},
+	path::{Path, PathBuf},
+	ptr,
+};
+
+use super::pty::{Console, Hpcon, Pair};
+
+pub(crate) use super::process::Exit;
+
+/// What to start: a program, its arguments, environment and directory.
+pub(crate) struct Command {
+	program: OsString,
+	args: Vec<OsString>,
+	env: Vec<(OsString, OsString)>,
+	cwd: Option<PathBuf>,
+}
+
+impl Command {
+	/// `program`, found in `PATH` unless it has a directory, named
+	/// `program` in its command line.
+	pub(crate) fn new(program: impl AsRef<OsStr>) -> Self {
+		let program = program.as_ref().to_os_string();
+		Self {
+			program,
+			args: Vec::new(),
+			env: Vec::new(),
+			cwd: None,
+		}
+	}
+
+	pub(crate) fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
+		self.args.push(arg.as_ref().to_os_string());
+		self
+	}
+
+	/// Sets `name` to `value` in the program's environment.
+	pub(crate) fn env(mut self, name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> Self {
+		self
+			.env
+			.push((name.as_ref().to_os_string(), value.as_ref().to_os_string()));
+		self
+	}
+
+	pub(crate) fn cwd(mut self, dir: impl AsRef<Path>) -> Self {
+		self.cwd = Some(dir.as_ref().to_path_buf());
+		self
+	}
+
+	/// Our environment with this command's changes, later ones winning.
+	fn environment(&self) -> Vec<(OsString, OsString)> {
+		merge_environment(std::env::vars_os().collect(), &self.env)
+	}
+}
+
+/// A started program, not yet waited for.
+pub(crate) struct Child {
+	pid: u32,
+	process: OwnedHandle,
+	/// Closing the console when the child ends gives the reader end of file.
+	console: std::sync::Arc<Console>,
+}
+
+impl Child {
+	pub(crate) fn id(&self) -> u32 {
+		self.pid
+	}
+
+	/// Waits for the program to end.
+	///
+	/// The console is deliberately not closed here: closing it discards
+	/// output the reader thread has not drained yet, so a fast program
+	/// loses its last output. The reader drains the pipe to end of file on
+	/// its own once the program is gone; the console closes when the
+	/// session hangs up or the last owner drops.
+	pub(crate) fn wait(&mut self) -> io::Result<Exit> {
+		// SAFETY: waits on a process handle this child owns.
+		let waited = unsafe { WaitForSingleObject(self.process.as_raw_handle(), INFINITE) };
+		if waited != WAIT_OBJECT_0 {
+			return Err(io::Error::last_os_error());
+		}
+		let exit = self.exit_code()?;
+		// The reader drains what the program left in the pipe and then
+		// sees end of file; it must not lose that output to a close here.
+		self.console.mark_exited();
+		Ok(exit)
+	}
+
+	/// Ends the program, as a terminal does when it closes.
+	pub(crate) fn hang_up(&self) -> io::Result<()> {
+		// SAFETY: terminates the process this child owns.
+		if unsafe { TerminateProcess(self.process.as_raw_handle(), 1) } == 0 {
+			return Err(io::Error::last_os_error());
+		}
+		self.console.mark_exited();
+		self.console.close();
+		Ok(())
+	}
+
+	fn exit_code(&self) -> io::Result<Exit> {
+		let mut code = 0u32;
+		// SAFETY: writes the exit code into the local we own.
+		if unsafe { GetExitCodeProcess(self.process.as_raw_handle(), &mut code) } == 0 {
+			return Err(io::Error::last_os_error());
+		}
+		Ok(exit_of(code))
+	}
+}
+
+/// A Windows exit code as an [`Exit`]. Ordinary codes pass through;
+/// fatal NTSTATUS codes (severity "error", high bit set) are crashes, not
+/// exit codes — casting `0xC0000005` to `i32` would report a negative
+/// status — so the familiar ones name the signal they correspond to on
+/// POSIX: access violations and stack overflow read as SIGSEGV, an
+/// illegal instruction as SIGILL, and the rest as SIGABRT.
+fn exit_of(code: u32) -> Exit {
+	match code {
+		0xC000_0005 | 0xC000_00FD => Exit::Signal(11),
+		0xC000_001D | 0xC000_0096 => Exit::Signal(4),
+		0x8000_0000.. => Exit::Signal(6),
+		_ => Exit::Code(code as i32),
+	}
+}
+
+/// Starts `command` on the pseudoconsole of `pair`.
+pub(crate) fn spawn(command: &Command, pair: &Pair) -> io::Result<Child> {
+	let mut line = Vec::new();
+	push_arg(&mut line, &command.program);
+	for arg in &command.args {
+		push_arg(&mut line, arg);
+	}
+	line.push(0);
+	let environment = environment_block(command);
+	let cwd = command
+		.cwd
+		.as_ref()
+		.map(|dir| wide(dir.as_os_str()))
+		.transpose()?;
+	// SAFETY: a plain C struct for which all zeroes is a valid value.
+	let mut startup: StartupInfoExW = unsafe { std::mem::zeroed() };
+	startup.startup.cb = std::mem::size_of::<StartupInfoExW>() as u32;
+	// With null standard handles, the child makes fresh ConIn/ConOut against
+	// the pseudoconsole; without the flag it would inherit ours instead.
+	startup.startup.flags = STARTF_USESTDHANDLES;
+	let mut size = 0usize;
+	// SAFETY: the first call only measures the list.
+	unsafe {
+		InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &mut size);
+	}
+	// The list needs pointer alignment, which a `Vec<u8>` does not promise.
+	let mut list = vec![0usize; size.div_ceil(std::mem::size_of::<usize>()).max(1)];
+	let list_ptr = list.as_mut_ptr().cast::<c_void>();
+	// SAFETY: the buffer is at least `size` bytes and pointer aligned.
+	if unsafe { InitializeProcThreadAttributeList(list_ptr, 1, 0, &mut size) } == 0 {
+		return Err(io::Error::last_os_error());
+	}
+	let console: Hpcon = pair.master.handle();
+	// SAFETY: the list is initialized for one attribute and `console` is the
+	// handle value the child should see.
+	let updated = unsafe {
+		UpdateProcThreadAttribute(
+			list_ptr,
+			0,
+			PSEUDOCONSOLE_ATTRIBUTE,
+			console,
+			std::mem::size_of::<Hpcon>(),
+			ptr::null_mut(),
+			ptr::null_mut(),
+		)
+	};
+	if updated == 0 {
+		let error = io::Error::last_os_error();
+		// SAFETY: deletes the list initialized above.
+		unsafe { DeleteProcThreadAttributeList(list_ptr) };
+		return Err(error);
+	}
+	startup.attribute_list = list_ptr;
+	// SAFETY: as above; all zeroes is a valid PROCESS_INFORMATION.
+	let mut info: ProcessInformation = unsafe { std::mem::zeroed() };
+	// SAFETY: every pointer is valid for the call, `line` is mutable and
+	// NUL-terminated, and the environment is a UTF-16 block.
+	let started = unsafe {
+		CreateProcessW(
+			ptr::null(),
+			line.as_mut_ptr(),
+			ptr::null(),
+			ptr::null(),
+			0,
+			EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+			environment.as_ptr().cast(),
+			cwd.as_ref().map_or(ptr::null(), |dir| dir.as_ptr()),
+			&startup.startup,
+			&mut info,
+		)
+	};
+	// SAFETY: deletes the list initialized above.
+	unsafe { DeleteProcThreadAttributeList(list_ptr) };
+	if started == 0 {
+		return Err(io::Error::last_os_error());
+	}
+	// SAFETY: the thread handle is ours and not used again.
+	unsafe { CloseHandle(info.thread) };
+	// SAFETY: the process handle was just created and nothing else owns it.
+	let process = unsafe { OwnedHandle::from_raw_handle(info.process) };
+	let console = pair.master.console();
+	// The reader watches this handle to learn the child ended (see
+	// `pty::DrainReader`); it keeps its own duplicate.
+	console.register_process(&process);
+	Ok(Child {
+		pid: info.process_id,
+		process,
+		console,
+	})
+}
+
+/// Appends `arg` to a Windows command line, quoting as
+/// `CommandLineToArgvW` reads it.
+fn push_arg(line: &mut Vec<u16>, arg: &OsStr) {
+	let text: Vec<u16> = arg.encode_wide().collect();
+	let needs_quotes = text.is_empty()
+		|| text
+			.iter()
+			.any(|&unit| unit == b' ' as u16 || unit == b'\t' as u16 || unit == b'"' as u16);
+	if !needs_quotes {
+		line.extend(text);
+		line.push(b' ' as u16);
+		return;
+	}
+	line.push(b'"' as u16);
+	let mut backslashes = 0;
+	for unit in text {
+		if unit == b'\\' as u16 {
+			backslashes += 1;
+			continue;
+		}
+		if unit == b'"' as u16 {
+			// Backslashes before a quote are doubled, and the quote escaped.
+			line.extend(std::iter::repeat_n(b'\\' as u16, backslashes * 2 + 1));
+		} else {
+			line.extend(std::iter::repeat_n(b'\\' as u16, backslashes));
+		}
+		line.push(unit);
+		backslashes = 0;
+	}
+	// Trailing backslashes would escape the closing quote.
+	line.extend(std::iter::repeat_n(b'\\' as u16, backslashes * 2));
+	line.push(b'"' as u16);
+	line.push(b' ' as u16);
+}
+
+/// `inherited` with `overrides` applied, later ones winning. Windows
+/// variable names are case-insensitive, so an override replaces an
+/// inherited entry under any spelling (`TERM` over `Term`).
+fn merge_environment(
+	mut vars: Vec<(OsString, OsString)>,
+	overrides: &[(OsString, OsString)],
+) -> Vec<(OsString, OsString)> {
+	for (name, value) in overrides {
+		vars.retain(|(other, _)| !same_name(other, name));
+		vars.push((name.clone(), value.clone()));
+	}
+	vars
+}
+
+fn same_name(a: &OsStr, b: &OsStr) -> bool {
+	match (a.to_str(), b.to_str()) {
+		(Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+		_ => a == b,
+	}
+}
+
+/// The entries of an environment block: sorted by name, case-insensitively,
+/// as `CreateProcessW` expects, without names that would end an entry
+/// early. The hidden per-drive variables (`=C:`) start with `=` by
+/// definition and are kept; an `=` anywhere else in a name is not.
+fn block_entries(vars: &[(OsString, OsString)]) -> Vec<&(OsString, OsString)> {
+	let mut entries: Vec<&(OsString, OsString)> = vars
+		.iter()
+		.filter(|(name, _)| {
+			let name: Vec<u16> = name.encode_wide().collect();
+			!name.is_empty() && (name[0] == b'=' as u16 || !name.contains(&(b'=' as u16)))
+		})
+		.collect();
+	entries.sort_by(|a, b| {
+		a.0
+			.to_string_lossy()
+			.to_ascii_lowercase()
+			.cmp(&b.0.to_string_lossy().to_ascii_lowercase())
+	});
+	entries
+}
+
+/// `command`'s environment as the NUL-separated, double-NUL-terminated block
+/// `CreateProcessW` takes with `CREATE_UNICODE_ENVIRONMENT`.
+fn environment_block(command: &Command) -> Vec<u16> {
+	let mut block = Vec::new();
+	for (name, value) in block_entries(&command.environment()) {
+		block.extend(name.encode_wide());
+		block.push(b'=' as u16);
+		block.extend(value.encode_wide());
+		block.push(0);
+	}
+	block.push(0);
+	block
+}
+
+/// `text` with a terminating NUL, as the wide strings Win32 takes.
+fn wide(text: &OsStr) -> io::Result<Vec<u16>> {
+	let mut wide: Vec<u16> = text.encode_wide().collect();
+	if wide.contains(&0) {
+		return Err(io::ErrorKind::InvalidInput.into());
+	}
+	wide.push(0);
+	Ok(wide)
+}
+
+#[repr(C)]
+struct StartupInfoW {
+	cb: u32,
+	reserved: *mut u16,
+	desktop: *mut u16,
+	title: *mut u16,
+	x: u32,
+	y: u32,
+	x_size: u32,
+	y_size: u32,
+	x_count_chars: u32,
+	y_count_chars: u32,
+	fill_attribute: u32,
+	flags: u32,
+	show_window: u16,
+	reserved2: u16,
+	reserved2_len: *mut u8,
+	std_input: RawHandle,
+	std_output: RawHandle,
+	std_error: RawHandle,
+}
+
+#[repr(C)]
+struct StartupInfoExW {
+	startup: StartupInfoW,
+	attribute_list: *mut c_void,
+}
+
+#[repr(C)]
+struct ProcessInformation {
+	process: RawHandle,
+	thread: RawHandle,
+	process_id: u32,
+	thread_id: u32,
+}
+
+/// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`: the `HPCON` the child gets. The
+/// `0x20000` bit marks an input attribute, as the SDK's header defines it.
+const PSEUDOCONSOLE_ATTRIBUTE: usize = 0x0002_0016;
+const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000;
+const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
+const STARTF_USESTDHANDLES: u32 = 0x0000_0100;
+const WAIT_OBJECT_0: u32 = 0;
+const INFINITE: u32 = 0xFFFF_FFFF;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+	fn InitializeProcThreadAttributeList(
+		list: *mut c_void,
+		count: u32,
+		flags: u32,
+		size: *mut usize,
+	) -> i32;
+	fn UpdateProcThreadAttribute(
+		list: *mut c_void,
+		flags: u32,
+		attribute: usize,
+		value: *mut c_void,
+		size: usize,
+		previous: *mut c_void,
+		returned: *mut usize,
+	) -> i32;
+	fn DeleteProcThreadAttributeList(list: *mut c_void);
+	fn CreateProcessW(
+		application: *const u16,
+		line: *mut u16,
+		process_attributes: *const c_void,
+		thread_attributes: *const c_void,
+		inherit: i32,
+		flags: u32,
+		environment: *const c_void,
+		directory: *const u16,
+		startup: *const StartupInfoW,
+		info: *mut ProcessInformation,
+	) -> i32;
+	fn WaitForSingleObject(handle: RawHandle, milliseconds: u32) -> u32;
+	fn GetExitCodeProcess(handle: RawHandle, code: *mut u32) -> i32;
+	fn TerminateProcess(handle: RawHandle, code: u32) -> i32;
+	fn CloseHandle(handle: RawHandle) -> i32;
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::os::windows::ffi::OsStringExt;
+
+	fn text(line: &[u16]) -> String {
+		String::from_utf16(line).unwrap()
+	}
+
+	#[test]
+	fn arguments_are_quoted_as_command_line_to_argv_reads_them() {
+		let mut line = Vec::new();
+		push_arg(&mut line, OsStr::new("plain"));
+		push_arg(&mut line, OsStr::new("a b"));
+		push_arg(&mut line, OsStr::new("a\"b"));
+		push_arg(&mut line, OsStr::new("a\\"));
+		assert_eq!(text(&line), "plain \"a b\" \"a\\\"b\" a\\ ");
+	}
+
+	#[test]
+	fn the_environment_block_ends_with_two_nuls_and_keeps_overrides() {
+		let command = Command::new("cmd.exe").env("POOPTERM_TEST", "kept");
+		let block = environment_block(&command);
+		assert!(block.ends_with(&[0, 0]));
+		let entry: Vec<u16> = "POOPTERM_TEST=kept\0".encode_utf16().collect();
+		assert!(block.windows(entry.len()).any(|window| window == entry));
+	}
+
+	fn pairs(entries: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+		entries
+			.iter()
+			.map(|(name, value)| (OsString::from(name), OsString::from(value)))
+			.collect()
+	}
+
+	#[test]
+	fn overrides_replace_inherited_names_under_any_case() {
+		let merged = merge_environment(
+			pairs(&[("Term", "old"), ("PATH", "a"), ("Path", "b")]),
+			&pairs(&[("TERM", "new"), ("path", "c")]),
+		);
+		assert_eq!(merged, pairs(&[("TERM", "new"), ("path", "c")]));
+	}
+
+	#[test]
+	fn entries_sort_by_name_case_insensitively_and_keep_drive_variables() {
+		let vars = pairs(&[
+			("zebra", "1"),
+			("Alpha", "2"),
+			("=C:", r"C:\work"),
+			("beta", "3"),
+		]);
+		let names: Vec<String> = block_entries(&vars)
+			.iter()
+			.map(|(name, _)| name.to_string_lossy().into_owned())
+			.collect();
+		assert_eq!(names, ["=C:", "Alpha", "beta", "zebra"]);
+	}
+
+	#[test]
+	fn entries_drop_empty_and_embedded_equals_names() {
+		let vars = pairs(&[("", "x"), ("A=B", "y"), ("GOOD", "z"), ("=D:", r"D:\")]);
+		let kept: Vec<(OsString, OsString)> = block_entries(&vars)
+			.iter()
+			.map(|(name, value)| (name.clone(), value.clone()))
+			.collect();
+		assert_eq!(kept, pairs(&[("=D:", r"D:\"), ("GOOD", "z")]));
+	}
+
+	#[test]
+	fn ordinary_exit_codes_pass_through_and_crashes_name_signals() {
+		assert_eq!(exit_of(0), Exit::Code(0));
+		assert_eq!(exit_of(3), Exit::Code(3));
+		assert_eq!(exit_of(0x7fff_ffff), Exit::Code(0x7fff_ffff));
+		assert_eq!(exit_of(0xC000_0005), Exit::Signal(11));
+		assert_eq!(exit_of(0xC000_00FD), Exit::Signal(11));
+		assert_eq!(exit_of(0xC000_001D), Exit::Signal(4));
+		assert_eq!(exit_of(0xC000_013A), Exit::Signal(6));
+	}
+
+	#[test]
+	fn a_program_with_a_nul_cannot_be_started() {
+		let name = OsString::from_wide(&[b'a' as u16, 0, b'b' as u16]);
+		assert!(wide(&name).is_err());
+	}
+}

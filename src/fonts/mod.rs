@@ -27,7 +27,7 @@ mod font_bench;
 #[cfg(test)]
 mod font_tests;
 mod fontconfig;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod fontconfig_tests;
 mod glyf;
 mod gsub;
@@ -62,8 +62,10 @@ use std::{
 
 pub(crate) use font::{Font, Metrics};
 
+#[cfg(not(windows))]
+use crate::config::xdg_base;
 use crate::{
-	config::{cache_dir, read_config_value, xdg_base},
+	config::{cache_dir, read_config_value},
 	session_store::default_cwd,
 };
 
@@ -172,7 +174,7 @@ pub(crate) fn load_ui_font() -> Option<Font> {
 	load_font(&path, index).ok()
 }
 
-/// The installed fonts, from the cache in `$XDG_CACHE_HOME/poopterm`.
+/// The installed fonts, from the cache in the platform cache directory.
 pub(crate) fn system_fonts() -> db::Cache {
 	let home = crate::config::home_dir();
 	let fontconfig = fontconfig::system_dirs(home.as_deref(), |name| env::var_os(name));
@@ -190,7 +192,8 @@ pub(crate) fn system_fonts() -> db::Cache {
 
 /// Font directories: `fonts` in each XDG data directory, then those
 /// fontconfig's configuration names, then the macOS and legacy (`~/.fonts`)
-/// locations. A directory inside another one is dropped, since scanning
+/// locations; on Windows, `%WINDIR%\Fonts` and the per-user Fonts folder.
+/// A directory inside another one is dropped, since scanning
 /// that one covers it.
 fn font_roots(
 	home: Option<OsString>,
@@ -198,31 +201,46 @@ fn font_roots(
 	data_dirs: Option<OsString>,
 	fontconfig: Vec<PathBuf>,
 ) -> Vec<PathBuf> {
-	let home = home.map(PathBuf::from);
-	let data_dirs = data_dirs.filter(|dirs| !dirs.is_empty());
-	let mut roots: Vec<PathBuf> = env::split_paths(
-		data_dirs
-			.as_deref()
-			.unwrap_or("/usr/local/share:/usr/share".as_ref()),
-	)
-	.chain(xdg_base(data_home, home.as_deref(), ".local/share"))
-	.filter(|dir| dir.is_absolute())
-	.map(|dir| dir.join("fonts"))
-	.chain(fontconfig)
-	.collect();
-	roots.extend(["/Library/Fonts", "/System/Library/Fonts"].map(PathBuf::from));
-	if let Some(home) = home {
-		roots.extend([home.join(".fonts"), home.join("Library/Fonts")]);
+	#[cfg(windows)]
+	{
+		let _ = (home, data_home, data_dirs, fontconfig);
+		let mut roots = Vec::new();
+		if let Some(windir) = env::var_os("WINDIR") {
+			roots.push(PathBuf::from(windir).join("Fonts"));
+		}
+		if let Some(local) = env::var_os("LOCALAPPDATA") {
+			roots.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
+		}
+		roots
 	}
-	let mut seen = std::collections::HashSet::new();
-	roots.retain(|dir| seen.insert(dir.clone()));
-	let all = roots.clone();
-	roots.retain(|dir| {
-		!all
-			.iter()
-			.any(|other| other != dir && dir.starts_with(other))
-	});
-	roots
+	#[cfg(not(windows))]
+	{
+		let home = home.map(PathBuf::from);
+		let data_dirs = data_dirs.filter(|dirs| !dirs.is_empty());
+		let mut roots: Vec<PathBuf> = env::split_paths(
+			data_dirs
+				.as_deref()
+				.unwrap_or("/usr/local/share:/usr/share".as_ref()),
+		)
+		.chain(xdg_base(data_home, home.as_deref(), ".local/share"))
+		.filter(|dir| dir.is_absolute())
+		.map(|dir| dir.join("fonts"))
+		.chain(fontconfig)
+		.collect();
+		roots.extend(["/Library/Fonts", "/System/Library/Fonts"].map(PathBuf::from));
+		if let Some(home) = home {
+			roots.extend([home.join(".fonts"), home.join("Library/Fonts")]);
+		}
+		let mut seen = std::collections::HashSet::new();
+		roots.retain(|dir| seen.insert(dir.clone()));
+		let all = roots.clone();
+		roots.retain(|dir| {
+			!all
+				.iter()
+				.any(|other| other != dir && dir.starts_with(other))
+		});
+		roots
+	}
 }
 
 #[cfg(test)]
@@ -308,6 +326,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn font_directories_follow_xdg_data_variables() {
 		let roots = font_roots(
@@ -340,6 +359,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn fontconfig_directories_follow_the_xdg_ones_without_repeats() {
 		let fontconfig = [
@@ -366,6 +386,7 @@ mod tests {
 		assert_eq!((count("/usr/share/fonts"), count("/h/.fonts")), (1, 1));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn directories_inside_another_root_are_not_scanned_twice() {
 		let fontconfig = [

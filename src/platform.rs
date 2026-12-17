@@ -1,7 +1,9 @@
 //! Platform-specific window tweaks.
 // Calls into C or the kernel; docs/unsafe.md lists each block.
 #![allow(unsafe_code)]
-use winit::window::{Window, WindowAttributes};
+#[cfg(not(windows))]
+use winit::window::Window;
+use winit::window::WindowAttributes;
 
 /// The app id `--app-id` chose, set once at startup.
 static APP_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -100,6 +102,7 @@ pub(crate) fn held_mouse_buttons() -> Option<usize> {
 
 /// This process's real user ID, which names its runtime files and finds
 /// its account.
+#[cfg(unix)]
 pub(crate) use crate::sys::user::uid;
 
 #[cfg(all(test, target_os = "linux"))]

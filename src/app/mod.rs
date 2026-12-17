@@ -12,7 +12,12 @@ mod closing;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod decorations;
 mod draw;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 mod draw_gpu;
 mod draw_panes;
 mod draw_tabs;
@@ -20,7 +25,12 @@ mod draw_vertical_tabs;
 mod effects;
 mod frame_pacer;
 mod frame_stats;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 mod gpu;
 mod handler;
 mod hints;
@@ -210,6 +220,8 @@ pub(crate) struct App {
 	width: u32,
 	height: u32,
 	mods: Modifiers,
+	/// The Tab that finishes an Alt+Tab switch back to this window.
+	switch_tab: crate::input::keys::SwitchTab,
 	/// Modifiers held in the Settings window, which has its own focus.
 	settings_mods: Modifiers,
 	shortcuts: Shortcuts,
@@ -566,6 +578,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		width: 0,
 		height: 0,
 		mods: Modifiers::default(),
+		switch_tab: crate::input::keys::SwitchTab::default(),
 		settings_mods: Modifiers::default(),
 		shortcuts: Shortcuts::load(),
 		cursor_pos: (0.0, 0.0),

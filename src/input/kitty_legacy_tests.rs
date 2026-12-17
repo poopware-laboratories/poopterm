@@ -78,9 +78,12 @@ fn the_c0_keys_send_the_specifications_legacy_bytes() {
 	];
 	for (key, row) in table {
 		for (mods, expected) in mods.iter().zip(row) {
+			// Alt+Tab is encoded here as the shell's Escape+Tab. The Tab
+			// Windows delivers when an Alt+Tab switch returns to this window
+			// is swallowed before it reaches this encoder.
 			assert_eq!(
 				sent(0, &Key::Named(key), *mods),
-				expected,
+				expected.to_vec(),
 				"{key:?} with {mods:?}"
 			);
 		}

@@ -15,8 +15,11 @@ use std::{
 	ptr,
 };
 
-/// The loader's name on Linux and FreeBSD.
+/// The loader's name on each platform.
+#[cfg(not(windows))]
 pub(crate) const LOADER: &CStr = c"libvulkan.so.1";
+#[cfg(windows)]
+pub(crate) const LOADER: &CStr = c"vulkan-1.dll";
 
 pub(crate) struct Entry {
 	pub(super) get_instance_proc_addr: GetInstanceProcAddr,

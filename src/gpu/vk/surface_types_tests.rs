@@ -39,6 +39,39 @@ fn xlib_surface_create_info_is_laid_out_as_vk_xlib_surface_create_info_khr() {
 }
 
 #[test]
+fn win32_surface_create_info_is_laid_out_as_vk_win32_surface_create_info_khr() {
+	let size = (
+		size_of::<Win32SurfaceCreateInfo>(),
+		align_of::<Win32SurfaceCreateInfo>(),
+	);
+	assert_eq!(size, (40, 8));
+	let offsets = [
+		offset_of!(Win32SurfaceCreateInfo, s_type),
+		offset_of!(Win32SurfaceCreateInfo, next),
+		offset_of!(Win32SurfaceCreateInfo, flags),
+		offset_of!(Win32SurfaceCreateInfo, hinstance),
+		offset_of!(Win32SurfaceCreateInfo, hwnd),
+	];
+	assert_eq!(offsets, [0, 8, 16, 24, 32]);
+	assert_eq!(STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO, 1_000_009_000);
+}
+
+#[test]
+fn win32_platform_asks_for_its_extensions_and_names_its_presenter() {
+	use super::surface::{Platform, Window};
+	assert_eq!(
+		Platform::Win32.extensions(),
+		[c"VK_KHR_surface", c"VK_KHR_win32_surface"]
+	);
+	assert_eq!(Platform::Win32.presenter(), "Vulkan on Windows");
+	let window = Window::Win32 {
+		hinstance: 7,
+		hwnd: 9,
+	};
+	assert_eq!(window.platform(), Platform::Win32);
+}
+
+#[test]
 fn headless_surface_create_info_is_laid_out_as_vk_headless_surface_create_info_ext() {
 	let size = (
 		size_of::<HeadlessSurfaceCreateInfo>(),

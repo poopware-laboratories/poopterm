@@ -60,7 +60,7 @@ mod device_attributes_tests;
 mod double_size_tests;
 #[cfg(test)]
 mod dsr_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod esctest_tests;
 mod extras;
 mod fill;
@@ -127,7 +127,7 @@ mod pointer_tests;
 mod presentation_state_tests;
 #[cfg(test)]
 mod prompt_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod pty_harness_tests;
 mod recolor;
 #[cfg(test)]
@@ -175,6 +175,8 @@ mod sync;
 pub(crate) mod tab_style;
 #[cfg(test)]
 mod tab_style_tests;
+#[cfg(test)]
+mod test_paths;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

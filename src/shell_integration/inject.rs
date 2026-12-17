@@ -11,22 +11,42 @@
 use std::{ffi::OsString, fs, io, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names)] // PowerShell ends with the enum's name.
 pub(crate) enum Shell {
 	Zsh,
 	Fish,
 	Bash,
 	Nu,
+	/// PowerShell and pwsh: no login flag, and the profile loads itself.
+	PowerShell,
+	/// `cmd.exe`: no login flag either.
+	Cmd,
 	Other,
 }
 
 impl Shell {
 	/// Recognizes a shell from its path, e.g. `/usr/bin/zsh`.
 	pub(crate) fn from_path(path: &str) -> Self {
-		match Path::new(path).file_name().and_then(|name| name.to_str()) {
+		let name = Path::new(path).file_name().and_then(|name| name.to_str());
+		match name {
 			Some("zsh") => Self::Zsh,
 			Some("fish") => Self::Fish,
 			Some("bash") => Self::Bash,
 			Some("nu") => Self::Nu,
+			Some(name)
+				if ["powershell", "powershell.exe", "pwsh", "pwsh.exe"]
+					.iter()
+					.any(|known| name.eq_ignore_ascii_case(known)) =>
+			{
+				Self::PowerShell
+			}
+			Some(name)
+				if ["cmd", "cmd.exe"]
+					.iter()
+					.any(|known| name.eq_ignore_ascii_case(known)) =>
+			{
+				Self::Cmd
+			}
 			_ => Self::Other,
 		}
 	}
@@ -87,7 +107,7 @@ pub(crate) fn injection_env(
 			"POOPTERM_BASH_RCFILE".to_owned(),
 			dir.join("bash/rcfile.sh").into_os_string(),
 		)],
-		Shell::Other => Vec::new(),
+		Shell::Other | Shell::PowerShell | Shell::Cmd => Vec::new(),
 	}
 }
 
@@ -118,7 +138,9 @@ pub(crate) fn prepare(shell_path: &str, setting: Option<&str>) -> Vec<(String, O
 	let Some(dir) = crate::config::data_dir().map(|dir| dir.join("shell-integration")) else {
 		return Vec::new();
 	};
-	if matches!(shell, Shell::Other) || install_scripts(&dir).is_err() {
+	if matches!(shell, Shell::Other | Shell::PowerShell | Shell::Cmd)
+		|| install_scripts(&dir).is_err()
+	{
 		return Vec::new();
 	}
 	injection_env(shell, &dir, |name| std::env::var_os(name))
@@ -126,11 +148,20 @@ pub(crate) fn prepare(shell_path: &str, setting: Option<&str>) -> Vec<(String, O
 
 /// Bash ignores --rcfile in login mode. The loader reads login startup files
 /// itself; other shells, and disabled integration, retain the normal -l path.
+/// PowerShell and `cmd.exe` have no login-shell flag: PowerShell reads `-l`
+/// as a command name, fails, and exits, so both start bare.
 pub(crate) fn shell_args(shell: Shell, env: &[(String, OsString)]) -> Vec<OsString> {
 	if shell == Shell::Bash
 		&& let Some((_, path)) = env.iter().find(|(key, _)| key == "POOPTERM_BASH_RCFILE")
 	{
 		return vec!["--rcfile".into(), path.clone(), "-i".into()];
 	}
+	if matches!(shell, Shell::PowerShell | Shell::Cmd) {
+		return Vec::new();
+	}
 	vec!["-l".into()]
 }
+
+#[cfg(test)]
+#[path = "windows_shell_tests.rs"]
+mod windows_tests;

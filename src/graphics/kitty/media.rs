@@ -4,14 +4,16 @@
 //! Files are read only when they are regular files outside `/proc`, `/sys`
 //! and `/dev`, without blocking (FIFOs) and up to [`MAX_TRANSFER`] bytes.
 //! Only marked files in temporary directories are deleted.
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
 	fs::{File, OpenOptions},
 	io::{self, Read, Seek, SeekFrom},
-	os::unix::fs::OpenOptionsExt,
 	path::{Path, PathBuf},
 };
 
 use super::{Command, Error, MAX_TRANSFER};
+#[cfg(unix)]
 use crate::sys::mem;
 
 /// Temporary files must contain this in their name to be read and deleted.
@@ -33,7 +35,17 @@ pub(crate) fn load(command: &Command, payload: Vec<u8>) -> Result<Vec<u8>, Error
 			let _ = std::fs::remove_file(&path);
 			data
 		}
-		b's' => read_shared_memory(&payload, command),
+		b's' => {
+			#[cfg(unix)]
+			{
+				read_shared_memory(&payload, command)
+			}
+			#[cfg(not(unix))]
+			{
+				let _ = command;
+				Err(invalid("shared memory is not available on Windows"))
+			}
+		}
 		_ => Err(invalid("unknown transmission medium")),
 	}
 }
@@ -52,8 +64,14 @@ fn io_error(error: &io::Error) -> Error {
 
 /// An absolute path, with symlinks resolved, outside the special file systems.
 fn file_path(payload: &[u8]) -> Result<PathBuf, Error> {
-	let path = std::str::from_utf8(payload)
-		.ok()
+	let text = std::str::from_utf8(payload).ok();
+	// UNC and device paths are refused before anything resolves them:
+	// touching one makes Windows contact that server, and opening a pipe
+	// or console device can block the parser.
+	if text.is_some_and(crate::shell_integration::is_unc_or_device_path) {
+		return Err(invalid("UNC and device paths are not read"));
+	}
+	let path = text
 		.map(Path::new)
 		.filter(|path| path.is_absolute())
 		.ok_or_else(|| invalid("path must be absolute UTF-8"))?;
@@ -108,11 +126,11 @@ fn range(command: &Command, len: usize) -> Result<(usize, usize), Error> {
 
 fn read_file(path: &Path, command: &Command) -> Result<Vec<u8>, Error> {
 	// Non-blocking, so a FIFO swapped in after the checks cannot hang us.
-	let file = OpenOptions::new()
-		.read(true)
-		.custom_flags(libc::O_NONBLOCK)
-		.open(path)
-		.map_err(|error| io_error(&error))?;
+	let mut options = OpenOptions::new();
+	options.read(true);
+	#[cfg(unix)]
+	options.custom_flags(libc::O_NONBLOCK);
+	let file = options.open(path).map_err(|error| io_error(&error))?;
 	let metadata = file.metadata().map_err(|error| io_error(&error))?;
 	if !metadata.is_file() {
 		return Err(invalid("not a regular file"));
@@ -134,6 +152,7 @@ fn read_range(mut file: File, len: usize, command: &Command) -> Result<Vec<u8>, 
 	Ok(data)
 }
 
+#[cfg(unix)]
 fn read_shared_memory(payload: &[u8], command: &Command) -> Result<Vec<u8>, Error> {
 	let name = std::str::from_utf8(payload).map_err(|_| invalid("bad shared memory name"))?;
 	let name = if name.starts_with('/') {
@@ -155,6 +174,10 @@ fn read_shared_memory(payload: &[u8], command: &Command) -> Result<Vec<u8>, Erro
 /// Linux and FreeBSD read shared memory like a file, so a client shrinking
 /// it while we read only shortens the data.
 #[cfg(not(target_os = "macos"))]
+#[cfg_attr(
+	windows,
+	expect(dead_code, reason = "Windows rejects kitty shared-memory transfers")
+)]
 fn read_shared(file: File, len: usize, command: &Command) -> Result<Vec<u8>, Error> {
 	read_range(file, len, command)
 }
@@ -235,6 +258,7 @@ mod tests {
 	/// A shared memory object named `name` holding `bytes`, made the way
 	/// clients do: macOS cannot `write` shared memory, so it is sized and
 	/// mapped.
+	#[cfg(unix)]
 	fn shared_memory(name: &str, bytes: &[u8]) {
 		let c_name = std::ffi::CString::new(name).unwrap();
 		let file = File::from(mem::shm_open(&c_name, true).unwrap());
@@ -245,6 +269,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn shared_memory_is_read_and_unlinked() {
 		let name = format!("/poopterm-kitty-{}", std::process::id());
@@ -257,6 +282,7 @@ mod tests {
 		assert_eq!(code(load(&command("t=s"), b"/a/b".to_vec())), "EINVAL");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn shared_memory_is_read_from_an_offset() {
 		let name = format!("/poopterm-kitty-offset-{}", std::process::id());
@@ -278,7 +304,7 @@ mod tests {
 
 	/// macOS rounds shared memory up to whole pages, so only other systems
 	/// know where the client's data ends.
-	#[cfg(not(target_os = "macos"))]
+	#[cfg(all(unix, not(target_os = "macos")))]
 	#[test]
 	fn shared_memory_reads_stop_at_its_end() {
 		let name = format!("/poopterm-kitty-empty-{}", std::process::id());
@@ -299,6 +325,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn shared_memory_names_take_a_leading_slash_and_have_a_limit() {
 		let name = format!("poopterm-kitty-bare-{}", std::process::id());
@@ -328,12 +355,14 @@ mod tests {
 
 	/// A shared memory object of `len` bytes that are never written, so it
 	/// takes no memory however large.
+	#[cfg(unix)]
 	fn sparse_shared_memory(name: &str, len: usize) {
 		let c_name = std::ffi::CString::new(name).unwrap();
 		let file = File::from(mem::shm_open(&c_name, true).unwrap());
 		file.set_len(len as u64).unwrap();
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn shared_memory_too_large_to_transfer_is_refused_and_still_unlinked() {
 		let name = format!("/poopterm-kitty-large-{}", std::process::id());

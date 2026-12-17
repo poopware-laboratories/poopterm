@@ -52,7 +52,7 @@ pub(crate) mod textures;
 mod textures_model_tests;
 #[cfg(test)]
 mod textures_tests;
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 // Our Vulkan bindings: every driver call is C.
 #[allow(unsafe_code)]
 pub(crate) mod vk;

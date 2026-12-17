@@ -1,13 +1,20 @@
-//! System clipboard and URL opening through platform helper programs.
-use crate::term::clipboard::{ClipboardWrite, Selection};
+//! System clipboard and URL opening through platform helper programs, or
+//! the Windows clipboard directly.
+use crate::term::clipboard::ClipboardWrite;
+#[cfg(unix)]
+use crate::term::clipboard::Selection;
 #[cfg(all(unix, not(target_os = "macos")))]
 use std::env;
-use std::{
-	io::Write,
-	process::{Command, Stdio},
-	thread,
-};
+#[cfg(windows)]
+#[path = "clipboard_windows.rs"]
+mod windows;
+#[cfg(unix)]
+use std::process::Command;
+use std::thread;
+#[cfg(unix)]
+use std::{io::Write, process::Stdio};
 
+#[cfg(unix)]
 pub(crate) fn clipboard_write_with(
 	program: &str,
 	args: &[&str],
@@ -16,6 +23,7 @@ pub(crate) fn clipboard_write_with(
 	write_bytes_with(program, args, text.as_bytes())
 }
 
+#[cfg(unix)]
 fn write_bytes_with(program: &str, args: &[&str], data: &[u8]) -> std::io::Result<()> {
 	let mut child = Command::new(program)
 		.args(args)
@@ -32,6 +40,7 @@ fn write_bytes_with(program: &str, args: &[&str], data: &[u8]) -> std::io::Resul
 	}
 }
 
+#[cfg(unix)]
 pub(crate) fn clipboard_read_with(program: &str, args: &[&str]) -> std::io::Result<String> {
 	let output = Command::new(program).args(args).output()?;
 	if output.status.success() {
@@ -53,13 +62,18 @@ pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
 	Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
 	let mut child = Command::new("xdg-open").arg(target).spawn()?;
 	thread::spawn(move || {
 		let _ = child.wait();
 	});
 	Ok(())
+}
+
+#[cfg(windows)]
+pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
+	windows::open_external(target)
 }
 
 #[cfg(target_os = "macos")]
@@ -94,18 +108,14 @@ pub(crate) fn clipboard_read() -> std::io::Result<String> {
 		.or_else(|_| clipboard_read_with("xsel", &["--clipboard", "--output"]))
 }
 
-#[cfg(not(unix))]
-pub(crate) fn clipboard_write(_: &str) -> std::io::Result<()> {
-	Err(std::io::Error::other(
-		"clipboard support is unavailable on this platform",
-	))
+#[cfg(windows)]
+pub(crate) fn clipboard_write(text: &str) -> std::io::Result<()> {
+	windows::write(text)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 pub(crate) fn clipboard_read() -> std::io::Result<String> {
-	Err(std::io::Error::other(
-		"clipboard support is unavailable on this platform",
-	))
+	windows::read()
 }
 
 /// Performs a clipboard write a program requested (OSC 52 or 5522) on a
@@ -172,9 +182,15 @@ fn write_selection(write: &ClipboardWrite) -> std::io::Result<()> {
 	})
 }
 
-#[cfg(not(unix))]
-fn write_selection(_: &ClipboardWrite) -> std::io::Result<()> {
-	Err(std::io::Error::other(
-		"clipboard support is unavailable on this platform",
-	))
+#[cfg(windows)]
+fn write_selection(write: &ClipboardWrite) -> std::io::Result<()> {
+	let Some((mime, data)) = preferred(write) else {
+		return Ok(());
+	};
+	if !mime.starts_with("text/plain") {
+		return Err(std::io::Error::other(
+			"only plain text can be copied on Windows",
+		));
+	}
+	windows::write(&String::from_utf8_lossy(data))
 }

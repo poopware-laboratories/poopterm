@@ -4,8 +4,8 @@
 //! closed on exec and neither becomes our controlling terminal.
 
 use std::{
-	fs::OpenOptions,
-	io,
+	fs::{File, OpenOptions},
+	io::{self, Read, Write},
 	os::{
 		fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
 		unix::{ffi::OsStrExt, fs::OpenOptionsExt},
@@ -36,6 +36,9 @@ impl WindowSize {
 	}
 }
 
+/// The side a session keeps: the master descriptor.
+pub(crate) type Master = OwnedFd;
+
 /// Both sides of a new PTY, closed when dropped.
 pub(crate) struct Pair {
 	/// The side the terminal reads output from and writes input to.
@@ -48,6 +51,18 @@ pub(crate) struct Pair {
 		expect(dead_code, reason = "only tests name the slave so far")
 	)]
 	pub path: PathBuf,
+}
+
+impl Pair {
+	/// The master to read output from, on a thread of its own.
+	pub(crate) fn reader(&self) -> io::Result<Box<dyn Read + Send>> {
+		Ok(Box::new(File::from(self.master.try_clone()?)))
+	}
+
+	/// The master to write input to, on the writer thread.
+	pub(crate) fn writer(&self) -> io::Result<Box<dyn Write + Send>> {
+		Ok(Box::new(File::from(self.master.try_clone()?)))
+	}
 }
 
 /// A C call's result, or the error it left in `errno` when negative.

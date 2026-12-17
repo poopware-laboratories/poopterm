@@ -71,6 +71,10 @@ pub(crate) enum Reason {
 	/// said.
 	Unavailable(String),
 	/// The GPU failed while drawing, as said.
+	#[cfg_attr(
+		windows,
+		allow(dead_code, reason = "Windows GPU drawing path does not abandon yet")
+	)]
 	Abandoned(String),
 }
 
