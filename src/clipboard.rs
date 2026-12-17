@@ -9,8 +9,10 @@ use std::env;
 #[path = "clipboard_windows.rs"]
 mod windows;
 #[cfg(unix)]
+use std::process::Command;
+use std::thread;
+#[cfg(unix)]
 use std::{io::Write, process::Stdio};
-use std::{process::Command, thread};
 
 #[cfg(unix)]
 pub(crate) fn clipboard_write_with(
@@ -71,13 +73,7 @@ pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
 
 #[cfg(windows)]
 pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
-	let mut child = Command::new("cmd")
-		.args(["/C", "start", "", target])
-		.spawn()?;
-	thread::spawn(move || {
-		let _ = child.wait();
-	});
-	Ok(())
+	windows::open_external(target)
 }
 
 #[cfg(target_os = "macos")]

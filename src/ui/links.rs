@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
 use crate::shell_integration::is_windows_path;
-use crate::shell_integration::{decode_uri_text, uri_path};
+use crate::shell_integration::{decode_uri_text, is_unc_or_device_path, uri_path};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LinkAction {
@@ -19,9 +19,52 @@ pub(crate) enum LinkAction {
 
 /// File extensions that desktop openers may treat as programs to launch.
 const LAUNCHABLE: &[&str] = &[
-	"action", "app", "appimage", "bat", "cmd", "command", "desktop", "dmg", "exe", "fileloc",
-	"inetloc", "jar", "jnlp", "mpkg", "msi", "pkg", "prefpane", "ps1", "run", "scpt", "scptd", "sh",
-	"terminal", "tool", "url", "webloc", "workflow",
+	"action",
+	"app",
+	"appimage",
+	"bat",
+	"cmd",
+	"command",
+	"desktop",
+	"dmg",
+	"exe",
+	"fileloc",
+	"inetloc",
+	"jar",
+	"jnlp",
+	"mpkg",
+	"msi",
+	"pkg",
+	"prefpane",
+	"ps1",
+	"run",
+	"scpt",
+	"scptd",
+	"sh",
+	"terminal",
+	"tool",
+	"url",
+	"webloc",
+	"workflow",
+	// Extensions Windows runs when a file is opened.
+	"application",
+	"appref-ms",
+	"com",
+	"cpl",
+	"hta",
+	"js",
+	"jse",
+	"lnk",
+	"msc",
+	"pif",
+	"psm1",
+	"reg",
+	"scr",
+	"settingcontent-ms",
+	"vbe",
+	"vbs",
+	"wsf",
+	"wsh",
 ];
 
 /// Decides what a modifier-click on `target` (a hyperlink URI or a word
@@ -35,6 +78,11 @@ pub(crate) fn link_action(target: &str) -> Option<LinkAction> {
 		// The text as the URI spelled it: a missing file is copied as such,
 		// not as an error or a path that never existed.
 		let text = decode_uri_text(uri).filter(|text| !text.is_empty())?;
+		// A UNC or device target is copied as text: resolving it would make
+		// Windows contact that server with the user's credentials.
+		if is_unc_or_device_path(&text) {
+			return Some(LinkAction::CopyPath(text));
+		}
 		let path = uri_path(&text);
 		// Checked and opened as what it resolves to: a link's own name may
 		// say nothing of its target (`readme.txt` to an app bundle).
@@ -44,6 +92,9 @@ pub(crate) fn link_action(target: &str) -> Option<LinkAction> {
 			.flatten()
 			.filter(|real| safe_to_open(real));
 		return Some(real.map_or(LinkAction::CopyPath(text), LinkAction::OpenPath));
+	}
+	if is_unc_or_device_path(target) {
+		return Some(LinkAction::CopyPath(target.to_owned()));
 	}
 	#[cfg(windows)]
 	if is_windows_path(target) {
@@ -74,14 +125,29 @@ fn safe_to_open(path: &Path) -> bool {
 }
 
 fn has_launchable_extension(path: &Path) -> bool {
-	path
-		.extension()
-		.and_then(|ext| ext.to_str())
-		.is_some_and(|ext| {
-			LAUNCHABLE
-				.iter()
-				.any(|known| ext.eq_ignore_ascii_case(known))
-		})
+	let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+		return false;
+	};
+	if LAUNCHABLE
+		.iter()
+		.any(|known| ext.eq_ignore_ascii_case(known))
+	{
+		return true;
+	}
+	// Whatever this Windows installation launches by PATHEXT counts too.
+	#[cfg(windows)]
+	if let Ok(pathext) = std::env::var("PATHEXT") {
+		return pathext_contains(&pathext, ext);
+	}
+	false
+}
+
+/// Whether a `PATHEXT` value (`".COM;.EXE;.BAT"`) names `ext`.
+fn pathext_contains(pathext: &str, ext: &str) -> bool {
+	pathext.split(';').any(|known| {
+		let known = known.trim().trim_start_matches('.');
+		known.eq_ignore_ascii_case(ext)
+	})
 }
 
 #[cfg(unix)]
@@ -200,10 +266,81 @@ mod tests {
 	}
 
 	#[test]
+	fn windows_launchable_extensions_are_copied_instead_of_opened() {
+		let guard = TempDir(temp_dir("launchwin"));
+		let dir = guard.0.clone();
+		for ext in [
+			"lnk",
+			"hta",
+			"vbs",
+			"vbe",
+			"js",
+			"jse",
+			"wsf",
+			"wsh",
+			"scr",
+			"com",
+			"pif",
+			"cpl",
+			"msc",
+			"reg",
+			"appref-ms",
+			"psm1",
+			"application",
+			"settingcontent-ms",
+		] {
+			let path = dir.join(format!("evil.{ext}"));
+			fs::write(&path, "x").unwrap();
+			let uri = format!("file://{}", path.display());
+			assert_eq!(
+				link_action(&uri),
+				Some(LinkAction::CopyPath(path.display().to_string())),
+				"{ext}"
+			);
+		}
+	}
+
+	#[test]
+	fn pathext_names_match_case_insensitively() {
+		assert!(pathext_contains(".COM;.EXE;.BAT;.cmd", "exe"));
+		assert!(pathext_contains(".COM;.EXE;.BAT;.cmd", "CMD"));
+		assert!(!pathext_contains(".COM;.EXE;.BAT;.cmd", "txt"));
+		assert!(!pathext_contains("", "exe"));
+		assert!(pathext_contains(" .scr ; .hta", "hta"));
+	}
+
+	#[test]
+	fn unc_and_device_targets_are_copied_without_being_resolved() {
+		for target in [
+			r"\\server\share\doc.txt",
+			r"\\?\C:\doc.txt",
+			r"\\.\pipe\x",
+			"file:////server/share/doc.txt",
+			"file://server/share/doc.txt",
+		] {
+			assert_eq!(
+				link_action(target).map(|action| matches!(action, LinkAction::CopyPath(_))),
+				Some(true),
+				"{target}"
+			);
+		}
+	}
+
+	#[test]
 	fn missing_files_and_plain_paths_are_copied() {
 		assert_eq!(
 			link_action("file:///no/such/file"),
 			Some(LinkAction::CopyPath("/no/such/file".into()))
+		);
+		// A host or relative `file://` target is not opened, but is copied
+		// as the text it was spelled with.
+		assert_eq!(
+			link_action("file://somehost/x"),
+			Some(LinkAction::CopyPath("somehost/x".into()))
+		);
+		assert_eq!(
+			link_action("file://relative"),
+			Some(LinkAction::CopyPath("relative".into()))
 		);
 		assert_eq!(
 			link_action("src/main.rs"),

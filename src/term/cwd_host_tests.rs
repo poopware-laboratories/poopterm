@@ -133,6 +133,19 @@ fn uris_without_a_path_or_file_scheme_change_nothing() {
 }
 
 #[test]
+fn unc_directories_are_never_the_working_directory() {
+	let mut t = terminal();
+	for seq in [
+		"\x1b]1337;CurrentDir=\\\\server\\share\x07",
+		"\x1b]7;file:////server/share\x07",
+		"\x1b]633;P;Cwd=file://server/share\x07",
+	] {
+		send(&mut t, seq);
+		assert_eq!(t.cwd, PathBuf::from("/start"), "{seq:?}");
+	}
+}
+
+#[test]
 fn vscode_directories_on_another_host_name_it_too() {
 	let mut t = terminal();
 	let remote = other_host();

@@ -23,6 +23,19 @@ unsafe extern "system" {
 	fn GlobalLock(memory: Handle) -> *mut c_void;
 	fn GlobalUnlock(memory: Handle) -> i32;
 	fn GlobalFree(memory: Handle) -> Handle;
+	fn GlobalSize(memory: Handle) -> usize;
+}
+
+#[link(name = "shell32")]
+unsafe extern "system" {
+	fn ShellExecuteW(
+		window: Handle,
+		verb: *const u16,
+		file: *const u16,
+		parameters: *const u16,
+		directory: *const u16,
+		show: i32,
+	) -> Handle;
 }
 
 const CF_UNICODETEXT: u32 = 13;
@@ -97,22 +110,75 @@ fn read_open() -> io::Result<String> {
 	if source.is_null() {
 		return Err(io::Error::last_os_error());
 	}
-	let units = source.cast::<u16>();
-	let mut length = 0;
-	loop {
-		// SAFETY: `length` is within the NUL-terminated UTF-16 block.
-		let ptr = unsafe { units.add(length) };
-		// SAFETY: `ptr` points inside the locked clipboard block.
-		let unit = unsafe { *ptr };
-		if unit == 0 {
-			break;
-		}
-		length += 1;
-	}
-	// SAFETY: `length` units were just counted inside the locked block.
-	let slice = unsafe { std::slice::from_raw_parts(units, length) };
-	let text = String::from_utf16_lossy(slice);
+	// Another program's block is not guaranteed to be NUL-terminated inside
+	// its allocation, so the scan is bounded by the block's own size.
+	// SAFETY: asks the size of the locked clipboard block we hold.
+	let capacity = unsafe { GlobalSize(memory) / std::mem::size_of::<u16>() };
+	// SAFETY: `capacity` UTF-16 units are inside the locked block.
+	let slice = unsafe { std::slice::from_raw_parts(source.cast::<u16>(), capacity) };
+	let text = String::from_utf16_lossy(&slice[..bounded_len(slice)]);
 	// SAFETY: unlocks the clipboard block; it is the clipboard's memory.
 	unsafe { GlobalUnlock(memory) };
 	Ok(text)
+}
+
+/// The text in a clipboard block: up to its NUL terminator, never past
+/// the units the block holds.
+fn bounded_len(units: &[u16]) -> usize {
+	units
+		.iter()
+		.position(|&unit| unit == 0)
+		.unwrap_or(units.len())
+}
+
+/// Opens `target` with its associated application, through the shell —
+/// never through `cmd.exe`, whose parser would read `&`, `|`, `%VAR%` and
+/// friends in a link target a program printed.
+pub(super) fn open_external(target: &str) -> io::Result<()> {
+	let verb = wide("open");
+	let file = wide(target);
+	// SAFETY: both strings are NUL-terminated UTF-16 owned by this call;
+	// null parameters and directory take no memory.
+	let result = unsafe {
+		ShellExecuteW(
+			ptr::null_mut(),
+			verb.as_ptr(),
+			file.as_ptr(),
+			ptr::null(),
+			ptr::null(),
+			1,
+		)
+	};
+	// ShellExecute reports success only above 32.
+	if (result as isize) <= 32 {
+		Err(io::Error::other(format!(
+			"ShellExecuteW failed for {target:?}: {result:p}"
+		)))
+	} else {
+		Ok(())
+	}
+}
+
+fn wide(text: &str) -> Vec<u16> {
+	text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{bounded_len, wide};
+
+	#[test]
+	fn the_scan_stops_at_the_nul_or_the_end_of_the_block() {
+		assert_eq!(bounded_len(&[]), 0);
+		assert_eq!(bounded_len(&[0]), 0);
+		assert_eq!(bounded_len(&[b'a' as u16, 0, b'b' as u16]), 1);
+		assert_eq!(bounded_len(&[b'a' as u16, b'b' as u16]), 2);
+	}
+
+	#[test]
+	fn wide_strings_are_nul_terminated_utf16() {
+		assert_eq!(wide(""), [0]);
+		assert_eq!(wide("ab"), [b'a' as u16, b'b' as u16, 0]);
+		assert_eq!(wide("é"), [0xe9, 0]);
+	}
 }

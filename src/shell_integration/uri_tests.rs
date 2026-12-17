@@ -2,7 +2,7 @@
 //! platform: the Windows rules are pure text, so each target pins them.
 use std::path::PathBuf;
 
-use super::{decode_uri_path, decode_uri_text, is_windows_path, uri_path};
+use super::{decode_uri_path, decode_uri_text, is_unc_or_device_path, is_windows_path, uri_path};
 
 #[test]
 fn percent_escapes_decode_to_text_or_fail() {
@@ -35,6 +35,64 @@ fn windows_paths_are_drives_and_unc_shares() {
 		"https://example.com",
 	] {
 		assert!(!is_windows_path(path), "{path}");
+	}
+}
+
+#[test]
+fn unc_and_device_spellings_are_recognised_without_resolving_them() {
+	for path in [
+		r"\\server\share",
+		r"\\server\share\dir\file.txt",
+		r"\\?\C:\Users",
+		r"\\.\pipe\poopterm",
+		r"\\server",
+		"//server/share",
+		"//server/share/dir",
+	] {
+		assert!(is_unc_or_device_path(path), "{path}");
+	}
+	for path in [
+		r"C:\Users",
+		"C:/Users",
+		"/tmp/x",
+		"/no/such/file",
+		"src/main.rs",
+		r"\single\leading",
+		"///triple/slash",
+		"https://example.com",
+		"",
+	] {
+		assert!(!is_unc_or_device_path(path), "{path}");
+	}
+}
+
+#[cfg(windows)]
+#[test]
+fn reserved_device_names_are_devices_on_windows() {
+	for path in [
+		"CON",
+		"con",
+		r"C:\dir\NUL",
+		r"\\.\pipe\CON",
+		"NUL.txt",
+		"COM1",
+		"com9",
+		"LPT1",
+		"CONIN$",
+		"CONOUT$",
+		"AUX",
+		"PRN",
+	] {
+		assert!(is_unc_or_device_path(path), "{path}");
+	}
+	for path in [
+		r"C:\Users\notes.txt",
+		"COM10",
+		"COM0",
+		"console",
+		r"C:\dir\CONx",
+	] {
+		assert!(!is_unc_or_device_path(path), "{path}");
 	}
 }
 

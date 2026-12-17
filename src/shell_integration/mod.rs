@@ -76,6 +76,48 @@ pub(crate) fn is_windows_path(text: &str) -> bool {
 	drive || (text.len() >= 3 && text.starts_with(r"\\"))
 }
 
+/// Whether `text` spells a UNC share or a device path: `\\server\share`,
+/// `\\?\C:\…`, `\\.\pipe\…`, or (as a `file://` URI decodes it)
+/// `//server/share`. Touching one makes Windows open an SMB connection and
+/// send the user's credentials to that server, so callers must copy, refuse
+/// or ignore such a path without resolving it first. On Windows the reserved
+/// device names (`CON`, `NUL`, `COM1`, …) count too: opening one can block
+/// or misbehave where a regular file was expected.
+pub(crate) fn is_unc_or_device_path(text: &str) -> bool {
+	if text.starts_with(r"\\") {
+		return true;
+	}
+	if let Some(rest) = text.strip_prefix("//")
+		&& !rest.starts_with('/')
+		&& rest.contains('/')
+	{
+		return true;
+	}
+	#[cfg(windows)]
+	{
+		let is_device = |part: &str| {
+			let name = part.split('.').next().unwrap_or_default();
+			if !name.is_ascii() {
+				return false;
+			}
+			let upper = name.to_ascii_uppercase();
+			matches!(
+				upper.as_str(),
+				"CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+			) || (upper.len() == 4
+				&& (upper.starts_with("COM") || upper.starts_with("LPT"))
+				&& upper[3..].chars().all(|c| ('1'..='9').contains(&c)))
+		};
+		if text
+			.split(['\\', '/'])
+			.any(|part| !part.is_empty() && is_device(part))
+		{
+			return true;
+		}
+	}
+	false
+}
+
 /// Returns the optional prompt hooks for `shell`, as printed by
 /// `poopterm --print-shell-integration SHELL`.
 pub(crate) fn script(shell: &str) -> Result<&'static str, String> {

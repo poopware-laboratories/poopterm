@@ -4,7 +4,7 @@
 #[cfg(windows)]
 use crate::shell_integration::is_windows_path;
 use crate::{
-	shell_integration::decode_uri_path,
+	shell_integration::{decode_uri_path, is_unc_or_device_path},
 	term::{
 		Term,
 		iterm::{host_of, hostname, is_local, same_host},
@@ -50,10 +50,12 @@ impl Term {
 		if self.iterm.remote_label(local).is_some() {
 			self.iterm.remote_host = None;
 		}
-		if let Some(path) = decode_uri_path(path)
-			&& self.cwd != path
+		if let Some(decoded) = decode_uri_path(path)
+			&& !is_unc_or_device_path(path)
+			&& !is_unc_or_device_path(&decoded.to_string_lossy())
+			&& self.cwd != decoded
 		{
-			self.cwd = path;
+			self.cwd = decoded;
 			self.cwd_generation = self.cwd_generation.wrapping_add(1);
 		}
 	}
@@ -130,6 +132,7 @@ impl Term {
 	/// characters; anything else is ignored.
 	pub(super) fn set_cwd_path(&mut self, path: &[u8]) {
 		if let Ok(path) = std::str::from_utf8(path)
+			&& !is_unc_or_device_path(path)
 			&& std::path::Path::new(path).is_absolute()
 			&& !path.chars().any(char::is_control)
 			&& self.cwd != std::path::Path::new(path)
