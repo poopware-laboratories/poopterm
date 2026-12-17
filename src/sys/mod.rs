@@ -19,6 +19,8 @@ pub(crate) mod exits;
 pub(crate) mod fd;
 #[cfg(target_vendor = "apple")]
 pub(crate) mod jit;
+#[cfg(windows)]
+pub(crate) mod known_folder;
 #[cfg_attr(
 	all(target_vendor = "apple", not(test)),
 	expect(dead_code, reason = "no window buffers")

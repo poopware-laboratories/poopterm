@@ -302,7 +302,11 @@ fn ios_user_dir(home: &Path, xdg: Option<PathBuf>) -> PathBuf {
 fn config_dir() -> Option<PathBuf> {
 	#[cfg(windows)]
 	{
-		windows_dir("APPDATA")
+		windows_dir(
+			"APPDATA",
+			"poopterm",
+			crate::sys::known_folder::roaming_app_data,
+		)
 	}
 	#[cfg(not(windows))]
 	user_dir("XDG_CONFIG_HOME", ".config")
@@ -314,7 +318,11 @@ fn config_dir() -> Option<PathBuf> {
 pub fn data_dir() -> Option<PathBuf> {
 	#[cfg(windows)]
 	{
-		windows_dir("LOCALAPPDATA")
+		windows_dir(
+			"LOCALAPPDATA",
+			"poopterm",
+			crate::sys::known_folder::local_app_data,
+		)
 	}
 	#[cfg(not(windows))]
 	user_dir("XDG_DATA_HOME", ".local/share")
@@ -324,7 +332,11 @@ pub fn data_dir() -> Option<PathBuf> {
 pub fn state_dir() -> Option<PathBuf> {
 	#[cfg(windows)]
 	{
-		windows_dir("LOCALAPPDATA")
+		windows_dir(
+			"LOCALAPPDATA",
+			"poopterm-state",
+			crate::sys::known_folder::local_app_data,
+		)
 	}
 	#[cfg(not(windows))]
 	user_dir("XDG_STATE_HOME", ".local/state")
@@ -334,7 +346,11 @@ pub fn state_dir() -> Option<PathBuf> {
 pub fn cache_dir() -> Option<PathBuf> {
 	#[cfg(windows)]
 	{
-		windows_dir("LOCALAPPDATA")
+		windows_dir(
+			"LOCALAPPDATA",
+			"poopterm-cache",
+			crate::sys::known_folder::local_app_data,
+		)
 	}
 	#[cfg(not(windows))]
 	user_dir("XDG_CACHE_HOME", ".cache")
@@ -392,14 +408,18 @@ pub(crate) fn preferred_home(
 	}
 }
 
-/// `%APPDATA%\poopterm` or `%LOCALAPPDATA%\poopterm`.
+/// The known folder `known` names, else `%<variable>%`, each with `leaf`
+/// appended. Data, state and cache get different leaves (`poopterm`,
+/// `poopterm-state`, `poopterm-cache`): one shared directory would let
+/// clearing the cache wipe the session state with it.
 #[cfg(windows)]
-fn windows_dir(variable: &str) -> Option<PathBuf> {
-	let base = env::var_os(variable).map(PathBuf::from)?;
-	if base.as_os_str().is_empty() {
-		return None;
-	}
-	Some(base.join("poopterm"))
+fn windows_dir(variable: &str, leaf: &str, known: fn() -> Option<PathBuf>) -> Option<PathBuf> {
+	let base = known().or_else(|| {
+		env::var_os(variable)
+			.map(PathBuf::from)
+			.filter(|base| !base.as_os_str().is_empty())
+	})?;
+	Some(base.join(leaf))
 }
 
 /// `poopterm` inside an XDG base directory. On macOS, an unset variable
