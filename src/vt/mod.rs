@@ -6,6 +6,8 @@
 //! byte by byte. Sequence semantics match vte 0.15 (checked by the
 //! differential tests in `tests.rs`), except that APC strings are delivered
 //! (vte drops them) and characters split across reads are kept intact.
+#[cfg(test)]
+pub(crate) mod oracle_tests;
 mod params;
 mod sequence;
 mod simd;

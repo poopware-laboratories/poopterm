@@ -1,0 +1,28 @@
+# A dev-only fuzz crate: not a dependency of the product, not built by
+# pull-request CI. The target includes the sources it fuzzes with `#[path]`
+# so the shipped binary and its dependency list are untouched. Run it with:
+#
+#   cargo fuzz run tokenizer
+#
+[package]
+name = "poopterm-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Keep this crate out of any enclosing workspace.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+vte = "0.15"
+
+[[bin]]
+name = "tokenizer"
+path = "fuzz_targets/tokenizer.rs"
+test = false
+doc = false
+bench = false
