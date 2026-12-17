@@ -190,7 +190,11 @@ impl Renderer {
 	) -> Result<(Self, Drawing), String> {
 		let variable = std::env::var(backend::VARIABLE).ok();
 		let preference = backend::preference(preference, variable.as_deref());
-		let selected = select(preference, |backend| match backend {
+		// The Windows GPU path is not verified with a real window and
+		// loader yet, so there `Auto` stays on software; only an explicit
+		// `renderer = "gpu"` tries Vulkan.
+		let gpu_auto = !cfg!(windows);
+		let selected = select(preference, gpu_auto, |backend| match backend {
 			Backend::Gpu => Self::gpu(&window, preference),
 			Backend::Software => Software::new(window.clone()).map(Self::Software),
 		})
@@ -263,24 +267,33 @@ impl Renderer {
 	}
 	// pr-check: end window glue
 
-	// pr-check: window glue: the GPU draws in a real window's surface
-	#[rustfmt::skip]
-	#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple", windows))]
+	#[cfg(any(
+		target_os = "linux",
+		target_os = "freebsd",
+		target_vendor = "apple",
+		windows
+	))]
 	fn gpu(window: &Arc<Window>, preference: RendererPreference) -> Result<Self, String> {
 		Gpu::new(window, preference).map(|gpu| Self::Gpu(Box::new(gpu)))
 	}
 
-	#[rustfmt::skip]
-	#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple", windows)))]
+	#[cfg(not(any(
+		target_os = "linux",
+		target_os = "freebsd",
+		target_vendor = "apple",
+		windows
+	)))]
 	fn gpu(_: &Arc<Window>, _: RendererPreference) -> Result<Self, String> {
 		Err("not available on this system yet".to_owned())
 	}
-	// pr-check: end window glue
 
 	/// The software renderer, for a window whose GPU failed with `error`.
-	// pr-check: window glue: hands a real window from its failed GPU to softbuffer
-	#[rustfmt::skip]
-	#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple", windows))]
+	#[cfg(any(
+		target_os = "linux",
+		target_os = "freebsd",
+		target_vendor = "apple",
+		windows
+	))]
 	pub(super) fn after_gpu(gpu: Box<Gpu>, error: &str) -> Result<Self, String> {
 		let window = gpu.window().clone();
 		// Its swapchain goes before software presents in the window.
@@ -291,7 +304,6 @@ impl Renderer {
 		renderer.resize(size.width, size.height);
 		Ok(renderer)
 	}
-	// pr-check: end window glue
 
 	/// Softbuffer in place of a presenter that failed with `error`.
 	// pr-check: window glue: hands a real window's software renderer to softbuffer

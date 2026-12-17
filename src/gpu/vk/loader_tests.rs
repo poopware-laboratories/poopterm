@@ -37,10 +37,28 @@ pub(super) fn required() -> bool {
 	env::var("POOPTERM_REQUIRE_VULKAN").is_ok_and(|value| value == "1")
 }
 
-/// The system's Vulkan, or `None` where there is none and none is required.
+/// The system's Vulkan with a driver behind it, or `None` where there is
+/// none (no loader, or a loader with no compatible driver, as on a
+/// `windows-latest` runner) and none is required. The probe instance is
+/// what tells the two apart: `vkCreateInstance` is where a driverless
+/// loader reports `VK_ERROR_INCOMPATIBLE_DRIVER`.
 pub(super) fn entry() -> Option<Entry> {
-	match Entry::load() {
-		Ok(entry) => Some(entry),
+	let entry = match Entry::load() {
+		Ok(entry) => entry,
+		Err(error) if required() => panic!("{error}"),
+		Err(error) => {
+			eprintln!("skipped: {error}");
+			return None;
+		}
+	};
+	// `create_instance` consumes its `Entry`, so the probe loads its own
+	// and leaves `entry` for the test.
+	let probe = match Entry::load() {
+		Ok(probe) => probe,
+		Err(_) => return Some(entry),
+	};
+	match probe.create_instance(c"poopterm tests") {
+		Ok(_) => Some(entry),
 		Err(error) if required() => panic!("{error}"),
 		Err(error) => {
 			eprintln!("skipped: {error}");

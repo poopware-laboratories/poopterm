@@ -78,16 +78,12 @@ fn the_c0_keys_send_the_specifications_legacy_bytes() {
 	];
 	for (key, row) in table {
 		for (mods, expected) in mods.iter().zip(row) {
-			// Alt+Tab (with or without Shift) is the system's on Windows:
-			// nothing is sent there.
-			let expected: Vec<u8> = if cfg!(windows) && key == NamedKey::Tab && mods.alt {
-				Vec::new()
-			} else {
-				expected.to_vec()
-			};
+			// Alt+Tab is encoded here as the shell's Escape+Tab. The Tab
+			// Windows delivers when an Alt+Tab switch returns to this window
+			// is swallowed before it reaches this encoder.
 			assert_eq!(
 				sent(0, &Key::Named(key), *mods),
-				expected,
+				expected.to_vec(),
 				"{key:?} with {mods:?}"
 			);
 		}

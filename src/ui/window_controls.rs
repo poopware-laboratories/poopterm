@@ -1,8 +1,8 @@
 //! Window buttons in the Linux header: which ones the desktop asks for and
 //! on which side, where they sit, what a press hits, and the resize edges.
 #![cfg_attr(
-	windows,
-	allow(
+	all(windows, not(test)),
+	expect(
 		dead_code,
 		reason = "window controls are used by the Linux/Wayland header path"
 	)

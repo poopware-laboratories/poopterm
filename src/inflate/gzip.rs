@@ -5,7 +5,7 @@
 //! above is also used by kitty graphics and PNG chunks everywhere.
 #![cfg_attr(
 	all(windows, not(test)),
-	allow(dead_code, reason = "only package downloads read gzip members")
+	expect(dead_code, reason = "only package downloads read gzip members")
 )]
 use super::Inflater;
 

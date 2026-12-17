@@ -42,6 +42,11 @@ impl App {
 			repeat: event.repeat,
 			..typed(&event)
 		};
+		// pr-check: window glue: swallow the Tab that finished an Alt+Tab switch back to this window
+		if self.switch_tab.take(&typed.key) {
+			return;
+		}
+		// pr-check: end window glue
 		self.type_with_bar(event_loop, &typed);
 	}
 

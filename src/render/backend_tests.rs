@@ -27,7 +27,7 @@ fn run(
 	software: Result<Value, Failure>,
 ) -> Run {
 	let mut attempts = Vec::new();
-	let result = select(preference, |backend| {
+	let result = select(preference, true, |backend| {
 		attempts.push(backend);
 		match backend {
 			Backend::Gpu => gpu,
@@ -163,7 +163,7 @@ fn gpu_mode_reports_driver_and_surface_failures_together() {
 #[test]
 fn a_success_stops_before_a_backend_that_would_panic() {
 	let mut attempts = Vec::new();
-	let selection = select(RendererPreference::Auto, |backend| {
+	let selection = select(RendererPreference::Auto, true, |backend| {
 		attempts.push(backend);
 		match backend {
 			Backend::Gpu => Ok::<_, ()>(Value::Metal(1)),
@@ -179,7 +179,7 @@ fn a_success_stops_before_a_backend_that_would_panic() {
 #[test]
 fn software_mode_never_calls_a_gpu_probe_that_would_panic() {
 	let mut attempts = Vec::new();
-	let selection = select(RendererPreference::Software, |backend| {
+	let selection = select(RendererPreference::Software, true, |backend| {
 		attempts.push(backend);
 		match backend {
 			Backend::Gpu => panic!("software mode must not probe the GPU"),
@@ -196,7 +196,7 @@ fn software_mode_never_calls_a_gpu_probe_that_would_panic() {
 fn selection_accepts_values_borrowed_from_the_caller() {
 	let metal = String::from("Metal");
 	let software = String::from("softbuffer");
-	let selection = select(RendererPreference::Auto, |backend| match backend {
+	let selection = select(RendererPreference::Auto, true, |backend| match backend {
 		Backend::Gpu => Ok::<_, &str>(metal.as_str()),
 		Backend::Software => Ok(software.as_str()),
 	})
@@ -211,7 +211,7 @@ fn selection_accepts_values_borrowed_from_the_caller() {
 #[test]
 fn fallback_accepts_errors_borrowed_from_the_caller() {
 	let reason = String::from("device removed");
-	let selection = select(RendererPreference::Auto, |backend| match backend {
+	let selection = select(RendererPreference::Auto, true, |backend| match backend {
 		Backend::Gpu => Err(reason.as_str()),
 		Backend::Software => Ok("ready"),
 	})
@@ -228,7 +228,7 @@ fn a_mutable_probe_can_consume_a_scripted_sequence() {
 		(Backend::Software, Ok(Value::Software(37))),
 		(Backend::Gpu, Err(Failure::NoDevice)),
 	];
-	let selection = select(RendererPreference::Auto, |backend| {
+	let selection = select(RendererPreference::Auto, true, |backend| {
 		let (expected, result) = script.pop().unwrap();
 		assert_eq!(backend, expected);
 		result
@@ -264,7 +264,7 @@ fn every_call_owns_an_independent_failure_history() {
 
 #[test]
 fn zero_sized_values_and_errors_follow_the_same_fallback_contract() {
-	let selection = select(RendererPreference::Gpu, |backend| match backend {
+	let selection = select(RendererPreference::Gpu, true, |backend| match backend {
 		Backend::Gpu => Err(()),
 		Backend::Software => Ok(()),
 	})
@@ -277,7 +277,7 @@ fn zero_sized_values_and_errors_follow_the_same_fallback_contract() {
 
 #[test]
 fn an_empty_error_string_is_preserved_for_the_diagnostic_layer() {
-	let selection = select(RendererPreference::Auto, |backend| match backend {
+	let selection = select(RendererPreference::Auto, true, |backend| match backend {
 		Backend::Gpu => Err(""),
 		Backend::Software => Ok("software"),
 	})
@@ -291,7 +291,7 @@ fn an_empty_error_string_is_preserved_for_the_diagnostic_layer() {
 
 #[test]
 fn structured_errors_are_not_flattened_or_rewritten() {
-	let selection = select(RendererPreference::Gpu, |backend| match backend {
+	let selection = select(RendererPreference::Gpu, true, |backend| match backend {
 		Backend::Gpu => Err((5, "MTLCreateSystemDefaultDevice")),
 		Backend::Software => Ok((8, "softbuffer")),
 	})
@@ -309,7 +309,7 @@ fn default_preferences_feed_the_auto_candidate_order() {
 	let preferences = Preferences::default();
 	assert_eq!(preferences.renderer, RendererPreference::Auto);
 	assert_eq!(
-		candidates(preferences.renderer),
+		candidates(preferences.renderer, true),
 		[Backend::Gpu, Backend::Software]
 	);
 }
@@ -470,7 +470,7 @@ fn backend_names_match_the_values_users_put_in_config() {
 		("renderer = \"software\"", Backend::Software),
 	] {
 		let preference = Preferences::parse(text).renderer;
-		assert!(candidates(preference).contains(&expected));
+		assert!(candidates(preference, true).contains(&expected));
 		assert!(text.contains(expected.name()));
 		assert_eq!(expected.name(), expected.name().to_ascii_lowercase());
 	}
@@ -478,9 +478,9 @@ fn backend_names_match_the_values_users_put_in_config() {
 
 #[test]
 fn candidate_slices_are_static_and_reused_between_calls() {
-	let first = candidates(RendererPreference::Auto);
-	let second = candidates(RendererPreference::Auto);
-	let software = candidates(RendererPreference::Software);
+	let first = candidates(RendererPreference::Auto, true);
+	let second = candidates(RendererPreference::Auto, true);
+	let software = candidates(RendererPreference::Software, true);
 	assert!(std::ptr::eq(first, second));
 	assert_eq!(first.len(), 2);
 	assert_eq!(software.len(), 1);

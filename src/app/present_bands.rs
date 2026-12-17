@@ -1,12 +1,5 @@
 //! The pixel rows a GPU frame changed since the last one shown, for the
 //! present to name: the bands the software path repaints, as plain data.
-#![cfg_attr(
-	windows,
-	allow(
-		dead_code,
-		reason = "GPU present damage bands are not wired on Windows yet"
-	)
-)]
 use super::canvas::merge_bands;
 use crate::render::damage::GridDamage;
 

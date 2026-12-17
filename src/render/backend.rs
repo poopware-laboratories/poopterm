@@ -17,10 +17,24 @@ impl Backend {
 	}
 }
 
-pub(crate) const fn candidates(preference: RendererPreference) -> &'static [Backend] {
+/// The backends to try, best first. `gpu_auto` says whether an `Auto`
+/// preference may try the GPU at all: a platform whose GPU path is not
+/// verified with a real window yet (Windows) passes false, so only an
+/// explicit `renderer = "gpu"` (config or [`VARIABLE`]) tries it there.
+pub(crate) const fn candidates(
+	preference: RendererPreference,
+	gpu_auto: bool,
+) -> &'static [Backend] {
 	match preference {
 		RendererPreference::Software => &[Backend::Software],
-		RendererPreference::Auto | RendererPreference::Gpu => &[Backend::Gpu, Backend::Software],
+		RendererPreference::Gpu => &[Backend::Gpu, Backend::Software],
+		RendererPreference::Auto => {
+			if gpu_auto {
+				&[Backend::Gpu, Backend::Software]
+			} else {
+				&[Backend::Software]
+			}
+		}
 	}
 }
 
@@ -47,10 +61,11 @@ pub(crate) struct Selection<T, E> {
 
 pub(crate) fn select<T, E>(
 	preference: RendererPreference,
+	gpu_auto: bool,
 	mut attempt: impl FnMut(Backend) -> Result<T, E>,
 ) -> Result<Selection<T, E>, Vec<(Backend, E)>> {
 	let mut failures = Vec::new();
-	for &backend in candidates(preference) {
+	for &backend in candidates(preference, gpu_auto) {
 		match attempt(backend) {
 			Ok(value) => {
 				return Ok(Selection {
@@ -73,15 +88,34 @@ mod tests {
 	#[test]
 	fn auto_tries_gpu_before_software() {
 		assert_eq!(
-			candidates(RendererPreference::Auto),
+			candidates(RendererPreference::Auto, true),
 			&[Backend::Gpu, Backend::Software]
 		);
 	}
 
 	#[test]
+	fn auto_without_gpu_permission_never_probes_the_gpu() {
+		assert_eq!(
+			candidates(RendererPreference::Auto, false),
+			&[Backend::Software]
+		);
+		// An explicit GPU request still tries it on such a platform.
+		assert_eq!(
+			candidates(RendererPreference::Gpu, false),
+			&[Backend::Gpu, Backend::Software]
+		);
+		let selected = select(RendererPreference::Auto, false, |backend| {
+			assert_eq!(backend, Backend::Software);
+			Ok::<_, &'static str>("softbuffer")
+		})
+		.unwrap();
+		assert_eq!(selected.backend, Backend::Software);
+	}
+
+	#[test]
 	fn software_never_probes_the_gpu() {
 		assert_eq!(
-			candidates(RendererPreference::Software),
+			candidates(RendererPreference::Software, true),
 			&[Backend::Software]
 		);
 	}
@@ -89,7 +123,7 @@ mod tests {
 	#[test]
 	fn an_explicit_gpu_request_still_has_a_safe_fallback() {
 		assert_eq!(
-			candidates(RendererPreference::Gpu),
+			candidates(RendererPreference::Gpu, true),
 			&[Backend::Gpu, Backend::Software]
 		);
 	}
@@ -103,7 +137,7 @@ mod tests {
 	#[test]
 	fn auto_uses_a_working_gpu_without_touching_software() {
 		let mut attempted = Vec::new();
-		let selected = select(RendererPreference::Auto, |backend| {
+		let selected = select(RendererPreference::Auto, true, |backend| {
 			attempted.push(backend);
 			Ok::<_, &'static str>(backend.name())
 		})
@@ -117,7 +151,7 @@ mod tests {
 	#[test]
 	fn auto_falls_back_once_and_keeps_the_gpu_reason() {
 		let mut attempted = Vec::new();
-		let selected = select(RendererPreference::Auto, |backend| {
+		let selected = select(RendererPreference::Auto, true, |backend| {
 			attempted.push(backend);
 			match backend {
 				Backend::Gpu => Err("no device"),
@@ -134,7 +168,7 @@ mod tests {
 	#[test]
 	fn software_request_does_not_call_a_failing_gpu_probe() {
 		let mut attempted = Vec::new();
-		let selected = select(RendererPreference::Software, |backend| {
+		let selected = select(RendererPreference::Software, true, |backend| {
 			attempted.push(backend);
 			match backend {
 				Backend::Software => Ok::<_, &'static str>(17),
@@ -150,7 +184,7 @@ mod tests {
 
 	#[test]
 	fn explicit_gpu_request_falls_back_instead_of_aborting_startup() {
-		let selected = select(RendererPreference::Gpu, |backend| match backend {
+		let selected = select(RendererPreference::Gpu, true, |backend| match backend {
 			Backend::Gpu => Err("metal unavailable"),
 			Backend::Software => Ok("softbuffer"),
 		})
@@ -163,7 +197,7 @@ mod tests {
 	#[test]
 	fn every_failure_is_returned_in_attempt_order() {
 		let mut sequence = 0;
-		let failures = select::<(), _>(RendererPreference::Gpu, |backend| {
+		let failures = select::<(), _>(RendererPreference::Gpu, true, |backend| {
 			sequence += 1;
 			Err((sequence, backend))
 		})
