@@ -68,10 +68,9 @@ impl Term {
 			b"t" => format!("{}t", self.rows),
 			b"$|" => format!("{}$|", self.cols),
 			b"*|" => format!("{}*|", self.rows),
-			// DECSASD and DECSSDT: there is no status line, so output goes
-			// to the main display and the status display type is none.
-			b"$}" => "0$}".to_owned(),
-			b"$~" => "0$~".to_owned(),
+			// DECSASD and DECSSDT: the active display and the status line's type.
+			b"$}" => format!("{}$}}", u8::from(self.status_line.active())),
+			b"$~" => format!("{}$~", self.status_line.kind()),
 			_ => {
 				let rest = setting.strip_prefix(b">")?;
 				let (&last, digits) = rest.split_last()?;

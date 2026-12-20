@@ -900,6 +900,10 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b]11;#102030\x1b\\",
 		b"\x1b[?1049h",
 		b"\x1b[?1049l",
+		// The host-writable status line takes the output in between.
+		b"\x1b[2$~\x1b[1$}",
+		b"\x1b[0$}",
+		b"\x1b[1$~",
 	];
 	let mut seed = 0x9e37_79b9_u32;
 	for _ in 0..200 {
@@ -951,6 +955,10 @@ fn batched_printing_matches_per_character_printing() {
 				"row {y} after {context:?}"
 			);
 		}
+		assert_eq!(
+			batched.status_line, reference.status_line,
+			"status line after {context:?}"
+		);
 		assert_eq!(batched.scrollback.len(), reference.scrollback.len());
 		for (a, b) in batched.scrollback.iter().zip(reference.scrollback.iter()) {
 			assert_eq!(

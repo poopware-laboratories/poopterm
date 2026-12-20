@@ -125,6 +125,15 @@ impl Term {
 					}
 				}
 				(b"\"", 'p') => self.select_conformance(params),
+				// DECSSDT and DECSASD, from the VT320 on.
+				(b"$", '~') if self.conformance >= 3 => {
+					let kind = params.get(0).and_then(|p| p.first().copied()).unwrap_or(0);
+					self.status_line.select_type(kind, self.cols);
+				}
+				(b"$", '}') if self.conformance >= 3 => {
+					let display = params.get(0).and_then(|p| p.first().copied()).unwrap_or(0);
+					self.status_line.select_display(display);
+				}
 				(b"\"", 'q') => self.set_protection(params.get(0).map_or(0, |p| p[0])),
 				// DECFRA, DECERA, DECSERA, DECCRA, DECCARA and DECRARA edit a
 				// rectangle; DECSACE says how DECCARA and DECRARA read theirs.
@@ -598,6 +607,8 @@ impl Term {
 	}
 
 	fn soft_reset(&mut self) {
+		// DECSTR and DECSCL return to the main display.
+		self.status_line.select_display(0);
 		self.cursor_visible = true;
 		self.insert_mode = false;
 		self.keyboard_locked = false;

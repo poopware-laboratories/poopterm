@@ -11,6 +11,7 @@ impl Term {
 		self.finish_sync();
 		let cols = cols.max(1);
 		let rows = rows.max(1);
+		self.status_line.resize(cols);
 		let blank = self.blank();
 		let (old_cols, old_rows) = (self.cols, self.rows);
 		// The whole screen scrolls when lines go to history.
