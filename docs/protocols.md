@@ -336,12 +336,24 @@ These are recognized or ignored rather than half-implemented:
   `allowPasteControls` are allowed.
 - **DECDLD:** down-line-loadable character sets are not implemented; no
   program can replace the built-in DEC graphics or national sets.
-- **DECSWT:** OSC 21 is kitty's color protocol here, as in kitty, Ghostty
-  and foot. DEC's VT520 title sequence would use the same number, so xterm's
-  VT420 default of ignoring it is kept.
-- **XTGETXRES (`DCS + Q`)** and **tmux/screen DCS passthrough** are ignored.
+- **DECSWT:** OSC 21 is kitty's color protocol here, as in kitty and
+  Ghostty, so DEC's VT520 title sequence, which uses the same number, does
+  not set the title. A title sent that way reaches the color protocol as an
+  unknown field and is answered as kitty's specification requires:
+  `OSC 21 ; unknown=<base64 of the text> ST`, never the text itself.
+- **XTGETXRES (`DCS + Q`)** is ignored: it reads xterm's X resources, which
+  Poopterm does not have, so every name would be answered as invalid.
+- **tmux and screen passthrough (`DCS tmux; … ST`):** the wrapper means
+  nothing here, since no multiplexer sits between the program and
+  Poopterm. The doubled `ESC` inside it ends the DCS, as the DEC parser's
+  state machine requires (vte agrees), so the wrapped sequence runs as if
+  the program had sent it directly.
 - **Kitty file transfer (OSC 5113)** is ignored: copying files through the
   terminal needs a consent prompt and file picker that Poopterm does not
   have, and the protocol gives programs no safe default without one.
-- **Program-controlled window geometry:** XTWINOPS requests to move, resize,
-  raise or query the window are ignored; size reports are answered.
+- **Program-controlled window geometry:** XTWINOPS requests to move,
+  resize, raise, lower, iconify or maximize the window are ignored, and so
+  are the queries for its position (`CSI 13 t`), the screen's size in
+  pixels (`CSI 15 t`) and the titles (`CSI 20/21 t`). The size reports
+  (`CSI 14/16/18/19 t`) are answered, and the state query (`CSI 11 t`)
+  always answers not iconified.
