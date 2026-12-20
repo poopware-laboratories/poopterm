@@ -420,3 +420,34 @@ fn text_outside_ascii_passes_through_a_soft_set() {
 	assert_eq!(printed, ['é', '中', ' ', ' ', 'é']);
 	assert_eq!(t.grid[0][1].width, 2);
 }
+
+#[test]
+fn the_cursor_information_report_sizes_a_96_character_soft_set() {
+	let mut t = loaded("1;0;0;5;0;2;16;1", " @@");
+	feed(&mut t, "\x1b. @\x1b[1$w");
+	let reply = String::from_utf8(t.responses.pop().unwrap()).unwrap();
+	// Sizes: G2 holds 96 characters (bit 2), so `@` + 4.
+	assert!(reply.ends_with(";D;BB @B\x1b\\"), "{reply}");
+}
+
+#[test]
+fn a_load_inside_synchronized_output_shows_when_it_ends() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?2026h\x1bP1;1;0;5;0;2;16;0{ @@\x1b\\");
+	assert!(t.soft_font.is_some(), "loaded at once");
+	let mut frame = crate::term::Frame::default();
+	t.snapshot(&mut frame);
+	assert!(frame.soft_font.is_none(), "drawn with the screen it froze");
+	feed(&mut t, "\x1b[?2026l");
+	t.snapshot(&mut frame);
+	assert_eq!(frame.soft_font, t.soft_font);
+}
+
+#[test]
+fn both_screens_share_the_soft_set() {
+	let mut t = loaded(FONT, " @@");
+	feed(&mut t, "\x1b[?1049h\x1b( @!");
+	assert_eq!(t.grid[0][0].ch, soft_char(1));
+	feed(&mut t, "\x1bP1;1;0;5;0;2;16;0{ @B\x1b\\\x1b[?1049l");
+	assert_eq!(glyph(&t, '!'), Some(rows(&[1, 1])), "loaded on the other");
+}

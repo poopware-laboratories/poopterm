@@ -905,6 +905,8 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1bP1;0;1;5;0;2;16;1{ @~\x1b\\",
 		b"\x1b( @!\"#",
 		b"\x1b- @\x0e !\x0f",
+		b"\x1b* @\x1bN!\x1b+ @\x1bo\"\x0f",
+		b"\x1b7\x1b(B\x1b8",
 	];
 	let mut seed = 0x9e37_79b9_u32;
 	for _ in 0..200 {

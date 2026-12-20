@@ -473,3 +473,85 @@ fn a_single_shift_into_a_national_set_follows_national_mode() {
 	assert_eq!(charsets.translate('{', true), 'ä');
 	assert_eq!(charsets.translate('{', true), '{', "G0 is still ASCII");
 }
+
+/// A loaded soft set named `designator`, of 96 characters when `wide`.
+fn soft(designator: &[u8], wide: bool) -> SoftFont {
+	let mut load = super::super::soft_font::Loader::new([1, 1, 0, 5, 0, 2, 16, u16::from(wide)])
+		.expect("legal parameters");
+	load.put(designator);
+	load.finish(None).expect("a named set")
+}
+
+#[test]
+fn a_94_character_soft_set_maps_only_the_ascii_graphics() {
+	for national in [false, true] {
+		assert_eq!(Charset::Soft94.map('!', national), soft_char(1));
+		assert_eq!(Charset::Soft94.map('~', national), soft_char(94));
+		assert_eq!(Charset::Soft94.map(' ', national), ' ');
+		assert_eq!(Charset::Soft94.map('\u{7f}', national), '\u{7f}');
+		assert_eq!(Charset::Soft94.map('é', national), 'é');
+	}
+}
+
+#[test]
+fn a_96_character_soft_set_maps_space_through_delete() {
+	assert_eq!(Charset::Soft96.map(' ', false), soft_char(0));
+	assert_eq!(Charset::Soft96.map('~', false), soft_char(94));
+	assert_eq!(Charset::Soft96.map('\u{7f}', false), soft_char(95));
+	assert_eq!(Charset::Soft96.map('\u{80}', false), '\u{80}');
+	assert_eq!(Charset::Soft96.map('\u{1f}', false), '\u{1f}');
+	assert!(Charset::Soft96.is_wide() && !Charset::Soft94.is_wide());
+}
+
+#[test]
+fn a_soft_set_takes_over_only_the_built_in_name_of_its_size() {
+	let narrow = soft(b"A", false);
+	assert_eq!(
+		Charset::designated(b"", b'A', false, Some(&narrow)),
+		Some(Charset::Soft94)
+	);
+	assert_eq!(
+		Charset::designated(b"", b'A', true, Some(&narrow)),
+		Some(Charset::Latin1)
+	);
+	let wide = soft(b"A", true);
+	assert_eq!(
+		Charset::designated(b"", b'A', true, Some(&wide)),
+		Some(Charset::Soft96)
+	);
+	assert_eq!(
+		Charset::designated(b"", b'A', false, Some(&wide)),
+		Some(Charset::Uk)
+	);
+	assert_eq!(
+		Charset::designated(b"", b'A', false, None),
+		Some(Charset::Uk)
+	);
+}
+
+#[test]
+fn a_soft_set_name_needs_its_intermediates_too() {
+	let font = soft(b"%5", false);
+	let named = |intermediates: &[u8]| Charset::designated(intermediates, b'5', false, Some(&font));
+	assert_eq!(named(b"%"), Some(Charset::Soft94));
+	assert_eq!(named(b""), Some(Charset::Finnish));
+	assert_eq!(named(b"\""), None);
+}
+
+#[test]
+fn every_designating_intermediate_takes_the_soft_set() {
+	let (narrow, wide) = (soft(b" @", false), soft(b" @", true));
+	for (which, g, font, set) in [
+		(b'(', 0, &narrow, Charset::Soft94),
+		(b')', 1, &narrow, Charset::Soft94),
+		(b'*', 2, &narrow, Charset::Soft94),
+		(b'+', 3, &narrow, Charset::Soft94),
+		(b'-', 1, &wide, Charset::Soft96),
+		(b'.', 2, &wide, Charset::Soft96),
+		(b'/', 3, &wide, Charset::Soft96),
+	] {
+		let mut charsets = Charsets::default();
+		assert!(charsets.designate(&[which, b' '], b'@', Some(font)));
+		assert_eq!(charsets.sets[g], set, "{}", char::from(which));
+	}
+}
