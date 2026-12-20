@@ -43,6 +43,8 @@ pub(crate) mod status_line;
 #[cfg(test)]
 mod status_line_edit_tests;
 #[cfg(test)]
+mod status_line_mode_tests;
+#[cfg(test)]
 mod status_line_tests;
 pub(crate) mod vt52;
 #[cfg(test)]

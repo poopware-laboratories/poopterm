@@ -607,6 +607,8 @@ impl Term {
 	}
 
 	fn soft_reset(&mut self) {
+		// DECSTR and DECSCL return to the main display.
+		self.status_line.select_display(0);
 		self.cursor_visible = true;
 		self.insert_mode = false;
 		self.keyboard_locked = false;

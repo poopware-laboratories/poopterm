@@ -34,7 +34,6 @@ impl StatusLine {
 	}
 
 	/// Whether output goes to the status line.
-	#[inline(always)]
 	pub(crate) fn active(&self) -> bool {
 		self.active
 	}
@@ -51,7 +50,6 @@ impl StatusLine {
 		self.kind = kind;
 		self.active = false;
 		self.cx = 0;
-		self.previous = None;
 		self.slots = if kind == 2 {
 			vec![Slot::Blank; cols]
 		} else {
@@ -91,7 +89,6 @@ impl StatusLine {
 		self.slots.resize(cols, Slot::Blank);
 		self.drop_cut_wide();
 		self.cx = self.cx.min(cols - 1);
-		self.previous = None;
 	}
 
 	/// Blanks the last column if it holds a wide character's left half.
@@ -138,13 +135,10 @@ impl StatusLine {
 		self.cx = (self.cx + width).min(cols - 1);
 	}
 
-	/// Blanks columns `start..end`, and the halves of wide characters
-	/// they cut.
+	/// Blanks columns `start..end` (not empty), and the halves of wide
+	/// characters they cut.
 	fn clear(&mut self, start: usize, end: usize) {
 		let end = end.min(self.slots.len());
-		if start >= end {
-			return;
-		}
 		if self.slots[start] == Slot::Wide {
 			self.slots[start - 1] = Slot::Blank;
 		}
@@ -152,7 +146,6 @@ impl StatusLine {
 			self.slots[end] = Slot::Blank;
 		}
 		self.slots[start..end].fill(Slot::Blank);
-		self.previous = None;
 	}
 
 	/// Moves to column `x` (from 0), within the line.
@@ -198,7 +191,6 @@ impl StatusLine {
 		self.slots[self.cx..].rotate_right(count);
 		self.slots[self.cx..self.cx + count].fill(Slot::Blank);
 		self.drop_cut_wide();
-		self.previous = None;
 	}
 
 	/// DCH: shifts the rest of the line `count` columns left.

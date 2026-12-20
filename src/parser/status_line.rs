@@ -33,7 +33,7 @@ impl Term {
 	}
 
 	/// Applies a CSI sequence to the status line; whether it should then
-	/// be applied as usual. DECSTR and DECSCL leave the status line first.
+	/// be applied as usual.
 	pub(super) fn status_csi(
 		&mut self,
 		params: &(impl ParamList + ?Sized),
@@ -56,10 +56,6 @@ impl Term {
 			// DECANM is ignored on the status line.
 			(b"?", 'l') if params.iter().any(|p| p.first() == Some(&2)) => {}
 			(b"" | b"?", 'm' | 'h' | 'l' | 'c' | 'n' | 'g' | 't') => return true,
-			(b"!" | b"\"", 'p') => {
-				line.select_display(0);
-				return true;
-			}
 			// Rectangles, column editing and shifts edit the main display.
 			(b"$", 'x' | 'z' | '{' | 'v' | 'r' | 't') | (b"'", '}' | '~') | (b" ", '@' | 'A') => {}
 			(b"" | b"?", _) => {}
@@ -77,7 +73,7 @@ pub(super) fn status_esc(intermediates: &[u8], byte: u8) -> bool {
 	match intermediates {
 		[] => matches!(
 			byte,
-			b'c' | b'=' | b'>' | b'n' | b'o' | b'|' | b'}' | b'~' | b'N' | b'O' | b'\\'
+			b'c' | b'=' | b'>' | b'n' | b'o' | b'|' | b'}' | b'~' | b'N' | b'O'
 		),
 		[b'#', ..] => false,
 		_ => true,

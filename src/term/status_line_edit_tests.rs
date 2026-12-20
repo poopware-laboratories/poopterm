@@ -248,11 +248,6 @@ fn control_representation_switches_work_on_the_status_line() {
 }
 
 #[test]
-fn the_string_terminator_alone_changes_nothing() {
-	assert_eq!(status_after("a\x1b\\b"), "ab");
-}
-
-#[test]
 fn line_size_and_alignment_escapes_are_ignored() {
 	let mut t = terminal();
 	feed(&mut t, "abc\x1b[2$~\x1b[1$}\x1b#6\x1b#3\x1b#8\x1b[0$}");
