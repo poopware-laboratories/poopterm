@@ -269,14 +269,14 @@ impl Term {
 				} else {
 					self.private_mode(mode)
 				};
-				let status = modes::mode_status(state, modes::permanently_reset(mode, true));
+				let status = modes::mode_status(state, modes::permanent(mode, true));
 				self.reply(format!("\x1b[?{mode};{status}$y").into_bytes());
 			}
 			return;
 		}
 		if intermediates == b"$" && action == 'p' {
 			let mode = params.get(0).map_or(0, |p| p[0]);
-			let status = modes::mode_status(self.ansi_mode(mode), modes::permanently_reset(mode, false));
+			let status = modes::mode_status(self.ansi_mode(mode), modes::permanent(mode, false));
 			self.reply(format!("\x1b[{mode};{status}$y").into_bytes());
 			return;
 		}

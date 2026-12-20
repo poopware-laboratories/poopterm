@@ -227,6 +227,8 @@ mod vertical_margin_tests;
 mod width_tests;
 #[cfg(test)]
 mod window_ops_tests;
+#[cfg(test)]
+mod xterm_modes_tests;
 
 use crate::theme::Theme;
 pub(crate) use charset::{Charset, Charsets};
@@ -462,6 +464,9 @@ pub(crate) struct Term {
 	pub(crate) auto_wrap: bool,
 	/// DECSET 45: backspace in the first column goes to the line above.
 	pub(crate) reverse_wrap: bool,
+	/// DECSET 1045: reverse wraparound also goes from the top line to the
+	/// bottom one, as xterm's original mode 45 did.
+	pub(crate) reverse_wrap_extended: bool,
 	/// DECSCNM: frames show every cell with its colors swapped.
 	pub(crate) reverse_screen: bool,
 	pub(crate) insert_mode: bool,
@@ -748,6 +753,7 @@ impl Term {
 			origin_mode: false,
 			auto_wrap: true,
 			reverse_wrap: true,
+			reverse_wrap_extended: false,
 			reverse_screen: false,
 			insert_mode: false,
 			keyboard_locked: false,
