@@ -22,6 +22,9 @@ mod click_events_tests;
 pub(crate) mod clipboard;
 #[cfg(test)]
 mod clipboard_tests;
+mod color_scheme;
+#[cfg(test)]
+mod color_scheme_tests;
 #[cfg(test)]
 mod color_tests;
 mod colors;
@@ -40,6 +43,10 @@ pub(crate) mod vt52;
 #[cfg(test)]
 mod vt52_tests;
 pub(crate) use colors::STACK_DEPTH;
+#[cfg(test)]
+mod allowed_ops_tests;
+#[cfg(test)]
+mod alternate_allowed_tests;
 #[cfg(test)]
 mod conemu_tests;
 #[cfg(test)]
@@ -67,6 +74,8 @@ mod fill;
 #[cfg(test)]
 mod fill_tests;
 mod frame;
+#[cfg(test)]
+mod graphics_attribute_tests;
 mod grid;
 #[cfg(test)]
 mod grid_extent_tests;
@@ -77,10 +86,13 @@ mod guarded_area_tests;
 #[cfg(test)]
 mod history_tests;
 mod images;
+mod in_band;
 pub(crate) mod iterm;
 #[cfg(test)]
 mod iterm_image_tests;
 mod iterm_images;
+#[cfg(test)]
+mod iterm_index_color_tests;
 #[cfg(test)]
 mod iterm_tests;
 #[cfg(test)]
@@ -94,6 +106,9 @@ mod kitty;
 mod kitty_animation;
 #[cfg(test)]
 mod kitty_animation_tests;
+mod kitty_feature;
+#[cfg(test)]
+mod kitty_feature_tests;
 #[cfg(test)]
 mod kitty_tests;
 pub(crate) mod locator;
@@ -101,9 +116,13 @@ pub(crate) mod locator;
 mod locator_tests;
 #[cfg(test)]
 mod margin_edit_tests;
+#[cfg(test)]
+mod margin_options_tests;
 mod margins;
 #[cfg(test)]
 mod memory_lock_tests;
+#[cfg(test)]
+mod mode_additions_tests;
 #[cfg(test)]
 mod mode_report_tests;
 #[cfg(test)]
@@ -117,9 +136,15 @@ mod movement_tests;
 pub(crate) mod multicell;
 #[cfg(test)]
 mod multicell_tests;
+mod multiple_cursors;
+#[cfg(test)]
+mod multiple_cursors_tests;
 #[cfg(test)]
 mod notification_tests;
 pub(crate) mod notifications;
+mod paste_event;
+#[cfg(test)]
+mod paste_event_tests;
 pub(crate) mod pointer;
 #[cfg(test)]
 mod pointer_tests;
@@ -165,6 +190,8 @@ mod sgr_stack_tests;
 mod shared;
 mod shell;
 #[cfg(test)]
+mod sixel_cursor_tests;
+#[cfg(test)]
 mod soft_wrap_tests;
 pub(crate) mod status;
 #[cfg(test)]
@@ -179,6 +206,9 @@ mod tab_style_tests;
 mod tests;
 #[cfg(test)]
 mod title_modes_tests;
+mod udk;
+#[cfg(test)]
+mod udk_tests;
 #[cfg(test)]
 mod underline_color_tests;
 #[cfg(test)]
@@ -377,6 +407,27 @@ pub(crate) struct Term {
 	/// DECLRMM (`?69`): `CSI Pl ; Pr s` sets the left and right margins
 	/// instead of saving the cursor.
 	pub(crate) lr_margin_mode: bool,
+	/// XTMARGINS (`CSI > Ps e`): CR goes to the left margin (1), to column
+	/// one past the right margin (2), and left/right checks ignore the top
+	/// and bottom margins (4).
+	pub(crate) margin_options: u8,
+	/// `?2048`: report each size in band, as `CSI 48 ; rows ; cols ; h ; w t`.
+	pub(crate) in_band_resize: bool,
+	/// `?1046`: whether switching to the alternate screen is allowed.
+	pub(crate) alternate_screen_allowed: bool,
+	/// `?2031`: report dark/light theme changes.
+	pub(crate) theme_reports: bool,
+	/// DECUDK strings by key number (11–34); the shifted function keys.
+	pub(crate) user_keys: [Option<std::sync::Arc<[u8]>>; 35],
+	/// `?8452`: after a scrolling Sixel image the cursor stays right of it.
+	pub(crate) sixel_cursor_right: bool,
+	/// `?5522`: a paste sends the program the clipboard MIME types with a
+	/// one-time password and no bracketed paste.
+	pub(crate) paste_events: bool,
+	/// The paste a program may read with its password.
+	pub(crate) paste_grant: Option<clipboard::PasteGrant>,
+	/// Kitty multiple cursors: extra cursors to draw, at cells or rectangles.
+	pub(crate) extra_cursors: Vec<multiple_cursors::ExtraCursor>,
 	/// DEC private modes kept only for DECRQM and XTSAVE.
 	pub(crate) stored_modes: crate::parser::modes::StoredModes,
 	/// The top margin came from an HP memory lock (`ESC l`).
@@ -657,6 +708,15 @@ impl Term {
 			left_margin: 0,
 			right_margin: cols.saturating_sub(1),
 			lr_margin_mode: false,
+			margin_options: 0,
+			in_band_resize: false,
+			alternate_screen_allowed: true,
+			theme_reports: false,
+			user_keys: std::array::from_fn(|_| None),
+			sixel_cursor_right: false,
+			paste_events: false,
+			paste_grant: None,
+			extra_cursors: Vec::new(),
 			stored_modes: Default::default(),
 			memory_locked: false,
 			saved_cursor: None,

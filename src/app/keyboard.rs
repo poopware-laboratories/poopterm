@@ -315,13 +315,18 @@ impl App {
 			return;
 		}
 		let flags = self.active_term().keyboard_flags.current();
+		let user_key = {
+			let term = self.active_term();
+			term.user_key(&event.key, self.mods)
+		};
 		let modes = self.key_modes();
 		let kind = if event.repeat {
 			Kind::Repeat
 		} else {
 			Kind::Press
 		};
-		if let Some(bytes) = key_bytes(flags, &event.kitty(self.mods, kind), modes) {
+		if let Some(bytes) = user_key.or_else(|| key_bytes(flags, &event.kitty(self.mods, kind), modes))
+		{
 			self.write_input(&bytes);
 			// Typing means finished work reported in this session was seen,
 			// and shows the live screen the input goes to.

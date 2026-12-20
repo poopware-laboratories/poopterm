@@ -70,6 +70,9 @@ impl Term {
 			self.take_back_history(old_rows);
 		}
 		self.repair_wide_rows(0, rows);
+		if self.in_band_resize {
+			self.report_in_band_resize();
+		}
 	}
 
 	/// Blanks orphaned halves of wide characters in rows `top..bottom`, e.g.

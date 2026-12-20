@@ -18,6 +18,8 @@ pub(crate) struct Image {
 	pub animation: Animation,
 	/// When the image was last transmitted or placed, for eviction.
 	used: u64,
+	/// The client's `N=1`: keep this image only briefly, so evict it first.
+	pub transient: bool,
 }
 
 impl Image {
@@ -179,6 +181,7 @@ impl Store {
 		id: u32,
 		number: u32,
 		bitmap: Arc<Bitmap>,
+		transient: bool,
 		shown: impl Fn(u32) -> bool,
 	) -> (u32, Vec<u32>) {
 		let id = if id == 0 { self.free_id() } else { id };
@@ -191,6 +194,7 @@ impl Store {
 			number,
 			animation,
 			used: self.clock,
+			transient,
 		});
 		(id, self.evict(id, shown))
 	}
@@ -210,7 +214,7 @@ impl Store {
 				.images
 				.iter()
 				.filter(|image| image.id != keep)
-				.min_by_key(|image| (shown(image.id), image.used))
+				.min_by_key(|image| (shown(image.id), !image.transient, image.used))
 				.map(|image| image.id);
 			let Some(victim) = victim else {
 				break;
@@ -248,15 +252,15 @@ mod tests {
 	#[test]
 	fn images_are_found_by_id_and_by_newest_number() {
 		let mut store = Store::default();
-		assert_eq!(store.insert(7, 0, bitmap(1), |_| false).0, 7);
-		let (first, _) = store.insert(0, 3, bitmap(2), |_| false);
-		let (second, _) = store.insert(0, 3, bitmap(3), |_| false);
+		assert_eq!(store.insert(7, 0, bitmap(1), false, |_| false).0, 7);
+		let (first, _) = store.insert(0, 3, bitmap(2), false, |_| false);
+		let (second, _) = store.insert(0, 3, bitmap(3), false, |_| false);
 		assert!(first != 0 && first != 7 && second != first && second != 7);
 		assert_eq!(store.get(7).unwrap().bitmap().width, 1);
 		assert_eq!(store.by_number(3).unwrap().id, second);
 		assert!(store.by_number(4).is_none());
 		// Same id replaces the image.
-		store.insert(7, 0, bitmap(5), |_| false);
+		store.insert(7, 0, bitmap(5), false, |_| false);
 		assert_eq!(store.get(7).unwrap().bitmap().width, 5);
 		assert_eq!(store.len(), 3);
 		store.remove(7);
@@ -267,16 +271,16 @@ mod tests {
 	#[test]
 	fn eviction_keeps_the_quota_and_prefers_unplaced_old_images() {
 		let mut store = Store::with_quota(10 * 4 + 3 * FRAME_OVERHEAD);
-		store.insert(1, 0, bitmap(4), |_| false);
-		store.insert(2, 0, bitmap(4), |_| false);
-		store.insert(3, 0, bitmap(1), |_| false);
+		store.insert(1, 0, bitmap(4), false, |_| false);
+		store.insert(2, 0, bitmap(4), false, |_| false);
+		store.insert(3, 0, bitmap(1), false, |_| false);
 		store.touch(1);
 		// Image 2 is the oldest not shown, image 3 is shown.
-		let (_, evicted) = store.insert(4, 0, bitmap(4), |id| id == 3);
+		let (_, evicted) = store.insert(4, 0, bitmap(4), false, |id| id == 3);
 		assert_eq!(evicted, [2]);
 		assert!(store.fits());
 		// When everything is shown, the least recently used goes anyway.
-		let (_, evicted) = store.insert(5, 0, bitmap(6), |_| true);
+		let (_, evicted) = store.insert(5, 0, bitmap(6), false, |_| true);
 		assert_eq!(evicted, [3, 1]);
 		assert_eq!(store.len(), 2);
 	}
@@ -284,19 +288,29 @@ mod tests {
 	#[test]
 	fn an_image_larger_than_the_quota_evicts_everything_but_is_kept() {
 		let mut store = Store::with_quota(4);
-		store.insert(1, 0, bitmap(1), |_| false);
-		let (_, evicted) = store.insert(2, 0, bitmap(2), |_| false);
+		store.insert(1, 0, bitmap(1), false, |_| false);
+		let (_, evicted) = store.insert(2, 0, bitmap(2), false, |_| false);
 		assert_eq!(evicted, [1]);
 		assert!(store.get(2).is_some());
+	}
+
+	#[test]
+	fn transient_images_are_evicted_before_older_ones() {
+		let mut store = Store::with_quota(8 * 4 + 3 * FRAME_OVERHEAD);
+		store.insert(1, 0, bitmap(4), false, |_| false);
+		store.insert(2, 0, bitmap(4), true, |_| false);
+		let (_, evicted) = store.insert(3, 0, bitmap(1), false, |_| false);
+		assert_eq!(evicted, [2], "N=1 goes first even when it is newer");
+		assert!(store.get(1).is_some());
 	}
 
 	#[test]
 	fn the_image_count_is_capped_too() {
 		let mut store = Store::default();
 		for id in 1..=MAX_IMAGES as u32 {
-			store.insert(id, 0, bitmap(1), |_| false);
+			store.insert(id, 0, bitmap(1), false, |_| false);
 		}
-		let (_, evicted) = store.insert(0, 0, bitmap(1), |_| false);
+		let (_, evicted) = store.insert(0, 0, bitmap(1), false, |_| false);
 		assert_eq!((evicted, store.len()), (vec![1], MAX_IMAGES));
 	}
 }

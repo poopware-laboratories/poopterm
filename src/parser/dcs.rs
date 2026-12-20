@@ -30,6 +30,12 @@ impl Term {
 				}
 				Vec::new()
 			}
+			Kind::UserKeys { clear_all } => {
+				if let Some(definitions) = data {
+					self.apply_user_keys(clear_all, definitions);
+				}
+				Vec::new()
+			}
 		};
 		for reply in replies {
 			self.reply(reply.into_bytes());
@@ -66,7 +72,16 @@ impl Term {
 			// to the main display and the status display type is none.
 			b"$}" => "0$}".to_owned(),
 			b"$~" => "0$~".to_owned(),
-			_ => return None,
+			_ => {
+				let rest = setting.strip_prefix(b">")?;
+				let (&last, digits) = rest.split_last()?;
+				let index = std::str::from_utf8(digits).ok()?.parse::<u16>().ok()?;
+				match last {
+					b'f' => self.key_options.format_setting(index)?,
+					b'm' => self.key_options.modify_setting(index)?,
+					_ => return None,
+				}
+			}
 		})
 	}
 

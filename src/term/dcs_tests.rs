@@ -58,6 +58,12 @@ fn other_settings_are_reported() {
 	assert_eq!(status(&mut t, "t"), "\x1bP1$r24t\x1b\\");
 	assert_eq!(status(&mut t, "$|"), "\x1bP1$r80$|\x1b\\");
 	assert_eq!(status(&mut t, "*|"), "\x1bP1$r24*|\x1b\\");
+	// Patch #413: XTQFMTKEYS and XTQMODKEYS in DECRQSS, defaults left out,
+	// and the format reply's final is `f`.
+	send(&mut t, "\x1b[>4;2m\x1b[>4;1f");
+	assert_eq!(status(&mut t, ">4m"), "\x1bP1$r>4;2m\x1b\\");
+	assert_eq!(status(&mut t, ">4f"), "\x1bP1$r>4;1f\x1b\\");
+	assert_eq!(status(&mut t, ">1m"), "\x1bP1$r>1m\x1b\\");
 }
 
 #[test]

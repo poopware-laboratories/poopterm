@@ -66,7 +66,7 @@ impl Command {
 				return Err(invalid());
 			};
 			let index = slot(*key).ok_or_else(invalid)?;
-			let value = if matches!(key, b'a' | b't' | b'o' | b'd') {
+			let value = if matches!(key, b'a' | b't' | b'o' | b'd' | b'e') {
 				match value {
 					[letter] if letter.is_ascii_alphabetic() => i64::from(*letter),
 					_ => return Err(invalid()),
@@ -96,6 +96,14 @@ impl Command {
 	/// A non-negative numeric key as `u32`; 0 when absent or negative.
 	pub(crate) fn uint(&self, key: u8) -> u32 {
 		u32::try_from(self.int(key)).unwrap_or(0)
+	}
+
+	/// Every key present, in letter order, with its value.
+	pub(crate) fn present(&self) -> impl Iterator<Item = (u8, i64)> + '_ {
+		(b'a'..=b'z')
+			.chain(b'A'..=b'Z')
+			.filter(|&key| self.has(key))
+			.filter_map(|key| slot(key).map(|index| (key, self.values[index])))
 	}
 
 	/// The value of a letter key, or `default` when absent.

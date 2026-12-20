@@ -173,6 +173,9 @@ impl ApplicationHandler<UserEvent> for App {
 			WindowEvent::MouseInput { state, button, .. } => {
 				self.handle_mouse_input(event_loop, state, button)
 			}
+			// pr-check: window glue: winit sends this when the pointer leaves the window
+			WindowEvent::CursorLeft { .. } => self.pointer_left(),
+			// pr-check: end window glue
 			// pr-check: window glue: winit sends this when a finger touches the screen
 			WindowEvent::Touch(touch) => {
 				self.with_phone(|phone| phone.device.seen.touch = true);

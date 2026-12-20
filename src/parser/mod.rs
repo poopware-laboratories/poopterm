@@ -19,10 +19,12 @@ mod dispatch_tests;
 mod dsr;
 mod erase;
 mod esc;
+mod graphics_attribute;
 mod guarded_area;
 pub(crate) mod modes;
 mod narrow;
 mod osc;
+mod osc_allowed;
 mod osc_clipboard;
 mod osc_color;
 mod osc_iterm;
@@ -32,7 +34,7 @@ mod osc_shell;
 mod osc_status;
 mod osc_tab;
 mod osc_text_size;
-mod params;
+pub(crate) mod params;
 mod presentation_state;
 mod print;
 pub(crate) use print::dec_graphic;
@@ -181,6 +183,10 @@ impl Term {
 			(b"$", 't') if params.group_count() == 1 && matches!(first, 1 | 2) => {
 				Some(Kind::Presentation(first))
 			}
+			// DECUDK carries its clear and lock parameters before the `|`.
+			(b"", '|') => Some(Kind::UserKeys {
+				clear_all: first == 0,
+			}),
 			_ if params
 				.iter()
 				.any(|param| param.iter().any(|&value| value != 0)) =>
@@ -235,7 +241,11 @@ impl Term {
 				} else {
 					self.private_mode(mode)
 				};
-				let status = modes::mode_status(state, modes::permanently_reset(mode, true));
+				let status = if modes::permanently_set(mode, true) {
+					3
+				} else {
+					modes::mode_status(state, modes::permanently_reset(mode, true))
+				};
 				self.reply(format!("\x1b[?{mode};{status}$y").into_bytes());
 			}
 			return;

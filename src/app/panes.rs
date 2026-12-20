@@ -78,11 +78,16 @@ impl App {
 		let mut term = session.term();
 		self.describe_window(&mut term);
 		// pr-check: window glue: a real PTY takes the size the tested layout gave
+		let mut reports = Vec::new();
 		if (cols, rows) != (term.cols, term.rows) {
 			term.resize(cols, rows);
+			reports = std::mem::take(&mut term.responses);
 		}
 		drop(term);
 		session.resize((cols, rows), (self.cw, self.ch));
+		for report in reports {
+			session.write(&report);
+		}
 		// pr-check: end window glue
 	}
 

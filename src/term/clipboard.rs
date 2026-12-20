@@ -1,6 +1,6 @@
 //! Clipboard writes programs request (OSC 52, kitty OSC 5522), queued for
 //! the UI thread, and the state of a chunked OSC 5522 write.
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use crate::graphics::base64::Decoder;
 
@@ -11,6 +11,17 @@ pub(crate) const MAX_WRITE: usize = if cfg!(test) { 1 << 16 } else { 64 << 20 };
 const MAX_TYPES: usize = 64;
 /// Writes waiting for the UI thread; older ones are dropped.
 const MAX_QUEUED: usize = 8;
+/// Most text a paste event keeps for its one-time read.
+pub(crate) const MAX_PASTE_EVENT: usize = 8 << 20;
+
+/// One paste event's text, read once with its password.
+#[derive(Clone)]
+pub(crate) struct PasteGrant {
+	pub token: String,
+	pub selection: Selection,
+	pub items: Vec<(String, Arc<[u8]>)>,
+	pub expires: Instant,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Selection {

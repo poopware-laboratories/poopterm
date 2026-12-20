@@ -96,6 +96,7 @@ mod locator_tests;
 pub(crate) mod metrics;
 #[cfg(test)]
 mod metrics_tests;
+pub(crate) mod mouse_leave;
 pub(crate) mod mouse_report;
 #[cfg(test)]
 mod mouse_report_tests;

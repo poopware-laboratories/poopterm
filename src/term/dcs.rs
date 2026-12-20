@@ -11,6 +11,10 @@ pub(crate) enum Kind {
 	Capabilities,
 	/// DECRSPS restoring the presentation state DECRQPSR reported.
 	Presentation(u16),
+	/// DECUDK loading user-defined keys.
+	UserKeys {
+		clear_all: bool,
+	},
 }
 
 #[derive(Clone, Debug)]

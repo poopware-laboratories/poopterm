@@ -19,6 +19,9 @@ impl Term {
 	pub(crate) fn apply_kitty(&mut self, transmission: Transmission) -> Option<Vec<u8>> {
 		let Transmission { mut command, data } = transmission;
 		let action = command.letter(b'a', b't');
+		if action == b'q' && command.has(b'e') {
+			return self.kitty_feature_query(&command);
+		}
 		let result = if command.uint(b'i') != 0 && command.uint(b'I') != 0 {
 			Err(Error::new("EINVAL", "both i and I given"))
 		} else {
@@ -45,7 +48,14 @@ impl Term {
 		action: u8,
 	) -> Result<(), Error> {
 		let data = kitty::load(command, data?)?;
-		let bitmap = Arc::new(kitty::decode(command, &data)?);
+		let format = command.uint(b'f');
+		let bitmap = if matches!(format, 8 | 16) {
+			Arc::new(kitty::decode_indexed(command, &data, |index| {
+				self.image_color(index)
+			})?)
+		} else {
+			Arc::new(kitty::decode(command, &data)?)
+		};
 		drop(data);
 		if action == b'q' {
 			return Ok(());
@@ -54,9 +64,13 @@ impl Term {
 		// A new image under an existing id replaces it and its placements.
 		self.remove_kitty_placements(|placement| placement.image == id);
 		let shown = self.kitty_images_in_use();
-		let (id, evicted) = self
-			.kitty_images
-			.insert(id, number, bitmap.clone(), |id| shown.contains(&id));
+		let (id, evicted) = self.kitty_images.insert(
+			id,
+			number,
+			bitmap.clone(),
+			command.uint(b'N') & 1 != 0,
+			|id| shown.contains(&id),
+		);
 		self.remove_kitty_placements(|placement| evicted.contains(&placement.image));
 		if number != 0 {
 			// The reply tells the client which id its number got.
@@ -323,6 +337,30 @@ impl Term {
 			placement.kitty.is_none() || in_history != history
 		});
 		self.remove_orphans();
+	}
+}
+
+impl Term {
+	/// The color an indexed image pixel names: the palette for 0–247, then
+	/// the default background and foreground, selection, cursor and the
+	/// hovered-link color.
+	fn image_color(&self, index: u8) -> u32 {
+		match index {
+			248 => self.default_bg,
+			249 | 255 => self.default_fg,
+			250 => self
+				.colors
+				.selection_background
+				.or(self.default_bg, self.default_fg),
+			251 => self
+				.colors
+				.selection_foreground
+				.or(self.default_fg, self.default_bg),
+			252 => self.colors.cursor.or(self.default_fg, self.default_fg),
+			253 => self.colors.cursor_text.or(self.default_bg, self.default_bg),
+			254 => self.colors.pointer_foreground.unwrap_or(self.default_fg),
+			index => self.indexed_color(index),
+		}
 	}
 }
 
