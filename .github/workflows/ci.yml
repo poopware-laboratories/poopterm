@@ -199,7 +199,12 @@ jobs:
           key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
+      # The tests take about two minutes here. A hung test used to run into
+      # the job's limit, which keeps no log; a step limit fails only this
+      # step, so the log survives with libtest's "has been running for over
+      # 60 seconds" line naming the test.
       - name: Run tests
+        timeout-minutes: 15
         run: cargo test --locked
 
       - name: Run clippy
