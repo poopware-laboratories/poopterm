@@ -34,27 +34,36 @@ impl StoredModes {
 const PERMANENT_ANSI: [u16; 12] = [1, 5, 7, 10, 11, 13, 14, 15, 16, 17, 18, 19];
 
 /// DEC private modes DECRQM reports as permanently reset: DECHCCM (?60),
-/// which only matters with horizontal scrolling, and grapheme clustering
-/// (?2027): widths follow each character, not the cluster.
-const PERMANENT_DEC: [u16; 2] = [60, 2027];
+/// which only matters with horizontal scrolling; grapheme clustering
+/// (?2027), since widths follow each character, not the cluster; and
+/// xterm's scrolling to the bottom on output (?1010), East Asian
+/// ambiguous width (?1021) and emoji variation-selector width (?1022).
+const PERMANENT_DEC: [u16; 5] = [60, 1010, 1021, 1022, 2027];
+
+/// DEC private modes DECRQM reports as permanently set: scrolling to the
+/// bottom on a key press (?1011), UTF-8 (?1020) and single-width
+/// private-use characters (?1023).
+const PERMANENT_SET_DEC: [u16; 3] = [1011, 1020, 1023];
 
 /// A DECRQM status: 0 unrecognized, 1 set, 2 reset, 3 permanently set
 /// and 4 permanently reset.
-pub(super) fn mode_status(state: Option<bool>, permanent: bool) -> u8 {
-	match state {
-		_ if permanent => 4,
-		Some(true) => 1,
-		Some(false) => 2,
-		None => 0,
+pub(super) fn mode_status(state: Option<bool>, permanent: Option<bool>) -> u8 {
+	match (permanent, state) {
+		(Some(true), _) => 3,
+		(Some(false), _) => 4,
+		(None, Some(true)) => 1,
+		(None, Some(false)) => 2,
+		(None, None) => 0,
 	}
 }
 
-/// Whether DECRQM reports `mode` as permanently reset.
-pub(super) fn permanently_reset(mode: u16, private: bool) -> bool {
-	if private {
-		PERMANENT_DEC.contains(&mode)
-	} else {
-		PERMANENT_ANSI.contains(&mode)
+/// The state DECRQM reports `mode` as permanently in, if any.
+pub(super) fn permanent(mode: u16, private: bool) -> Option<bool> {
+	match private {
+		true if PERMANENT_SET_DEC.contains(&mode) => Some(true),
+		true if PERMANENT_DEC.contains(&mode) => Some(false),
+		false if PERMANENT_ANSI.contains(&mode) => Some(false),
+		_ => None,
 	}
 }
 
@@ -130,11 +139,22 @@ mod tests {
 
 	#[test]
 	fn permanence_wins_over_the_state() {
-		assert_eq!(mode_status(Some(true), true), 4);
-		assert_eq!(mode_status(None, true), 4);
+		assert_eq!(mode_status(Some(true), Some(false)), 4);
+		assert_eq!(mode_status(None, Some(false)), 4);
+		assert_eq!(mode_status(Some(false), Some(true)), 3);
+		assert_eq!(mode_status(None, Some(true)), 3);
 		assert_eq!(
-			[Some(true), Some(false), None].map(|state| mode_status(state, false)),
+			[Some(true), Some(false), None].map(|state| mode_status(state, None)),
 			[1, 2, 0]
 		);
+	}
+
+	#[test]
+	fn permanent_states_depend_on_the_mode_kind() {
+		assert_eq!(permanent(1020, true), Some(true));
+		assert_eq!(permanent(1020, false), None);
+		assert_eq!(permanent(13, false), Some(false));
+		assert_eq!(permanent(13, true), None);
+		assert_eq!(permanent(1045, true), None);
 	}
 }

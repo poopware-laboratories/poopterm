@@ -337,6 +337,17 @@ with `font_path` or `POOPTERM_FONT`.
   `?41`, xterm's more(1) fix: a TAB right after text filled a line to
   its last column wraps first and tabs on the next line. Without it the
   TAB keeps the pending wrap, so the next character starts the next line.
+  Reverse wraparound (`?45`, on by default) takes a backspace at the
+  start of a line to the end of the line above, stopping at the top
+  margin; xterm's extended form (`?1045`) also takes it from the top line
+  to the bottom one (the bottom margin inside the region), and works on
+  its own, as xterm's original mode 45 did.
+  DECRQM reports xterm's modes for fixed behavior as permanent: a key
+  press scrolls to the live screen (`?1011` set), output does not
+  (`?1010` reset), the stream is UTF-8 (`?1020` set), East Asian
+  ambiguous characters and emoji with VS15/VS16 keep their own width
+  (`?1021`, `?1022` reset), and private-use characters take one cell
+  (`?1023` set).
   Double-size lines (`ESC # 3`/`4` DECDHL halves, `ESC # 6` DECDWL,
   `ESC # 5` DECSWL) hold half the columns: printing wraps, the cursor
   stops and reports at the half, and a row turning double loses its

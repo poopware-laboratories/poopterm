@@ -198,6 +198,7 @@ impl Term {
 					5 => self.reverse_screen = enabled,
 					7 => self.auto_wrap = enabled,
 					45 => self.reverse_wrap = enabled,
+					1045 => self.reverse_wrap_extended = enabled,
 					42 => self.national_mode = enabled,
 					// DECANM: reset enters VT52 mode; only `ESC <` leaves it.
 					2 => self.vt52.on |= !enabled,
@@ -546,6 +547,7 @@ impl Term {
 			5 => self.reverse_screen,
 			7 => self.auto_wrap,
 			45 => self.reverse_wrap,
+			1045 => self.reverse_wrap_extended,
 			25 => self.cursor_visible,
 			12 => self.cursor_blink,
 			47 | 1047 | 1049 => self.primary_screen.is_some(),

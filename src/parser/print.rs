@@ -412,12 +412,19 @@ impl Term {
 impl Term {
 	/// BS, stopping at the left margin from inside it; with reverse
 	/// wraparound the line's start leads to the right margin of the line
-	/// above, stopping at the top margin as cursor up does.
+	/// above, stopping at the top margin as cursor up does, unless the
+	/// extended mode wraps it to the bottom.
 	fn backspace(&mut self) {
 		let top = self.first_row();
 		let start = self.line_start();
-		if self.cx == start && self.reverse_wrap && self.auto_wrap && self.cy > top {
-			self.cy -= 1;
+		let extended = self.reverse_wrap_extended;
+		let wraps = (self.reverse_wrap || extended) && self.auto_wrap;
+		if self.cx == start && wraps && (self.cy > top || extended) {
+			self.cy = if self.cy > top {
+				self.cy - 1
+			} else {
+				self.last_row()
+			};
 			self.cx = self.right_margin.min(self.row_end(self.cy));
 		} else if self.cx > start {
 			self.cx -= 1;
