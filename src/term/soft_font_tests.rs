@@ -451,3 +451,40 @@ fn both_screens_share_the_soft_set() {
 	feed(&mut t, "\x1bP1;1;0;5;0;2;16;0{ @B\x1b\\\x1b[?1049l");
 	assert_eq!(glyph(&t, '!'), Some(rows(&[1, 1])), "loaded on the other");
 }
+
+#[test]
+fn every_font_number_loads_the_one_set() {
+	let expected = loaded(FONT, " @@").soft_font;
+	for pfn in ["", "0", "2"] {
+		let t = loaded(&format!("{pfn};1;0;5;0;2;16;0"), " @@");
+		assert_eq!(t.soft_font, expected, "Pfn {pfn:?}");
+	}
+}
+
+#[test]
+fn eighty_column_screen_sizes_default_to_ten_pixels_wide() {
+	for pss in [0, 1, 11, 21] {
+		let params = format!("1;1;0;0;{pss};2;0;0");
+		assert_eq!(font(&loaded(&params, " @@")).size(), (10, 16), "Pss {pss}");
+	}
+}
+
+#[test]
+fn widths_run_from_five_to_ten_pixels_and_heights_from_one() {
+	assert!(
+		loaded("1;1;0;1;0;2;16;0", " @@").soft_font.is_none(),
+		"Pcmw 1"
+	);
+	assert_eq!(font(&loaded("1;1;0;5;0;2;1;0", " @@")).size(), (5, 1));
+	assert_eq!(font(&loaded("1;1;0;10;0;2;16;0", " @@")).size(), (10, 16));
+	let t = loaded("1;1;0;5;0;2;1;0", " @~~~~~");
+	assert_eq!(glyph(&t, '!'), Some(rows(&[0b11111])), "one row kept");
+}
+
+#[test]
+fn restoring_a_soft_set_that_is_not_loaded_designates_ascii() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b(0\x1bP1$t1;1;1;@;@;@;0;0;@; @BBB\x1b\\!");
+	assert_eq!(t.charsets.sets[0], Charset::Ascii);
+	assert_eq!(t.grid[0][0].ch, '!');
+}

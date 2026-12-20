@@ -103,6 +103,7 @@ impl Loader {
 		let size = match usize::from(pcmw) {
 			0 if narrow => (6, height),
 			0 => (MAX_WIDTH, height),
+			1 => return None,
 			// The VT200's widths, ten rows high.
 			width @ 2..=4 => (width + 3, 10),
 			width => (width, height),

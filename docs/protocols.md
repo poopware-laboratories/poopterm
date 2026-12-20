@@ -190,11 +190,11 @@ with `font_path` or `POOPTERM_FONT`.
 - **Soft character sets:** DECDLD (`DCS Pfn ; Pcn ; Pe ; Pcmw ; Pss ;
   Pt ; Pcmh ; Pcss { Dscs sixels ST`) loads one set of up to 96 glyphs,
   each at most 10 × 16 pixels (Pcmw 0 is 10 wide, or 6 for the 132-column
-  Pss values; 2–4 are the VT200's 5 × 10, 6 × 10 and 7 × 10; Pcmh 0 is
-  16). Pcn is the first position (1 is `!` in a 94-character set, 0 the
-  space in a 96-character one), `/` starts the next six pixel rows and
-  `;` the next glyph; Pe 1 keeps the earlier glyphs of the same set and
-  size, while 0 and 2 start empty. SCS with the same Dscs (`ESC ( Dscs`
+  Pss values; 2–4 are the VT200's 5 × 10, 6 × 10 and 7 × 10, and 5–10
+  pixel widths; Pcmh 0 is 16). Pcn is the first position (1 is `!` in a
+  94-character set, 0 the space in a 96-character one), `/` starts the
+  next six pixel rows and `;` the next glyph; Pe 1 keeps the earlier
+  glyphs of the same set and size, while 0 and 2 start empty. SCS with the same Dscs (`ESC ( Dscs`
   for a 94-character set, `ESC - Dscs` for 96) designates it, even over a
   built-in set's name, and DECCIR reports it. Its characters print as the
   private-use code points U+10FC00–U+10FC5F (the position after the
