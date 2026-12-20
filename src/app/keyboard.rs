@@ -38,6 +38,16 @@ impl App {
 		// pr-check: window glue: winit's key presses show a blinking cursor at once
 		self.cursor_blink.restart(std::time::Instant::now());
 		// pr-check: end window glue
+		let (mode, tracking) = {
+			let term = self.active_term();
+			(term.pointer_mode, term.mouse_tracking != 0)
+		};
+		// pr-check: window glue: hides the pointer when the tested PointerHiding says so
+		let visible = self
+			.pointer_hiding
+			.typed(mode, tracking, &event.logical_key);
+		self.show_pointer(visible);
+		// pr-check: end window glue
 		let typed = Typed {
 			repeat: event.repeat,
 			..typed(&event)

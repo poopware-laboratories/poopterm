@@ -257,6 +257,15 @@ with `font_path` or `POOPTERM_FONT`.
 - **Kitty pointer-left event:** while the program tracks the mouse in SGR
   pixels (`?1016`), leaving the window sends `CSI < 160 ; x ; y M` (bit 8
   set, bit 5 motion, modifiers in the low bits), as kitty 0.42.2 added.
+- **Pointer and Shift:** typing hides the mouse pointer until it moves,
+  as XTSMPOINTER (`CSI > Ps p`) chooses: 0 never, 1 only while no program
+  tracks the mouse (the default), 2 always but shown on leaving the
+  window, 3 always. A missing parameter reads as 0, since it cannot be
+  told from one. Modifier keys alone do not hide it. While a program
+  tracks the mouse, Shift-clicks and Shift-drags select text instead of
+  reaching it; XTSHIFTESCAPE (`CSI > 1 s`) hands them to the program and
+  `CSI > 0 s` takes them back. The wheel keeps its Shift bit either way.
+  RIS restores both defaults; DECSTR keeps them.
 - **Status line:** the VT320's host-writable status line. DECSSDT
   (`CSI Ps $ ~`) sets its type: 0 none (the default), 1 indicator, 2
   host-writable; DECSASD (`CSI Ps $ }`) sends output to the main display

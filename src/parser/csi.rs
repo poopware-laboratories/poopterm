@@ -78,6 +78,13 @@ impl Term {
 				(b">", 'q') => {
 					self.reply(format!("\x1bP>|poopterm {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes())
 				}
+				// XTSMPOINTER and XTSHIFTESCAPE. No parameter reads as 0, which
+				// the tokenizer cannot tell apart.
+				(b">", 'p' | 's') => match (action, params.get(0).map_or(0, |p| p[0])) {
+					('p', mode @ 0..=3) => self.pointer_mode = mode as u8,
+					('s', escape @ 0..=1) => self.shift_selects = escape == 0,
+					_ => {}
+				},
 				(b">", 'e') => self.set_margin_options(params.iter().filter_map(|p| p.first().copied())),
 				// DECSTR
 				(b"!", 'p') => self.soft_reset(),
