@@ -229,6 +229,8 @@ mod vertical_margin_tests;
 mod width_tests;
 #[cfg(test)]
 mod window_ops_tests;
+#[cfg(test)]
+mod xterm_reports_tests;
 
 use crate::theme::Theme;
 pub(crate) use charset::{Charset, Charsets};
@@ -237,6 +239,7 @@ pub(crate) use extras::{Extras, NONE as NO_EXTRA, style};
 pub(crate) use frame::Frame;
 pub(crate) use grid::Grid;
 pub(crate) use line_size::LineSize;
+pub(crate) use screen::default_tab_stop;
 pub(crate) use shared::{SharedTerm, TermGuard};
 
 use std::{path::PathBuf, sync::Arc, time::Instant};
@@ -797,7 +800,7 @@ impl Term {
 			pointer_mode: 1,
 			shift_selects: true,
 			keep_text_on_columns: false,
-			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
+			tab_stops: (0..cols).map(default_tab_stop).collect(),
 			attrs: 0,
 			bold: false,
 			reverse: false,
