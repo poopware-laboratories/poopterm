@@ -146,3 +146,55 @@ fn clearing_one_tab_stop_uses_the_main_cursor_column() {
 	assert!(!t.tab_stops[8]);
 	assert!(t.tab_stops[16]);
 }
+
+#[test]
+fn the_vt300_level_is_the_first_with_a_status_line() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[63\"p\x1b[2$~\x1b[1$}a");
+	assert_eq!(t.status_line.text(), "a");
+}
+
+#[test]
+fn vt52_mode_cannot_select_a_status_line() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?2l\x1b[2$~\x1b<\x1b[1$}a");
+	assert_eq!(t.status_line.kind(), 0);
+	assert_eq!(row(&t, 0), "a");
+}
+
+#[test]
+fn a_line_no_longer_host_writable_cannot_be_selected() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[2$~\x1b[1$~\x1b[1$}a");
+	assert_eq!(row(&t, 0), "a");
+}
+
+#[test]
+fn national_replacement_sets_apply_to_the_status_line() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[?42h\x1b(K\x1b[2$~\x1b[1$}{|}");
+	assert_eq!(t.status_line.text(), "äöü");
+}
+
+#[test]
+fn malformed_utf8_writes_the_replacement_character() {
+	let mut t = terminal();
+	Parser::new().advance(&mut t, b"\x1b[2$~\x1b[1$}a\xffb");
+	assert_eq!(t.status_line.text(), "a\u{fffd}b");
+}
+
+#[test]
+fn an_emoji_presentation_selector_joins_its_character() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[2$~\x1b[1$}\u{2764}\u{fe0f}ok");
+	assert_eq!(t.status_line.text(), "\u{2764}\u{fe0f}ok");
+}
+
+#[test]
+fn a_resize_of_the_height_alone_keeps_the_line_and_its_cursor() {
+	let mut t = terminal();
+	feed(&mut t, "\x1b[2$~\x1b[1$}abc");
+	t.resize(20, 10);
+	feed(&mut t, "d");
+	assert_eq!(t.status_line.text(), "abcd");
+}
