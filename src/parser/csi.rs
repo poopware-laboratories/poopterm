@@ -1,7 +1,7 @@
 //! Control Sequence Introducer (`CSI`) dispatch: cursor, erase, scroll and modes.
 use super::params::ParamList;
 use crate::input::mouse::MouseEncoding;
-use crate::term::{Charsets, CursorShape, Term};
+use crate::term::{Charsets, CursorShape, Term, default_tab_stop};
 
 impl Term {
 	#[inline(always)]
@@ -78,6 +78,13 @@ impl Term {
 				(b">", 'q') => {
 					self.reply(format!("\x1bP>|poopterm {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes())
 				}
+				// XTSMPOINTER and XTSHIFTESCAPE. No parameter reads as 0, which
+				// the tokenizer cannot tell apart.
+				(b">", 'p' | 's') => match (action, params.get(0).map_or(0, |p| p[0])) {
+					('p', mode @ 0..=3) => self.pointer_mode = mode as u8,
+					('s', escape @ 0..=1) => self.shift_selects = escape == 0,
+					_ => {}
+				},
 				(b">", 'e') => self.set_margin_options(params.iter().filter_map(|p| p.first().copied())),
 				// DECSTR
 				(b"!", 'p') => self.soft_reset(),
@@ -142,8 +149,17 @@ impl Term {
 				(b"$", 'v') => self.copy_rectangle(params),
 				(b"$", 'r' | 't') => self.change_rectangle_attributes(params, action == 't'),
 				(b"*", 'x') => self.select_attribute_extent(params.get(0).map_or(0, |p| p[0])),
-				(b"#", '{') => self.push_sgr(params),
-				(b"#", '}') => self.pop_sgr(),
+				// XTPUSHSGR and XTPOPSGR, with their aliases `# p` and `# q`.
+				(b"#", '{' | 'p') => self.push_sgr(params),
+				(b"#", '}' | 'q') => self.pop_sgr(),
+				(b"#", 'S') => self.report_title_position(),
+				// DECRQDE: the screen is one page, shown whole from its corner.
+				(b"\"", 'v') if self.conformance >= 3 => {
+					let (rows, cols) = (self.rows, self.cols);
+					self.reply(format!("\x1b[{rows};{cols};1;1;1\"w").into_bytes());
+				}
+				// DECRQUPSS: the preferred supplemental set is DEC Supplemental.
+				(b"&", 'u') if self.conformance >= 3 => self.reply(b"\x1bP0!u%5\x1b\\".to_vec()),
 				// XTREPORTSGR: the rendition a rectangle's cells share.
 				(b"#", '|') => self.report_rendition(params),
 				// DECRQPSR: the cursor information or tab stop report.
@@ -157,7 +173,7 @@ impl Term {
 			}
 			return;
 		}
-		if !matches!(action, 'm' | 'n' | 'c' | 'h' | 'l' | 's' | 'u' | 't') {
+		if !matches!(action, 'm' | 'n' | 'c' | 'h' | 'l' | 's' | 'u' | 't' | 'x') {
 			self.wrap_pending = false;
 		}
 
@@ -310,6 +326,12 @@ impl Term {
 			match action {
 				'J' => self.selective_erase_display(params.get(0).map_or(0, |p| p[0])),
 				'K' => self.selective_erase_line(params.get(0).map_or(0, |p| p[0])),
+				// DECST8C, from the VT510 on.
+				'W' if raw0 == 5 && self.conformance >= 5 => {
+					for (col, stop) in self.tab_stops.iter_mut().enumerate() {
+						*stop = default_tab_stop(col);
+					}
+				}
 				_ => {}
 			}
 			return;
@@ -403,7 +425,7 @@ impl Term {
 				}
 			}
 			'S' => self.scroll_region_up(p(0, 1)),
-			'T' => self.scroll_region_down(p(0, 1)),
+			'T' | '^' => self.scroll_region_down(p(0, 1)),
 			's' if self.lr_margin_mode && self.conformance >= 4 => {
 				self.set_lr_margins(p(0, 1), p(1, self.cols as u16))
 			}
@@ -491,6 +513,11 @@ impl Term {
 				self.reply(PRIMARY_DA.to_vec());
 			}
 			't' if !private => self.window_op(leading[0], leading[1]),
+			// DECREQTPARM: no parity, 8 bits, 38400 baud, clock multiplier 1.
+			'x' if raw0 <= 1 => {
+				let report = raw0 + 2;
+				self.reply(format!("\x1b[{report};1;1;128;128;1;0x").into_bytes());
+			}
 			'b' => {
 				if let Some(c) = self.last_printed {
 					for _ in 0..p(0, 1).min(self.cols * self.rows) {
@@ -557,7 +584,7 @@ impl Term {
 /// soft character sets (7), national replacement characters (9), DEC technical characters (15),
 /// the DEC locator (16), horizontal scrolling (21), ANSI color (22) and
 /// rectangular editing (28), the extensions implemented in full.
-const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;7;9;15;16;21;22;28c";
+pub(super) const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;7;9;15;16;21;22;28c";
 
 /// The crate version encoded as `major * 10000 + minor * 100 + patch`.
 pub(crate) fn version_number() -> u32 {

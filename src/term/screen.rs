@@ -1,6 +1,12 @@
 //! Grid geometry: resize, scrolling, alternate screen and erasing.
 use super::{Cell, Term, grid::Grid};
 
+/// Whether `col` holds a tab stop by default: one every 8 columns, from
+/// column 9.
+pub(crate) fn default_tab_stop(col: usize) -> bool {
+	col > 0 && col % 8 == 0
+}
+
 impl Term {
 	/// Shows the live screen again after scrolling back; whether it moved.
 	pub(crate) fn scroll_to_bottom(&mut self) -> bool {
@@ -47,7 +53,7 @@ impl Term {
 		}
 		self.tab_stops.resize_with(cols, || false);
 		for (col, val) in self.tab_stops.iter_mut().enumerate().skip(old_cols) {
-			*val = col > 0 && col % 8 == 0;
+			*val = default_tab_stop(col);
 		}
 		self.cols = cols;
 		self.rows = rows;

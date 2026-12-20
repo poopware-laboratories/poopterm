@@ -256,6 +256,8 @@ fn fragment(rng: &mut Rng, out: &mut Vec<u8>) {
 		b"\x1b[2'}\x1b6\x1b[ @",
 		b"\x1b[?1005;1015h",
 		b"\x1b[?1015$p",
+		b"\x1bZ\x1b[#S\x1b[\"v\x1b[&u\x1b[1x",
+		b"\x1b[2#p\x1b[#q\x1b[3^\x1b[?5W",
 		b"\x1b[",
 		b"\x1b]",
 		b"\x1bP",
