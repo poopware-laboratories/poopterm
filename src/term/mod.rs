@@ -41,6 +41,8 @@ pub(crate) mod line_size;
 mod screen_generation_tests;
 pub(crate) mod status_line;
 #[cfg(test)]
+mod status_line_edit_tests;
+#[cfg(test)]
 mod status_line_tests;
 pub(crate) mod vt52;
 #[cfg(test)]

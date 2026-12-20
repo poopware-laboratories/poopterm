@@ -24,7 +24,7 @@ impl Term {
 	/// the line; the bell and shifts work as usual; line feeds are ignored.
 	pub(super) fn execute_status(&mut self, byte: u8) {
 		match byte {
-			b'\r' => self.status_line.carriage_return(),
+			b'\r' => self.status_line.set_column(0),
 			0x08 => self.status_line.move_by(-1),
 			b'\t' => self.status_line.tab(&self.tab_stops),
 			7 | 0x0e | 0x0f | 0x8e | 0x8f => self.apply_execute(byte),
@@ -57,7 +57,7 @@ impl Term {
 			(b"?", 'l') if params.iter().any(|p| p.first() == Some(&2)) => {}
 			(b"" | b"?", 'm' | 'h' | 'l' | 'c' | 'n' | 'g' | 't') => return true,
 			(b"!" | b"\"", 'p') => {
-				line.leave();
+				line.select_display(0);
 				return true;
 			}
 			// Rectangles, column editing and shifts edit the main display.
@@ -71,13 +71,13 @@ impl Term {
 
 /// Whether an escape sequence applies while the status line is active:
 /// character sets, keypad modes, locking and single shifts, control
-/// representations, identification and resets do; index, cursor saving,
+/// representations and resets do; index, cursor saving,
 /// tab setting and line sizes would act on the main display.
 pub(super) fn status_esc(intermediates: &[u8], byte: u8) -> bool {
 	match intermediates {
 		[] => matches!(
 			byte,
-			b'c' | b'=' | b'>' | b'n' | b'o' | b'|' | b'}' | b'~' | b'N' | b'O' | b'\\' | b'Z'
+			b'c' | b'=' | b'>' | b'n' | b'o' | b'|' | b'}' | b'~' | b'N' | b'O' | b'\\'
 		),
 		[b'#', ..] => false,
 		_ => true,

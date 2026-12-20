@@ -69,11 +69,6 @@ impl StatusLine {
 		}
 	}
 
-	/// Back to the main display, as DECSTR and DECSCL do.
-	pub(crate) fn leave(&mut self) {
-		self.active = false;
-	}
-
 	/// The text, without trailing blanks.
 	pub(crate) fn text(&self) -> String {
 		let mut text = String::new();
@@ -160,10 +155,6 @@ impl StatusLine {
 		self.previous = None;
 	}
 
-	pub(crate) fn carriage_return(&mut self) {
-		self.set_column(0);
-	}
-
 	/// Moves to column `x` (from 0), within the line.
 	pub(crate) fn set_column(&mut self, x: usize) {
 		self.cx = x.min(self.slots.len().saturating_sub(1));
@@ -215,6 +206,5 @@ impl StatusLine {
 		let count = count.min(self.slots.len() - self.cx);
 		self.clear(self.cx, self.cx + count);
 		self.slots[self.cx..].rotate_left(count);
-		self.previous = None;
 	}
 }
