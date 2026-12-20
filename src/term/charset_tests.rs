@@ -111,32 +111,35 @@ fn sets_this_terminal_lacks_are_not_named() {
 #[test]
 fn designation_picks_the_set_from_its_intermediate() {
 	let mut charsets = Charsets::default();
-	assert!(charsets.designate(b"(", b'0'));
-	assert!(charsets.designate(b")", b'A'));
-	assert!(charsets.designate(b"*%", b'5'));
-	assert!(charsets.designate(b"+", b'>'));
+	assert!(charsets.designate(b"(", b'0', None));
+	assert!(charsets.designate(b")", b'A', None));
+	assert!(charsets.designate(b"*%", b'5', None));
+	assert!(charsets.designate(b"+", b'>', None));
 	use Charset::*;
 	assert_eq!(
 		charsets.sets,
 		[DecSpecial, Uk, DecSupplemental, DecTechnical]
 	);
-	assert!(charsets.designate(b"/", b'A'));
+	assert!(charsets.designate(b"/", b'A', None));
 	assert_eq!(charsets.sets[3], Latin1);
 }
 
 #[test]
 fn g0_has_no_96_character_form_and_unknown_sets_change_nothing() {
 	let mut charsets = Charsets::default();
-	charsets.designate(b"*", b'0');
+	charsets.designate(b"*", b'0', None);
 	assert!(
-		charsets.designate(b"*\"", b'?'),
+		charsets.designate(b"*\"", b'?', None),
 		"DEC Greek is an SCS, unknown here"
 	);
-	assert!(charsets.designate(b".", b'B'), "Latin-2 is unknown here");
+	assert!(
+		charsets.designate(b".", b'B', None),
+		"Latin-2 is unknown here"
+	);
 	assert_eq!(charsets.sets[2], Charset::DecSpecial);
-	assert!(!charsets.designate(b",", b'A'), "no G0 for 96 sets");
-	assert!(!charsets.designate(b"", b'A'));
-	assert!(!charsets.designate(b"#", b'8'));
+	assert!(!charsets.designate(b",", b'A', None), "no G0 for 96 sets");
+	assert!(!charsets.designate(b"", b'A', None));
+	assert!(!charsets.designate(b"#", b'8', None));
 	assert_eq!(charsets.sets[0], Charset::Ascii);
 }
 
@@ -154,7 +157,7 @@ fn defaults_are_ascii_with_g0_in_gl_and_g2_in_gr() {
 #[test]
 fn a_single_shift_translates_one_character() {
 	let mut charsets = Charsets::default();
-	charsets.designate(b"*", b'0');
+	charsets.designate(b"*", b'0', None);
 	charsets.single_shift = Some(2);
 	assert!(charsets.translates());
 	assert_eq!(charsets.translate('q', false), '─');
@@ -165,8 +168,8 @@ fn a_single_shift_translates_one_character() {
 #[test]
 fn a_single_shift_beats_the_locked_set_once() {
 	let mut charsets = Charsets::default();
-	charsets.designate(b"(", b'A');
-	charsets.designate(b"+", b'>');
+	charsets.designate(b"(", b'A', None);
+	charsets.designate(b"+", b'>', None);
 	charsets.single_shift = Some(3);
 	assert_eq!(charsets.translate('#', false), '─');
 	assert_eq!(charsets.translate('#', false), '£');
@@ -309,8 +312,8 @@ fn only_the_known_96_character_set_is_wide() {
 #[test]
 fn single_shifts_survive_locking_shifts() {
 	let mut charsets = Charsets::default();
-	charsets.designate(b"*", b'0');
-	charsets.designate(b")", b'>');
+	charsets.designate(b"*", b'0', None);
+	charsets.designate(b")", b'>', None);
 	charsets.single_shift = Some(2);
 	charsets.gl = 1;
 	assert_eq!(charsets.translate('q', false), '─');
@@ -320,11 +323,11 @@ fn single_shifts_survive_locking_shifts() {
 #[test]
 fn designating_ascii_into_gl_stops_translating() {
 	let mut charsets = Charsets::default();
-	charsets.designate(b"(", b'0');
+	charsets.designate(b"(", b'0', None);
 	assert!(charsets.translates());
-	charsets.designate(b"(", b'B');
+	charsets.designate(b"(", b'B', None);
 	assert!(!charsets.translates());
-	charsets.designate(b")", b'0');
+	charsets.designate(b")", b'0', None);
 	assert!(!charsets.translates(), "G1 is not in GL");
 	charsets.gl = 1;
 	assert!(charsets.translates());
@@ -333,14 +336,14 @@ fn designating_ascii_into_gl_stops_translating() {
 #[test]
 fn intermediates_after_the_set_selector_name_the_set() {
 	let mut charsets = Charsets::default();
-	assert!(charsets.designate(b"(%", b'5'));
+	assert!(charsets.designate(b"(%", b'5', None));
 	assert_eq!(charsets.sets[0], Charset::DecSupplemental);
 	assert!(
-		charsets.designate(b"(%%", b'5'),
+		charsets.designate(b"(%%", b'5', None),
 		"still an SCS, for no known set"
 	);
 	assert!(
-		charsets.designate(b"( ", b'0'),
+		charsets.designate(b"( ", b'0', None),
 		"still an SCS, for no known set"
 	);
 	assert_eq!(charsets.sets[0], Charset::DecSupplemental);
@@ -463,10 +466,92 @@ fn national_designators_round_trip_and_are_94_character_sets() {
 #[test]
 fn a_single_shift_into_a_national_set_follows_national_mode() {
 	let mut charsets = Charsets::default();
-	charsets.designate(b"*", b'K');
+	charsets.designate(b"*", b'K', None);
 	charsets.single_shift = Some(2);
 	assert_eq!(charsets.translate('{', false), '{');
 	charsets.single_shift = Some(2);
 	assert_eq!(charsets.translate('{', true), 'ä');
 	assert_eq!(charsets.translate('{', true), '{', "G0 is still ASCII");
+}
+
+/// A loaded soft set named `designator`, of 96 characters when `wide`.
+fn soft(designator: &[u8], wide: bool) -> SoftFont {
+	let mut load = super::super::soft_font::Loader::new([1, 1, 0, 5, 0, 2, 16, u16::from(wide)])
+		.expect("legal parameters");
+	load.put(designator);
+	load.finish(None).expect("a named set")
+}
+
+#[test]
+fn a_94_character_soft_set_maps_only_the_ascii_graphics() {
+	for national in [false, true] {
+		assert_eq!(Charset::Soft94.map('!', national), soft_char(1));
+		assert_eq!(Charset::Soft94.map('~', national), soft_char(94));
+		assert_eq!(Charset::Soft94.map(' ', national), ' ');
+		assert_eq!(Charset::Soft94.map('\u{7f}', national), '\u{7f}');
+		assert_eq!(Charset::Soft94.map('é', national), 'é');
+	}
+}
+
+#[test]
+fn a_96_character_soft_set_maps_space_through_delete() {
+	assert_eq!(Charset::Soft96.map(' ', false), soft_char(0));
+	assert_eq!(Charset::Soft96.map('~', false), soft_char(94));
+	assert_eq!(Charset::Soft96.map('\u{7f}', false), soft_char(95));
+	assert_eq!(Charset::Soft96.map('\u{80}', false), '\u{80}');
+	assert_eq!(Charset::Soft96.map('\u{1f}', false), '\u{1f}');
+	assert!(Charset::Soft96.is_wide() && !Charset::Soft94.is_wide());
+}
+
+#[test]
+fn a_soft_set_takes_over_only_the_built_in_name_of_its_size() {
+	let narrow = soft(b"A", false);
+	assert_eq!(
+		Charset::designated(b"", b'A', false, Some(&narrow)),
+		Some(Charset::Soft94)
+	);
+	assert_eq!(
+		Charset::designated(b"", b'A', true, Some(&narrow)),
+		Some(Charset::Latin1)
+	);
+	let wide = soft(b"A", true);
+	assert_eq!(
+		Charset::designated(b"", b'A', true, Some(&wide)),
+		Some(Charset::Soft96)
+	);
+	assert_eq!(
+		Charset::designated(b"", b'A', false, Some(&wide)),
+		Some(Charset::Uk)
+	);
+	assert_eq!(
+		Charset::designated(b"", b'A', false, None),
+		Some(Charset::Uk)
+	);
+}
+
+#[test]
+fn a_soft_set_name_needs_its_intermediates_too() {
+	let font = soft(b"%5", false);
+	let named = |intermediates: &[u8]| Charset::designated(intermediates, b'5', false, Some(&font));
+	assert_eq!(named(b"%"), Some(Charset::Soft94));
+	assert_eq!(named(b""), Some(Charset::Finnish));
+	assert_eq!(named(b"\""), None);
+}
+
+#[test]
+fn every_designating_intermediate_takes_the_soft_set() {
+	let (narrow, wide) = (soft(b" @", false), soft(b" @", true));
+	for (which, g, font, set) in [
+		(b'(', 0, &narrow, Charset::Soft94),
+		(b')', 1, &narrow, Charset::Soft94),
+		(b'*', 2, &narrow, Charset::Soft94),
+		(b'+', 3, &narrow, Charset::Soft94),
+		(b'-', 1, &wide, Charset::Soft96),
+		(b'.', 2, &wide, Charset::Soft96),
+		(b'/', 3, &wide, Charset::Soft96),
+	] {
+		let mut charsets = Charsets::default();
+		assert!(charsets.designate(&[which, b' '], b'@', Some(font)));
+		assert_eq!(charsets.sets[g], set, "{}", char::from(which));
+	}
 }

@@ -249,7 +249,7 @@ fn queries_are_answered_while_writing_status() {
 	feed(&mut t, "\x1b[c\x1b[?7$p");
 	assert_eq!(
 		replies(&mut t),
-		["\x1b[?65;4;6;9;15;16;21;22;28c", "\x1b[?7;1$y"]
+		["\x1b[?65;4;6;7;9;15;16;21;22;28c", "\x1b[?7;1$y"]
 	);
 }
 

@@ -552,10 +552,10 @@ impl Term {
 }
 
 /// Primary DA: a VT525 (65) with Sixel graphics (4), selective erase (6),
-/// national replacement characters (9), DEC technical characters (15),
+/// soft character sets (7), national replacement characters (9), DEC technical characters (15),
 /// the DEC locator (16), horizontal scrolling (21), ANSI color (22) and
 /// rectangular editing (28), the extensions implemented in full.
-const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;9;15;16;21;22;28c";
+const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;7;9;15;16;21;22;28c";
 
 /// The crate version encoded as `major * 10000 + minor * 100 + patch`.
 pub(crate) fn version_number() -> u32 {

@@ -583,6 +583,32 @@ fn double_size_rows_redraw_partially_as_a_full_redraw_would() {
 }
 
 #[test]
+fn soft_character_sets_redraw_partially_as_a_full_redraw_would() {
+	let mut term = Term::new(8, 4, Theme::from_kind(ThemeKind::Poop), "/".into());
+	let mut parser = Parser::new();
+	let mut fonts = fonts();
+	let mut canvas = Canvas::new();
+	for input in [
+		"ab\r\n\x1b( @!!\x1b(B\r\n\x1b#3\x1b( @!\"",
+		// Glyphs arrive for characters already on screen, then change.
+		"\x1bP1;1;0;5;0;2;16;0{ @~~~~~/~~~~~/~~~~~\x1b\\",
+		"\x1bP1;1;0;5;0;2;16;0{ @NNNNN/wwwww\x1b\\",
+		"\x1bP1;2;1;5;0;2;16;0{ @~\x1b\\",
+		"\x1b[!p\x1b[4;1H\x1b( @!\"",
+		"\x1bP1;1;0;6;0;2;16;0{ @NNNNN\x1b\\",
+		"\x1bc",
+	] {
+		parser.advance(&mut term, input.as_bytes());
+		let mut frame = Frame::default();
+		term.snapshot(&mut frame);
+		let mut expected = vec![0; 8 * 10 * 4 * 20];
+		draw(&mut expected, &mut fonts, &frame, KEY, None);
+		update(&mut canvas, &mut fonts, &mut frame, KEY);
+		assert!(canvas.pixels == expected, "after {input:?}");
+	}
+}
+
+#[test]
 fn a_double_width_row_gives_each_character_two_cells() {
 	let (_, pixels) = drawn(8, 1, "\x1b[?25l\x1b#6\x1b[41mA\x1b[mB");
 	let width = 80;

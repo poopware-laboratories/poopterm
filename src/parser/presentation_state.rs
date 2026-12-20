@@ -61,7 +61,16 @@ impl Term {
 		let sizes = flags(std::array::from_fn::<_, 4, _>(|g| {
 			(charsets.sets[g].is_wide(), 1 << g)
 		}));
-		let sets: String = charsets.sets.iter().map(|set| set.designator()).collect();
+		let soft = self
+			.soft_font
+			.as_ref()
+			.map(|font| String::from_utf8_lossy(font.designator()));
+		let sets: String = (charsets.sets.iter())
+			.map(|set| match set {
+				Charset::Soft94 | Charset::Soft96 => soft.as_deref().unwrap_or("B"),
+				_ => set.designator(),
+			})
+			.collect();
 		let (gl, gr) = (charsets.gl, charsets.gr);
 		format!("{row};{col};1;{rendition};{protection};{state};{gl};{gr};{sizes};{sets}")
 	}
@@ -134,7 +143,8 @@ impl Term {
 		for (g, designator) in sets.iter().enumerate() {
 			let (&last, intermediates) = designator.split_last()?;
 			let wide = sizes & 1 << g != 0;
-			charsets.sets[g] = Charset::named(intermediates, last, wide).unwrap_or_default();
+			let soft = self.soft_font.as_deref();
+			charsets.sets[g] = Charset::designated(intermediates, last, wide, soft).unwrap_or_default();
 		}
 		Some(())
 	}

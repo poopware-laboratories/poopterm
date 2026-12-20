@@ -187,6 +187,24 @@ with `font_path` or `POOPTERM_FONT`.
   DECCIR reports and DECRSPS restores them all, 96-character sizes
   included. DEC Technical positions with no character, and the sigma
   pieces Unicode lacks, show `␦`.
+- **Soft character sets:** DECDLD (`DCS Pfn ; Pcn ; Pe ; Pcmw ; Pss ;
+  Pt ; Pcmh ; Pcss { Dscs sixels ST`) loads one set of up to 96 glyphs,
+  each at most 10 × 16 pixels (Pcmw 0 is 10 wide, or 6 for the 132-column
+  Pss values; 2–4 are the VT200's 5 × 10, 6 × 10 and 7 × 10, and 5–10
+  pixel widths; Pcmh 0 is 16). Pcn is the first position (1 is `!` in a
+  94-character set, 0 the space in a 96-character one), `/` starts the
+  next six pixel rows and `;` the next glyph; Pe 1 keeps the earlier
+  glyphs of the same set and size, while 0 and 2 start empty. SCS with the same Dscs (`ESC ( Dscs`
+  for a 94-character set, `ESC - Dscs` for 96) designates it, even over a
+  built-in set's name, and DECCIR reports it. Its characters print as the
+  private-use code points U+10FC00–U+10FC5F (the position after the
+  space), which is what copying them gives; they draw as their pixels
+  scaled to fill the cell, in the cell's colors and on double-size rows,
+  and as `⸮` where no glyph is loaded. A new load replaces the set; RIS
+  clears it and DECSTR keeps it. Loads with a parameter out of range, or
+  a Dscs that is not one or two intermediates and a final, are ignored.
+  CAN ends a load as ST does, since the parser cannot tell them apart.
+  Primary DA lists soft sets (7).
 - **Rectangles:** DECFRA (`CSI Pc ; Pt ; Pl ; Pb ; Pr $ x`) fills a
   rectangle with a printable Latin-1 character (0 or none means a space) in
   the current colors and attributes; DECERA (`CSI Pt ; Pl ; Pb ; Pr $ z`)
@@ -353,8 +371,6 @@ These are recognized or ignored rather than half-implemented:
   OSC 60; fonts are chosen in the settings, not by programs. `allowMouseOps`,
   `allowColorOps`, `allowTcapOps`, `allowTitleOps`, `allowWindowOps` and
   `allowPasteControls` are allowed.
-- **DECDLD:** down-line-loadable character sets are not implemented; no
-  program can replace the built-in DEC graphics or national sets.
 - **DECSWT:** OSC 21 is kitty's color protocol here, as in kitty and
   Ghostty, so DEC's VT520 title sequence, which uses the same number, does
   not set the title. A title sent that way reaches the color protocol as an

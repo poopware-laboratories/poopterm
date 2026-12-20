@@ -39,6 +39,9 @@ mod fuzz_tests;
 pub(crate) mod line_size;
 #[cfg(test)]
 mod screen_generation_tests;
+pub(crate) mod soft_font;
+#[cfg(test)]
+mod soft_font_tests;
 pub(crate) mod status_line;
 #[cfg(test)]
 mod status_line_edit_tests;
@@ -523,6 +526,10 @@ pub(crate) struct Term {
 	pub(crate) eight_bit_controls: bool,
 	/// VT52 mode (DECANM reset) and its pending cursor address.
 	pub(crate) vt52: vt52::Vt52,
+	/// The DECDLD soft character set, shared with frames.
+	pub(crate) soft_font: Option<std::sync::Arc<soft_font::SoftFont>>,
+	/// A DECDLD string being received.
+	pub(crate) soft_load: Option<soft_font::Loader>,
 	/// The DEC host-writable status line (DECSSDT, DECSASD).
 	pub(crate) status_line: status_line::StatusLine,
 	/// DECCOLM (`?3`): 132-column mode was selected. The window keeps its
@@ -773,6 +780,8 @@ impl Term {
 			national_mode: false,
 			eight_bit_controls: false,
 			vt52: vt52::Vt52::default(),
+			soft_font: None,
+			soft_load: None,
 			status_line: status_line::StatusLine::default(),
 			wide_columns: false,
 			column_switching: false,
