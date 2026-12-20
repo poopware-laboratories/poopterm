@@ -10,6 +10,7 @@ use super::{
 	padding::extend_padding,
 	painter::glyph_top,
 	pen::{Ink, Pen},
+	soft_glyphs::{UNDEFINED, draw_soft, soft_glyph},
 };
 use crate::{
 	graphics::{Placement, Rect, kitty::PLACEHOLDER},
@@ -350,13 +351,18 @@ fn draw_cell(
 	} else {
 		Vec::new()
 	};
-	let shape = if !cluster.is_empty() && fonts.cluster(&cluster, view.px).is_some() {
+	let soft = soft_glyph(view.frame, cell.ch);
+	let shape = if soft == Some(None) {
+		Shape::Char(UNDEFINED, presentation)
+	} else if !cluster.is_empty() && fonts.cluster(&cluster, view.px).is_some() {
 		Shape::Cluster(&cluster)
 	} else {
 		Shape::Char(cell.ch, presentation)
 	};
 	let half = rows_above(size);
-	if boxdraw::covers(cell.ch) {
+	if let Some(Some((glyph, pixels))) = soft {
+		draw_soft(p, glyph, pixels, (x0, y0), (span, ch), half, fg);
+	} else if boxdraw::covers(cell.ch) {
 		match half {
 			Some(above) => draw_drawn_half(p, fonts, cell.ch, (x0, y0), (span, ch), above, fg),
 			None => draw_drawn(p, fonts, cell.ch, (x0, y0), (span, ch), fg),

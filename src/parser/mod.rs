@@ -132,6 +132,8 @@ impl Handler for Term {
 			transfer.extend(bytes);
 		} else if let Some(request) = &mut self.dcs_request {
 			request.extend(bytes);
+		} else if let Some(load) = &mut self.soft_load {
+			load.put(bytes);
 		}
 	}
 	#[inline(always)]
@@ -139,6 +141,11 @@ impl Handler for Term {
 		self.finish_sixel();
 		if let Some(request) = self.dcs_request.take() {
 			self.answer_dcs(request);
+		}
+		if let Some(load) = self.soft_load.take()
+			&& let Some(font) = load.finish(self.soft_font.as_deref())
+		{
+			self.soft_font = Some(std::sync::Arc::new(font));
 		}
 	}
 	fn apc_start(&mut self) {
@@ -175,6 +182,10 @@ impl Term {
 		} else {
 			None
 		};
+		// DECDLD: Pfn, Pcn, Pe, Pcmw, Pss, Pt, Pcmh and Pcss.
+		target.soft_load = (!ignore && intermediates.is_empty() && action == '{')
+			.then(|| std::array::from_fn(|i| params.get(i).and_then(|p| p.first().copied()).unwrap_or(0)))
+			.and_then(crate::term::soft_font::Loader::new);
 		// DECRSPS takes which state to restore (1 or 2);
 		// DECRQSS and XTGETTCAP take no parameters.
 		let first = params.get(0).and_then(|p| p.first().copied()).unwrap_or(0);

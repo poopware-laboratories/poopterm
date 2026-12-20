@@ -27,6 +27,7 @@ impl GridDamage {
 pub(crate) fn grid_damage(prev: &Frame, next: &Frame, allow_scroll: bool) -> Option<GridDamage> {
 	if (prev.cols, prev.rows, prev.cell) != (next.cols, next.rows, next.cell)
 		|| prev.colors != next.colors
+		|| prev.soft_font != next.soft_font
 	{
 		return None;
 	}

@@ -10,7 +10,10 @@ impl Term {
 			self.vt52_escape(intermediates, byte);
 			return;
 		}
-		if self.charsets.designate(intermediates, byte) {
+		if self
+			.charsets
+			.designate(intermediates, byte, self.soft_font.as_deref())
+		{
 			return;
 		}
 		if intermediates == b"#" {
