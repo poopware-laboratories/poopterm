@@ -157,6 +157,8 @@ mod paste_event;
 mod paste_event_tests;
 pub(crate) mod pointer;
 #[cfg(test)]
+mod pointer_shift_tests;
+#[cfg(test)]
 mod pointer_tests;
 #[cfg(test)]
 mod presentation_state_tests;
@@ -227,6 +229,10 @@ mod vertical_margin_tests;
 mod width_tests;
 #[cfg(test)]
 mod window_ops_tests;
+#[cfg(test)]
+mod xterm_modes_tests;
+#[cfg(test)]
+mod xterm_reports_tests;
 
 use crate::theme::Theme;
 pub(crate) use charset::{Charset, Charsets};
@@ -235,6 +241,7 @@ pub(crate) use extras::{Extras, NONE as NO_EXTRA, style};
 pub(crate) use frame::Frame;
 pub(crate) use grid::Grid;
 pub(crate) use line_size::LineSize;
+pub(crate) use screen::default_tab_stop;
 pub(crate) use shared::{SharedTerm, TermGuard};
 
 use std::{path::PathBuf, sync::Arc, time::Instant};
@@ -462,6 +469,9 @@ pub(crate) struct Term {
 	pub(crate) auto_wrap: bool,
 	/// DECSET 45: backspace in the first column goes to the line above.
 	pub(crate) reverse_wrap: bool,
+	/// DECSET 1045: reverse wraparound also goes from the top line to the
+	/// bottom one, as xterm's original mode 45 did.
+	pub(crate) reverse_wrap_extended: bool,
 	/// DECSCNM: frames show every cell with its colors swapped.
 	pub(crate) reverse_screen: bool,
 	pub(crate) insert_mode: bool,
@@ -538,6 +548,10 @@ pub(crate) struct Term {
 	/// DECSCL's conformance level, 1 (VT100) to 5 (VT500): lower levels
 	/// leave out what later terminals added.
 	pub(crate) conformance: u8,
+	/// XTSMPOINTER: when typing hides the pointer, 0 (never) to 3.
+	pub(crate) pointer_mode: u8,
+	/// XTSHIFTESCAPE 0: Shift overrides mouse tracking, so it selects.
+	pub(crate) shift_selects: bool,
 	/// The DEC locator's settings and the pointer it last saw.
 	pub(crate) locator: locator::Locator,
 	/// `?40`: DECCOLM may switch columns at all.
@@ -748,6 +762,7 @@ impl Term {
 			origin_mode: false,
 			auto_wrap: true,
 			reverse_wrap: true,
+			reverse_wrap_extended: false,
 			reverse_screen: false,
 			insert_mode: false,
 			keyboard_locked: false,
@@ -788,8 +803,10 @@ impl Term {
 			locator: locator::Locator::default(),
 			more_fix: false,
 			conformance: 5,
+			pointer_mode: 1,
+			shift_selects: true,
 			keep_text_on_columns: false,
-			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
+			tab_stops: (0..cols).map(default_tab_stop).collect(),
 			attrs: 0,
 			bold: false,
 			reverse: false,

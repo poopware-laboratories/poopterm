@@ -119,7 +119,8 @@ with `font_path` or `POOPTERM_FONT`.
 - **Colors:** every xterm and kitty color sequence, with queries: OSC 4,
   5/6, 10–19 and their resets, kitty's OSC 21, and the color stack
   (XTPUSHCOLORS, XTPOPCOLORS, XTREPORTCOLORS, and kitty's OSC 30001 /
-  30101). XTPUSHSGR and XTPOPSGR save and restore the rendition, all of it
+  30101). XTPUSHSGR and XTPOPSGR (`CSI # {` / `CSI # }`, or their
+  aliases `CSI # p` / `CSI # q`) save and restore the rendition, all of it
   or the attributes chosen, ten levels deep. Specifications are
   XParseColor's: `rgb:`, `rgbi:`, `#…`, X11 names, and the CIE spaces
   `CIEXYZ:`, `CIEuvY:`, `CIExyY:`, `CIELab:` and `CIELuv:`, converted to
@@ -133,7 +134,8 @@ with `font_path` or `POOPTERM_FONT`.
 - **Program status:** OSC 7501 (working, blocked, done, failed) and OSC 9;4
   progress mark tabs and draw a progress bar.
 - **Titles and tabs:** OSC 0, 1 and 2 set the icon name and title, which
-  `CSI 22 t` / `CSI 23 t` save and restore. XTSMTITLE / XTRMTITLE
+  `CSI 22 t` / `CSI 23 t` save and restore, ten deep; XTTITLEPOS
+  (`CSI # S`) reports how many are saved, and that ten fit. XTSMTITLE / XTRMTITLE
   (`CSI > Pm t` / `CSI > Pm T`) take them as hexadecimal (0) and as UTF-8
   rather than ISO-8859-1 (2, on by default). ConEmu's OSC 9;3 names a tab,
   9;9 reports the directory and 9;12 marks a prompt. OSC 22 sets the mouse
@@ -151,7 +153,7 @@ with `font_path` or `POOPTERM_FONT`.
   `CSI > Ps e`. Text wraps from the right margin to the left one; CR, BS,
   forward tabs, CUF and CUB stop at the margins from inside them; line
   feeds and RI at a margin scroll only the rectangle inside all four, and
-  only when the cursor is inside it; SU and SD scroll that rectangle.
+  only when the cursor is inside it; SU and SD (also `CSI Ps ^`) scroll that rectangle.
   Origin mode counts rows and columns from the margins. DECSTR, RIS,
   DECALN and resizing remove the left and right margins. Inside the
   margins ICH and DCH shift cells up to the right margin, IL and DL move
@@ -275,6 +277,15 @@ with `font_path` or `POOPTERM_FONT`.
 - **Kitty pointer-left event:** while the program tracks the mouse in SGR
   pixels (`?1016`), leaving the window sends `CSI < 160 ; x ; y M` (bit 8
   set, bit 5 motion, modifiers in the low bits), as kitty 0.42.2 added.
+- **Pointer and Shift:** typing hides the mouse pointer until it moves,
+  as XTSMPOINTER (`CSI > Ps p`) chooses: 0 never, 1 only while no program
+  tracks the mouse (the default), 2 always but shown on leaving the
+  window, 3 always. A missing parameter reads as 0, since it cannot be
+  told from one. Modifier keys alone do not hide it. While a program
+  tracks the mouse, Shift-clicks and Shift-drags select text instead of
+  reaching it; XTSHIFTESCAPE (`CSI > 1 s`) hands them to the program and
+  `CSI > 0 s` takes them back. The wheel keeps its Shift bit either way.
+  RIS restores both defaults; DECSTR keeps them.
 - **Status line:** the VT320's host-writable status line. DECSSDT
   (`CSI Ps $ ~`) sets its type: 0 none (the default), 1 indicator, 2
   host-writable; DECSASD (`CSI Ps $ }`) sends output to the main display
@@ -308,7 +319,14 @@ with `font_path` or `POOPTERM_FONT`.
   subcategories with the keywords of xterm's matching `disallowed*`
   resources (`allowTitleOps` has none). Font operations are not among them. The cursor
   position (`CSI 6 n`, and DECXCPR `CSI ? 6 n` with its page) counts from
-  the margins in origin mode.
+  the margins in origin mode. DECID (`ESC Z`) answers as primary DA
+  does; DECRQDE (`CSI " v`) reports the screen as one page shown whole;
+  DECRQUPSS (`CSI & u`) names DEC Supplemental Graphic, the set
+  `ESC ( <` designates (the hardware default; xterm prefers Latin-1),
+  and DECAUPSS (`DCS Ps ! u`) is ignored, as xterm ignores it in UTF-8
+  mode; DECREQTPARM (`CSI Ps x`, Ps 0 or 1) reports
+  no parity, eight bits and 38400 baud. DECST8C (`CSI ? 5 W`) puts the
+  tab stops back every eight columns.
   `?12` and the DECSCUSR styles make the cursor blink, half a second
   shown and half hidden, while the window has focus; typing and output
   show it at once, it stops blinking (shown) after 15 idle seconds, and
@@ -319,9 +337,10 @@ with `font_path` or `POOPTERM_FONT`.
   point (CSI as `C2 9B`). S7C1T, DECSCL `;1`, level 61 and RIS go back
   to 7-bit; DECSTR keeps the choice, as in xterm. DECSCL soft-resets as
   DECSTR does and sets the conformance level, which DECRQSS reports:
-  level 1 (VT100) takes no 8-bit controls, level 2 (VT200) leaves DECRQM
-  unanswered, level 3 (VT300) ignores DECSLRM (`CSI s` saves the cursor),
-  level 4 (VT400) ignores DECNCSM, and level 5, the default, has
+  level 1 (VT100) takes no 8-bit controls, level 2 (VT200) leaves DECRQM,
+  DECRQDE and DECRQUPSS unanswered, level 3 (VT300) ignores DECSLRM
+  (`CSI s` saves the cursor), level 4 (VT400) ignores DECNCSM and
+  DECST8C, and level 5, the default, has
   everything. DECSTR keeps the level; RIS returns to 5.
   VT52 mode (DECANM, `CSI ? 2 l`, left with `ESC <`) understands only the
   VT52's escapes: `ESC A`–`D` and `H` move, `ESC Y` takes a row and column
@@ -336,6 +355,17 @@ with `font_path` or `POOPTERM_FONT`.
   `?41`, xterm's more(1) fix: a TAB right after text filled a line to
   its last column wraps first and tabs on the next line. Without it the
   TAB keeps the pending wrap, so the next character starts the next line.
+  Reverse wraparound (`?45`, on by default) takes a backspace at the
+  start of a line to the end of the line above, stopping at the top
+  margin; xterm's extended form (`?1045`) also takes it from the top line
+  to the bottom one (the bottom margin inside the region), and works on
+  its own, as xterm's original mode 45 did.
+  DECRQM reports xterm's modes for fixed behavior as permanent: a key
+  press scrolls to the live screen (`?1011` set), output does not
+  (`?1010` reset), the stream is UTF-8 (`?1020` set), East Asian
+  ambiguous characters and emoji with VS15/VS16 keep their own width
+  (`?1021`, `?1022` reset), and private-use characters take one cell
+  (`?1023` set).
   Double-size lines (`ESC # 3`/`4` DECDHL halves, `ESC # 6` DECDWL,
   `ESC # 5` DECSWL) hold half the columns: printing wraps, the cursor
   stops and reports at the half, and a row turning double loses its
