@@ -292,6 +292,7 @@ fn minimal_status_drops_the_folder_before_truncating_a_short_directory() {
 	let input = StatusInput {
 		look: Look::Minimal,
 		link: None,
+		host: None,
 		place: None,
 		cwd: "src",
 		shell: &shell,
@@ -333,6 +334,7 @@ fn minimal_hovering_a_link_restores_the_footer_without_leaving_folder_pixels() {
 	let input = StatusInput {
 		look: Look::Minimal,
 		link: None,
+		host: None,
 		place: Some("remote"),
 		cwd: "project",
 		shell: &shell,
@@ -350,6 +352,7 @@ fn minimal_hovering_a_link_restores_the_footer_without_leaving_folder_pixels() {
 	let idle = make(&input);
 	let hovered = make(&StatusInput {
 		link: Some("https://example.org"),
+		host: None,
 		..input
 	});
 	assert!(icons(&hovered, WindowIcon::Folder).is_empty());
