@@ -46,7 +46,7 @@ impl Term {
 	/// OSC 5522: `metadata` is `key=value` pairs separated by `:`.
 	pub(super) fn osc_kitty_clipboard(&mut self, metadata: &[u8], payload: &[u8]) {
 		let mut kind = &b""[..];
-		let (mut mime, mut location, mut password, mut id) = (None, &b""[..], &b""[..], String::new());
+		let (mut mime, mut location, mut password, mut id) = (None, &b""[..], None, String::new());
 		for pair in metadata.split(|&byte| byte == b':') {
 			let Some(at) = pair.iter().position(|&byte| byte == b'=') else {
 				continue;
@@ -56,14 +56,14 @@ impl Term {
 				b"type" => kind = value,
 				b"mime" => mime = Some(value),
 				b"loc" => location = value,
-				b"pw" => password = value,
+				b"pw" => password = Some(value),
 				// Echoed back, so only safe characters are kept.
 				b"id" => id = super::osc_notify::identifier(value),
 				_ => {}
 			}
 		}
 		match kind {
-			b"read" => self.read_paste_event(payload, location, password, &id),
+			b"read" => self.read_paste_event(payload, location, password.unwrap_or_default(), &id),
 			b"write" => {
 				let selection = match location {
 					b"primary" if cfg!(target_os = "macos") => {
