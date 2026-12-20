@@ -44,12 +44,14 @@ impl Term {
 		// Shifts change only what the next characters show.
 		if !matches!(
 			byte,
-			b'7' | b'8' | b'=' | b'>' | b'\\' | b'n' | b'o' | b'~' | b'}' | b'|' | b'N' | b'O'
+			b'7' | b'8' | b'=' | b'>' | b'\\' | b'n' | b'o' | b'~' | b'}' | b'|' | b'N' | b'O' | b'Z'
 		) {
 			self.wrap_pending = false;
 		}
 		match byte {
 			b'H' => self.tab_stops[self.cx] = true,
+			// DECID, the old form of primary DA.
+			b'Z' => self.reply(super::csi::PRIMARY_DA.to_vec()),
 			b'c' => {
 				let theme = self.theme();
 				let (cw, ch, scale) = (self.cell_width, self.cell_height, self.scale);

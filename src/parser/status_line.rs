@@ -55,7 +55,7 @@ impl Term {
 			(b"", 'P') => line.delete(count),
 			// DECANM is ignored on the status line.
 			(b"?", 'l') if params.iter().any(|p| p.first() == Some(&2)) => {}
-			(b"" | b"?", 'm' | 'h' | 'l' | 'c' | 'n' | 'g' | 't') => return true,
+			(b"" | b"?", 'm' | 'h' | 'l' | 'c' | 'n' | 'g' | 't' | 'x' | 'W') => return true,
 			// Rectangles, column editing and shifts edit the main display.
 			(b"$", 'x' | 'z' | '{' | 'v' | 'r' | 't') | (b"'", '}' | '~') | (b" ", '@' | 'A') => {}
 			(b"" | b"?", _) => {}
@@ -73,7 +73,7 @@ pub(super) fn status_esc(intermediates: &[u8], byte: u8) -> bool {
 	match intermediates {
 		[] => matches!(
 			byte,
-			b'c' | b'=' | b'>' | b'n' | b'o' | b'|' | b'}' | b'~' | b'N' | b'O'
+			b'c' | b'=' | b'>' | b'n' | b'o' | b'|' | b'}' | b'~' | b'N' | b'O' | b'Z'
 		),
 		[b'#', ..] => false,
 		_ => true,

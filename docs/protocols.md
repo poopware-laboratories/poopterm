@@ -111,7 +111,8 @@ with `font_path` or `POOPTERM_FONT`.
 - **Colors:** every xterm and kitty color sequence, with queries: OSC 4,
   5/6, 10–19 and their resets, kitty's OSC 21, and the color stack
   (XTPUSHCOLORS, XTPOPCOLORS, XTREPORTCOLORS, and kitty's OSC 30001 /
-  30101). XTPUSHSGR and XTPOPSGR save and restore the rendition, all of it
+  30101). XTPUSHSGR and XTPOPSGR (`CSI # {` / `CSI # }`, or their
+  aliases `CSI # p` / `CSI # q`) save and restore the rendition, all of it
   or the attributes chosen, ten levels deep. Specifications are
   XParseColor's: `rgb:`, `rgbi:`, `#…`, X11 names, and the CIE spaces
   `CIEXYZ:`, `CIEuvY:`, `CIExyY:`, `CIELab:` and `CIELuv:`, converted to
@@ -125,7 +126,8 @@ with `font_path` or `POOPTERM_FONT`.
 - **Program status:** OSC 7501 (working, blocked, done, failed) and OSC 9;4
   progress mark tabs and draw a progress bar.
 - **Titles and tabs:** OSC 0, 1 and 2 set the icon name and title, which
-  `CSI 22 t` / `CSI 23 t` save and restore. XTSMTITLE / XTRMTITLE
+  `CSI 22 t` / `CSI 23 t` save and restore, ten deep; XTTITLEPOS
+  (`CSI # S`) reports how many are saved, and that ten fit. XTSMTITLE / XTRMTITLE
   (`CSI > Pm t` / `CSI > Pm T`) take them as hexadecimal (0) and as UTF-8
   rather than ISO-8859-1 (2, on by default). ConEmu's OSC 9;3 names a tab,
   9;9 reports the directory and 9;12 marks a prompt. OSC 22 sets the mouse
@@ -143,7 +145,7 @@ with `font_path` or `POOPTERM_FONT`.
   `CSI > Ps e`. Text wraps from the right margin to the left one; CR, BS,
   forward tabs, CUF and CUB stop at the margins from inside them; line
   feeds and RI at a margin scroll only the rectangle inside all four, and
-  only when the cursor is inside it; SU and SD scroll that rectangle.
+  only when the cursor is inside it; SU and SD (also `CSI Ps ^`) scroll that rectangle.
   Origin mode counts rows and columns from the margins. DECSTR, RIS,
   DECALN and resizing remove the left and right margins. Inside the
   margins ICH and DCH shift cells up to the right margin, IL and DL move
@@ -290,7 +292,12 @@ with `font_path` or `POOPTERM_FONT`.
   subcategories with the keywords of xterm's matching `disallowed*`
   resources (`allowTitleOps` has none). Font operations are not among them. The cursor
   position (`CSI 6 n`, and DECXCPR `CSI ? 6 n` with its page) counts from
-  the margins in origin mode.
+  the margins in origin mode. DECID (`ESC Z`) answers as primary DA
+  does; DECRQDE (`CSI " v`) reports the screen as one page shown whole;
+  DECRQUPSS (`CSI & u`) names DEC Supplemental Graphic, the set
+  `ESC ( <` designates; DECREQTPARM (`CSI Ps x`, Ps 0 or 1) reports
+  no parity, eight bits and 38400 baud. DECST8C (`CSI ? 5 W`) puts the
+  tab stops back every eight columns.
   `?12` and the DECSCUSR styles make the cursor blink, half a second
   shown and half hidden, while the window has focus; typing and output
   show it at once, it stops blinking (shown) after 15 idle seconds, and
@@ -301,9 +308,10 @@ with `font_path` or `POOPTERM_FONT`.
   point (CSI as `C2 9B`). S7C1T, DECSCL `;1`, level 61 and RIS go back
   to 7-bit; DECSTR keeps the choice, as in xterm. DECSCL soft-resets as
   DECSTR does and sets the conformance level, which DECRQSS reports:
-  level 1 (VT100) takes no 8-bit controls, level 2 (VT200) leaves DECRQM
-  unanswered, level 3 (VT300) ignores DECSLRM (`CSI s` saves the cursor),
-  level 4 (VT400) ignores DECNCSM, and level 5, the default, has
+  level 1 (VT100) takes no 8-bit controls, level 2 (VT200) leaves DECRQM,
+  DECRQDE and DECRQUPSS unanswered, level 3 (VT300) ignores DECSLRM
+  (`CSI s` saves the cursor), level 4 (VT400) ignores DECNCSM and
+  DECST8C, and level 5, the default, has
   everything. DECSTR keeps the level; RIS returns to 5.
   VT52 mode (DECANM, `CSI ? 2 l`, left with `ESC <`) understands only the
   VT52's escapes: `ESC A`–`D` and `H` move, `ESC Y` takes a row and column
