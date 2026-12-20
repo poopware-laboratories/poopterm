@@ -54,13 +54,21 @@ fn disallowed_and_allowable_lists_answer_for_allowed_categories() -> Result<(), 
 	Ok(())
 }
 
+/// Each category with the keywords of xterm's matching `disallowed*`
+/// resource that Poopterm implements. xterm names no title subcategories.
 const CATEGORIES: [(&str, &str); 6] = [
 	("allowColorOps", "SetColor,GetColor,GetAnsiColor"),
-	("allowMouseOps", "SetMouse,GetMouse"),
-	("allowPasteControls", "PasteControls"),
+	(
+		"allowMouseOps",
+		"X10,Locator,VT200Click,AnyButton,AnyEvent,FocusEvent,Extended,SGR,URXVT,AlternateScroll",
+	),
+	("allowPasteControls", "C0,DEL,STTY"),
 	("allowTcapOps", "GetTcap"),
-	("allowTitleOps", "SetTitle"),
-	("allowWindowOps", "SetWindowSize,GetWindowSize,GetCellSize"),
+	("allowTitleOps", ""),
+	(
+		"allowWindowOps",
+		"GetWinState,GetWinSizePixels,GetWinSizeChars,GetScreenSizeChars,PushTitle,PopTitle",
+	),
 ];
 
 #[test]

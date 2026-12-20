@@ -4,16 +4,41 @@
 
 use crate::term::Term;
 
-/// Each allowed category and the operations it covers.
+/// Each allowed category and its subcategories: the keywords of xterm's
+/// matching `disallowed*` resource for what Poopterm implements. xterm
+/// names no subcategories for titles. Window operations are the reports
+/// (`CSI 11/14/18/19 t`) and the title stack; nothing resizes the window.
 const CATEGORIES: [(&str, &[&str]); 6] = [
 	("allowColorOps", &["SetColor", "GetColor", "GetAnsiColor"]),
-	("allowMouseOps", &["SetMouse", "GetMouse"]),
-	("allowPasteControls", &["PasteControls"]),
+	(
+		"allowMouseOps",
+		&[
+			"X10",
+			"Locator",
+			"VT200Click",
+			"AnyButton",
+			"AnyEvent",
+			"FocusEvent",
+			"Extended",
+			"SGR",
+			"URXVT",
+			"AlternateScroll",
+		],
+	),
+	// Pastes keep their control characters.
+	("allowPasteControls", &["C0", "DEL", "STTY"]),
 	("allowTcapOps", &["GetTcap"]),
-	("allowTitleOps", &["SetTitle"]),
+	("allowTitleOps", &[]),
 	(
 		"allowWindowOps",
-		&["SetWindowSize", "GetWindowSize", "GetCellSize"],
+		&[
+			"GetWinState",
+			"GetWinSizePixels",
+			"GetWinSizeChars",
+			"GetScreenSizeChars",
+			"PushTitle",
+			"PopTitle",
+		],
 	),
 ];
 
