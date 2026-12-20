@@ -7,12 +7,20 @@ program can make the terminal store has an explicit limit.
 
 ## Compatibility
 
-Poopterm supports alternate-screen programs such as `nano` and `btop`, common
-cursor and editing sequences, device status replies, scroll regions, 256-color
-and truecolor output, wide-character cell spacing, combining marks, text selection,
-clipboard shortcuts, bracketed paste, and common mouse reporting. It remains a
-small emulator rather than a complete xterm implementation; advanced terminal
-applications may rely on sequences or input modes that are not supported yet.
+Poopterm is an opinionated xterm. It implements the control sequences in
+xterm's [ctlseqs](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html),
+with their queries and replies: the VT100 to VT525 controls xterm
+emulates (margins, rectangles, character sets, soft fonts, the status
+line, the locator, presentation, checksum and mode reports) and xterm's
+own extensions (mouse modes, key modifier options, the title, color and
+rendition stacks, XTVERSION and its other reports). The few it leaves out
+on purpose are listed, with their reasons, under
+[Deliberately unsupported](#deliberately-unsupported); the modern
+protocols below come on top. Where xterm leaves a choice to its
+resources, Poopterm makes one and says so: the stream is always UTF-8,
+widths follow Unicode rather than East Asian conventions, the bell is a
+mark on the tab rather than a sound, and programs cannot move or resize
+the window, read the clipboard unasked, or write files.
 Nerd Font icon glyphs are not bundled, but you can select a Nerd Font Mono file
 with `font_path` or `POOPTERM_FONT`.
 
@@ -243,6 +251,16 @@ with `font_path` or `POOPTERM_FONT`.
   report is DECLRP (`CSI Pe ; Pb ; Pr ; Pc ; 1 & w`) with the buttons held
   (right 1, middle 2, left 4), or `CSI 0 & w` outside the grid. While the
   locator is on, clicks and motion are its own, and the wheel scrolls.
+- **Keys:** DECCKM (`?1`) and DECKPAM/DECNKM (`ESC =`, `?66`) choose
+  application cursor and keypad keys; DECARM (`?8`) key repeat; DECBKM
+  (`?67`) makes Backspace send BS rather than DEL; xterm's `?1034`,
+  `?1036` and `?1039` make Alt (the Meta key) set the eighth bit or send
+  ESC first, `?1035` keeps keypad digits under Num Lock and `?1037` makes
+  Delete send DEL. XTMODKEYS (`CSI > Pp ; Pv m`), XTFMTKEYS
+  (`CSI > Pp ; Pv f`), their queries (`CSI ? Pp m`, `CSI > Pp g`) and
+  `CSI > Ps n` set, report and disable modifyCursorKeys,
+  modifyFunctionKeys, modifyKeypadKeys, modifyOtherKeys (with its mask)
+  and their formats. KAM (`CSI 2 h`) locks the keyboard.
 - **User-defined keys:** DECUDK (`DCS Pc ; Pl | Ky/St ; … ST`) loads the
   shifted function keys F5–F20 (key numbers 11–34, with DEC's gaps) with up
   to 1 KiB per key. `Pc=0` clears every key first, `Pc=1` replaces only the
@@ -397,6 +415,48 @@ with `font_path` or `POOPTERM_FONT`.
 
 These are recognized or ignored rather than half-implemented:
 
+- **Tektronix 4014 and ReGIS** (`?38`, `DCS p`): xterm's vector-graphics
+  modes. Sixel and the kitty graphics protocol cover images.
+- **Printing and logging:** MC (`CSI Ps i`, `CSI ? Ps i`), DECGEPM
+  (`?43`) and xterm's logging (`?46`, OSC 46). There is no printer, and a
+  program choosing a log file would be writing files. DECPFF and DECPEX
+  (`?18`, `?19`) are stored and reported but print nothing.
+- **Highlight mouse tracking** (`?1001`, XTHIMOUSE `CSI Ps;…;Ps T`): it
+  makes the terminal wait for the program before a selection ends.
+  Button-event and any-event tracking (`?1002`, `?1003`) do the same work.
+- **Bells:** the margin bell (`?44`), bell volumes (DECSWBV
+  `CSI Ps SP t`, DECSMBV `CSI Ps SP u`) and the bell's window actions
+  (`?1042` urgency hint, `?1043` raise). The bell is silent and marks the
+  tab.
+- **Keyboard LEDs:** DECLL (`CSI Ps q`).
+- **Screen size from programs:** DECSCPP (`CSI Ps $ |`) and DECSNLS
+  (`CSI Ps * |`), like the XTWINOPS resizes below; DECRQSS reports the
+  current size for both.
+- **X resources and properties:** OSC 3, XTGETXRES (below) and XTSETTCAP
+  (`DCS + p`). XTGETTCAP answers from poopterm's terminfo entry.
+- **Function-key emulations:** termcap, Sun, HP, SCO, legacy and VT220
+  keyboards (`?1050`–`?1053`, `?1060`, `?1061`). Keys follow poopterm's
+  terminfo entry, the key modifier options and the kitty protocol.
+- **Interface resources:** the rxvt toolbar and scrollbar (`?10`,
+  `?30`), fastScroll (`?1014`), the blinking-cursor resource read-backs
+  (`?13`, `?14`) and the selection and clipboard resources (`?1040`,
+  `?1041`, `?1044`) are settings, not program controls; DECRQM answers 0
+  for them.
+- **readline mouse and paste modes** (`?2001`–`?2003`, `?2005`,
+  `?2006`). OSC 133's `click_events` moves the shell's cursor instead.
+- **ANSI conformance levels and encodings:** `ESC SP L`, `M` and `N`,
+  and `ESC % @` / `ESC % G`. The stream is always UTF-8. `ESC F`, xterm's
+  HP cursor-to-lower-left, is also ignored, as xterm's
+  `hpLowerleftBugCompat` default leaves it.
+- **XTCHECKSUM** (`CSI Ps # y`): DECRQCRA answers with the VT420's
+  checksum, and xterm's variants presuppose its own attribute-aware sum.
+- **VT525 color assignment:** DECAC (`CSI Ps ; Pf ; Pb , |`), DECATC
+  (`CSI Ps ; Pf ; Pb , }`) and DECSTGLT. They assign palette indices to
+  the default and window colors, which a theme's colors cannot report
+  truthfully. DECRQSS answers them as invalid.
+- **DECRQSS for XTSMTITLE** (`DCS $ q > Pm t`): ctlseqs lists it without
+  a reply format, so it is answered as invalid rather than guessed;
+  XTSMTITLE itself works.
 - **Font operations:** OSC 50 is ignored and `allowFontOps` is absent from
   OSC 60; fonts are chosen in the settings, not by programs. `allowMouseOps`,
   `allowColorOps`, `allowTcapOps`, `allowTitleOps`, `allowWindowOps` and
