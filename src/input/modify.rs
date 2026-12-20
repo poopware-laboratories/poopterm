@@ -80,21 +80,40 @@ impl KeyOptions {
 		}
 	}
 
-	/// XTQMODKEYS's answer, in XTMODKEYS form; a disabled resource has no
-	/// value.
+	/// XTQMODKEYS's answer, in XTMODKEYS form; a disabled resource and one
+	/// still at its initial value have no value, as xterm reports them since
+	/// patch #413.
 	pub(crate) fn modify_reply(&self, index: u16) -> Option<String> {
 		let value = self.modify[resource(index)?];
-		Some(if value < 0 {
+		Some(if value < 0 || value == INITIAL_MODIFY[resource(index)?] {
 			format!("\x1b[>{index}m")
 		} else {
 			format!("\x1b[>{index};{value}m")
 		})
 	}
 
-	/// XTQFMTKEYS's answer, as the XTFMTKEYS sequence restoring the value.
+	/// XTQFMTKEYS's answer, as the XTFMTKEYS sequence restoring the value;
+	/// the initial zero is left out.
 	pub(crate) fn format_reply(&self, index: u16) -> Option<String> {
 		let value = self.format[resource(index)?];
-		Some(format!("\x1b[>{index};{value}f"))
+		Some(if value == 0 {
+			format!("\x1b[>{index}f")
+		} else {
+			format!("\x1b[>{index};{value}f")
+		})
+	}
+
+	/// The same answers without the `CSI`, as DECRQSS reports them.
+	pub(crate) fn modify_setting(&self, index: u16) -> Option<String> {
+		self
+			.modify_reply(index)
+			.map(|reply| reply.trim_start_matches("\x1b[").to_owned())
+	}
+
+	pub(crate) fn format_setting(&self, index: u16) -> Option<String> {
+		self
+			.format_reply(index)
+			.map(|reply| reply.trim_start_matches("\x1b[").to_owned())
 	}
 }
 
@@ -393,7 +412,7 @@ mod tests {
 		options.disable(Some(2));
 		options.set_format(Some(4), Some(1));
 		assert_eq!(options.modify_reply(4).unwrap(), "\x1b[>4;2m");
-		assert_eq!(options.modify_reply(1).unwrap(), "\x1b[>1;2m");
+		assert_eq!(options.modify_reply(1).unwrap(), "\x1b[>1m");
 		assert_eq!(options.modify_reply(2).unwrap(), "\x1b[>2m");
 		assert_eq!(options.format_reply(4).unwrap(), "\x1b[>4;1f");
 		assert_eq!(options.modify_reply(5), None);

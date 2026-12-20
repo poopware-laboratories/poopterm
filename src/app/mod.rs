@@ -327,7 +327,14 @@ impl App {
 		// pr-check: window glue: hands the loaded theme to every terminal and the window
 		self.theme = theme;
 		for session in self.all_sessions() {
-			session.term().set_theme(self.theme);
+			// A program that asked (mode 2031) hears of a dark or light
+			// change now: the parser thread only sends replies after output.
+			let replies = {
+				let mut term = session.term();
+				term.set_theme(self.theme);
+				std::mem::take(&mut term.responses)
+			};
+			replies.iter().for_each(|reply| session.write(reply));
 		}
 		self.canvas.invalidate();
 		self.request_redraw();

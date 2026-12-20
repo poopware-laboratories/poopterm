@@ -22,6 +22,28 @@ with `font_path` or `POOPTERM_FONT`.
   commits it. Grid changes stay hidden until the commit. A 250 ms timeout prevents
   a broken application from leaving the display frozen. `CSI ? 2026 $ p` queries
   the mode. See the [protocol specification](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md).
+- **Unicode Core / grapheme clusters:** not supported. `CSI ? 2027 h/l` is
+  accepted and ignored, and `CSI ? 2027 $ p` answers `4` (permanently
+  reset): widths follow each character as wcwidth counts it (a VS16 emoji
+  stays one cell, a skin-toned one takes four), so a program must not lay
+  out by cluster. See the
+  [specification](https://github.com/contour-terminal/terminal-unicode-core).
+- **Dark and light themes:** `CSI ? 996 n` answers `CSI ? 997 ; 1 n` for a
+  dark default background or `; 2 n` for a light one. With `CSI ? 2031 h`
+  set, the same report is sent when a theme change crosses between the two
+  (`CSI ? 2031 l` stops it); setting the mode does not report by itself.
+- **In-band resizes:** with `CSI ? 2048 h`, Poopterm sends
+  `CSI 48 ; rows ; cols ; pixel-height ; pixel-width t` when the mode is set
+  and after every resize; `CSI ? 2048 $ p` reports the mode. This gives
+  programs on serial lines and Windows the size without `SIGWINCH`.
+- **Paste events:** with mode `5522` set, a paste no longer uses bracketed
+  paste. Instead the program receives kitty OSC 5522 `OK`/`DATA`/`DONE`
+  packets listing the available MIME types (`text/plain;charset=utf-8` and
+  `text/plain`) and a single-use password; a read carrying that password
+  returns exactly the pasted text, in 4 KiB base64 chunks. A `.` read lists
+  the types only and needs no password. The password expires after 30 s, is
+  invalidated by the read, and is scoped to the clipboard the paste came
+  from. See [the specification](https://rockorager.dev/misc/bracketed-paste-mime/).
 - **Kitty keyboard:** the [keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)
   with every progressive enhancement: disambiguation (1), repeat and
   release events (2), alternate keys (4: the shifted key and the US PC-101
@@ -82,16 +104,20 @@ with `font_path` or `POOPTERM_FONT`.
   confirmation (background image files, `OpenURL`) are ignored.
 - **Clipboard:** OSC 52 writes the clipboard (`c`, `s`, `s0`) and the
   primary selection (`p`) up to 1 MiB; kitty's OSC 5522 adds chunked writes
-  in any MIME type, up to 64 MiB. Read requests are refused, so programs
-  cannot read clipboard contents without consent.
+  in any MIME type, up to 64 MiB. Ordinary read requests are refused, so
+  programs cannot read clipboard contents without consent; the only read
+  Poopterm answers is the one-time, paste-scoped read described under
+  **Paste events**.
 - **Colors:** every xterm and kitty color sequence, with queries: OSC 4,
   5/6, 10–19 and their resets, kitty's OSC 21, and the color stack
-  (XTPUSHCOLORS, XTPOPCOLORS, XTREPORTCOLORS). XTPUSHSGR and XTPOPSGR save
-  and restore the rendition, all of it or the attributes chosen, ten levels
-  deep. Specifications are XParseColor's: `rgb:`, `rgbi:`, `#…`, X11
-  names, and the CIE spaces `CIEXYZ:`, `CIEuvY:`, `CIExyY:`, `CIELab:` and
-  `CIELuv:`, converted to sRGB under a D65 white point (TekHVC is not
-  supported).
+  (XTPUSHCOLORS, XTPOPCOLORS, XTREPORTCOLORS, and kitty's OSC 30001 /
+  30101). XTPUSHSGR and XTPOPSGR save and restore the rendition, all of it
+  or the attributes chosen, ten levels deep. Specifications are
+  XParseColor's: `rgb:`, `rgbi:`, `#…`, X11 names, and the CIE spaces
+  `CIEXYZ:`, `CIEuvY:`, `CIExyY:`, `CIELab:` and `CIELuv:`, converted to
+  sRGB under a D65 white point (TekHVC is not supported). iTerm2's
+  `SetColors` also accepts palette indices (`i:N`, 0–255) and an `@alpha`
+  suffix, which is ignored because Poopterm's colors are opaque.
 - **Notifications:** OSC 9, OSC 777 and kitty's OSC 99 (with buttons,
   icons, closing and activation reports) become desktop notifications,
   through D-Bus on Linux and FreeBSD and `osascript` on macOS, rate limited
@@ -109,19 +135,25 @@ with `font_path` or `POOPTERM_FONT`.
   cell, following its rules for wrapping, overwriting and erasing.
 - **Margins:** DECSTBM (`CSI Pt ; Pb r`) sets the top and bottom margins;
   with DECLRMM (`CSI ? 69 h`) set, DECSLRM (`CSI Pl ; Pr s`) sets the left
-  and right ones (without it, `CSI s` saves the cursor). Text wraps from the
-  right margin to the left one; CR, BS, forward tabs, CUF and CUB stop at the
-  margins from inside them; line feeds and RI at a margin scroll only the
-  rectangle inside all four, and only when the cursor is inside it; SU and
-  SD scroll that rectangle. Origin mode counts rows and columns from the
-  margins. DECSTR, RIS, DECALN and resizing remove the left and right
-  margins. Inside the margins ICH and DCH shift cells up to the right
-  margin, IL and DL move lines only between the left and right margins,
-  DECIC and DECDC (`CSI Pn ' }` / `CSI Pn ' ~`) insert and delete columns
-  in every row of the region, DECBI and DECFI (`ESC 6` / `ESC 9`) scroll
-  the region sideways at a margin, and SL and SR (`CSI Pn SP @` /
-  `CSI Pn SP A`) shift it wherever the cursor is; from outside the
-  margins, ICH, DCH, IL, DL, DECIC and DECDC do nothing.
+  and right ones (without it, `CSI s` saves the cursor). XTMARGINS
+  (`CSI > Ps e`) changes how the margins affect carriage return: bit 1
+  always returns CR to the left margin, bit 2 returns it to column one from
+  past the right margin, and bit 4 makes the left/right checks independent
+  of the top/bottom margins; `CSI ? e` reports the options as
+  `CSI > Ps e`. Text wraps from the right margin to the left one; CR, BS,
+  forward tabs, CUF and CUB stop at the margins from inside them; line
+  feeds and RI at a margin scroll only the rectangle inside all four, and
+  only when the cursor is inside it; SU and SD scroll that rectangle.
+  Origin mode counts rows and columns from the margins. DECSTR, RIS,
+  DECALN and resizing remove the left and right margins. Inside the
+  margins ICH and DCH shift cells up to the right margin, IL and DL move
+  lines only between the left and right margins, DECIC and DECDC
+  (`CSI Pn ' }` / `CSI Pn ' ~`) insert and delete columns in every row of
+  the region, DECBI and DECFI (`ESC 6` / `ESC 9`) scroll the region
+  sideways at a margin, and SL and SR (`CSI Pn SP @` / `CSI Pn SP A`)
+  shift it wherever the cursor is; from outside the margins, ICH, DCH, IL,
+  DL, DECIC and DECDC do nothing (option 4 lifts the vertical half of that
+  check).
 - **Selective erase:** DECSCA (`CSI 1 " q`) protects the characters printed
   after it, until `CSI 0 " q` or `CSI 2 " q`. DECSED (`CSI ? Ps J`) and
   DECSEL (`CSI ? Ps K`) erase like ED and EL but skip protected characters.
@@ -191,11 +223,34 @@ with `font_path` or `POOPTERM_FONT`.
   report is DECLRP (`CSI Pe ; Pb ; Pr ; Pc ; 1 & w`) with the buttons held
   (right 1, middle 2, left 4), or `CSI 0 & w` outside the grid. While the
   locator is on, clicks and motion are its own, and the wheel scrolls.
+- **User-defined keys:** DECUDK (`DCS Pc ; Pl | Ky/St ; … ST`) loads the
+  shifted function keys F5–F20 (key numbers 11–34, with DEC's gaps) with up
+  to 1 KiB per key. `Pc=0` clears every key first, `Pc=1` replaces only the
+  keys named; the lock parameter is ignored and DECDSR 25 reports the keys
+  unlocked, as xterm does. Your terminal sends the stored string for the
+  matching shift+function key; a hard reset clears the table.
+- **Kitty multiple cursors:** `CSI > SHAPE;CO-ORD TYPE:CO-ORDINATES… SP q`
+  sets extra block, beam, underline or follow-the-main cursors at cells or
+  in rectangles, `CSI > 0;… SP q` clears them, and `CSI > 100 SP q` reports
+  the current set. The support query `CSI > SP q` reports
+  `1;2;3;29;100;101`. Rectangles and cells are clamped to the screen and the
+  whole set is bounded to 4,096 cursor cells; shapes 30 and 40 (recoloring
+  text and cursors) are not advertised or drawn.
+- **Kitty pointer-left event:** while the program tracks the mouse in SGR
+  pixels (`?1016`), leaving the window sends `CSI < 160 ; x ; y M` (bit 8
+  set, bit 5 motion, modifiers in the low bits), as kitty 0.42.2 added.
 - **Queries:** DECRQSS (`DCS $ q`) reports SGR, margins, cursor style,
-  conformance level, page size and DECSACE; XTGETTCAP (`DCS + q`) answers
-  from poopterm's terminfo entry; XTWINOPS reports sizes in cells and pixels
-  (`CSI 14/16/18/19 t`). The cursor position (`CSI 6 n`, and DECXCPR
-  `CSI ? 6 n` with its page) counts from the margins in origin mode.
+  conformance level, page size, DECSACE and the XTFMTKEYS/XTQMODKEYS key
+  options; XTGETTCAP (`DCS + q`) answers from poopterm's terminfo entry;
+  XTWINOPS reports sizes in cells and pixels (`CSI 14/16/18/19 t`),
+  XTSMGRAPHICS (`CSI ? Pi ; Pa ; Pv S`) reports the Sixel color-register
+  count (1) and geometry (2) and refuses changes, and XTQALLOWED (OSC 60)
+  names the optional categories that are allowed. OSC 61 answers an empty
+  list (nothing can be disallowed), and OSC 62 names the implemented
+  subcategories with the keywords of xterm's matching `disallowed*`
+  resources (`allowTitleOps` has none). Font operations are not among them. The cursor
+  position (`CSI 6 n`, and DECXCPR `CSI ? 6 n` with its page) counts from
+  the margins in origin mode.
   `?12` and the DECSCUSR styles make the cursor blink, half a second
   shown and half hidden, while the window has focus; typing and output
   show it at once, it stops blinking (shown) after 15 idle seconds, and
@@ -239,7 +294,9 @@ with `font_path` or `POOPTERM_FONT`.
   config asks (`"on"`, or `"alternate"` for the alternate screen alone),
   and development builds answer by default, for vttest and esctest.
 - **Sixel:** DCS `q` images support RGB/HLS registers, repeated columns,
-  transparency, raster dimensions, and integer pixel aspect ratios. Defensive
+  transparency, raster dimensions, and integer pixel aspect ratios.
+  Sixel scrolling (`?80`, on by default) and keeping the cursor to the
+  right of a scrolling image (`?8452`) are supported. Defensive
   limits cap an image at 4,096 × 4,096 pixels, 16 megapixels, and 4 MiB encoded.
   Each screen retains at most 16 images and evicts older images to keep its
   retained bitmap budget near 4 megapixels; a single accepted image can exceed
@@ -247,16 +304,44 @@ with `font_path` or `POOPTERM_FONT`.
   into the scrollback with the text and are dropped when they leave it; text
   written over an image erases the whole image (partial bitmap erasure is not
   implemented). See [DEC's Sixel reference](https://vt100.net/docs/vt3xx-gp/chapter14.html).
-- **Kitty graphics:** APC `G` commands transmit RGB, RGBA and PNG data,
+- **Kitty graphics:** APC `G` commands transmit RGB, RGBA, indexed
+  (`f=8`, `f=16`, resolved against the palette when received) and PNG data,
   optionally zlib-compressed, directly (chunked with `m=1`), from a file, a
   temporary file or shared memory; place, query and delete images (every
   `d=` selector, with uppercase freeing); and support z-index layering under
   or over text and backgrounds, relative placements, Unicode placeholders
-  (`U=1`), animation frames, composition and terminal-driven playback.
-  Images scroll into the scrollback and are cleared by `ED 2`, RIS and the
-  alternate screen as the protocol specifies. Limits: 256 MiB per
-  transmission, 16,384 pixels per side and 64 megapixels per image, 320 MiB
-  of decoded images and 4,096 images per terminal (least recently used,
-  off-screen images are evicted first), 65,536 frames per image. File
-  transmissions accept only absolute paths outside `/proc`, `/sys` and
-  `/dev` (except `/dev/shm`). See the [protocol specification](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+  (`U=1`), animation frames, composition and terminal-driven playback, the
+  `N=1` transient usage hint (such images are evicted before others), and
+  the 0.50 `e=` feature query (which echoes the supported keys for the
+  probed action). Images scroll into the scrollback and are cleared by
+  `ED 2`, RIS and the alternate screen as the protocol specifies. Limits:
+  256 MiB per transmission, 16,384 pixels per side and 64 megapixels per
+  image, 320 MiB of decoded images and 4,096 images per terminal (least
+  recently used, transient and off-screen images are evicted first),
+  65,536 frames per image. File transmissions accept only absolute paths
+  outside `/proc`, `/sys` and `/dev` (except `/dev/shm`). Indexed images
+  keep the colors resolved when they arrived; a later theme change does not
+  recolor them. See the [protocol specification](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+
+## Deliberately unsupported
+
+These are recognized or ignored rather than half-implemented:
+
+- **Status line:** DECSASD/DECSSDT stay unwritten; DECRQSS reports their
+  initial values (`0$}`/`0$~`), and no host-controlled status row is drawn
+  (Poopterm has its own status bar).
+- **Font operations:** OSC 50 is ignored and `allowFontOps` is absent from
+  OSC 60; fonts are chosen in the settings, not by programs. `allowMouseOps`,
+  `allowColorOps`, `allowTcapOps`, `allowTitleOps`, `allowWindowOps` and
+  `allowPasteControls` are allowed.
+- **DECDLD:** down-line-loadable character sets are not implemented; no
+  program can replace the built-in DEC graphics or national sets.
+- **DECSWT:** OSC 21 is kitty's color protocol here, as in kitty, Ghostty
+  and foot. DEC's VT520 title sequence would use the same number, so xterm's
+  VT420 default of ignoring it is kept.
+- **XTGETXRES (`DCS + Q`)** and **tmux/screen DCS passthrough** are ignored.
+- **Kitty file transfer (OSC 5113)** is ignored: copying files through the
+  terminal needs a consent prompt and file picker that Poopterm does not
+  have, and the protocol gives programs no safe default without one.
+- **Program-controlled window geometry:** XTWINOPS requests to move, resize,
+  raise or query the window are ignored; size reports are answered.

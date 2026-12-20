@@ -92,19 +92,47 @@ pub(crate) fn draw_grid(
 		if images.is_empty() {
 			draw_row(p, fonts, view, row, Layer::All);
 			draw_placeholders(p, view, row);
-			continue;
+		} else {
+			let clip = row_clip(p, view, row);
+			draw_images(p, view, &images, clip, |z| z < UNDER_BACKGROUNDS);
+			draw_row(p, fonts, view, row, Layer::Backgrounds);
+			draw_images(p, view, &images, clip, |z| {
+				(UNDER_BACKGROUNDS..0).contains(&z)
+			});
+			draw_row(p, fonts, view, row, Layer::Text);
+			draw_placeholders(p, view, row);
+			draw_images(p, view, &images, clip, |z| z >= 0);
 		}
-		let clip = row_clip(p, view, row);
-		draw_images(p, view, &images, clip, |z| z < UNDER_BACKGROUNDS);
-		draw_row(p, fonts, view, row, Layer::Backgrounds);
-		draw_images(p, view, &images, clip, |z| {
-			(UNDER_BACKGROUNDS..0).contains(&z)
-		});
-		draw_row(p, fonts, view, row, Layer::Text);
-		draw_placeholders(p, view, row);
-		draw_images(p, view, &images, clip, |z| z >= 0);
+		draw_extra_cursors(p, view, row);
 	}
 	p.end_grid(frame.rows);
+}
+
+/// Draws the kitty extra cursors whose cell is in `row` over the text.
+fn draw_extra_cursors(p: &mut impl Pen, view: &GridView, row: usize) {
+	let frame = view.frame;
+	let start = frame.extra_cursors.partition_point(|&(r, _, _)| r < row);
+	let end = frame.extra_cursors.partition_point(|&(r, _, _)| r <= row);
+	let (cw, ch) = view.cell;
+	let thick = 2 * view.scale.max(1);
+	for &(_, col, shape) in &frame.extra_cursors[start..end] {
+		let x = view.origin.0 + col * cw;
+		let y = view.origin.1 + row * ch;
+		let cell = &frame.row(row)[col.min(frame.cols - 1)];
+		let width = cw * usize::from(cell.width.max(1));
+		let color = frame.colors.cursor.or(cell.fg, cell.fg);
+		match shape {
+			CursorShape::Bar => p.rect(x, y, thick, ch, color),
+			CursorShape::Underline => p.rect(x, y + ch.saturating_sub(thick), width, thick, color),
+			CursorShape::Block => {
+				let line = view.scale.max(1);
+				p.rect(x, y, width, line, color);
+				p.rect(x, y + ch.saturating_sub(line), width, line, color);
+				p.rect(x, y, line, ch, color);
+				p.rect(x + width.saturating_sub(line), y, line, ch, color);
+			}
+		}
+	}
 }
 
 /// Draws the image slices of the Unicode placeholder cells in `row`, where

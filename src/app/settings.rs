@@ -306,11 +306,17 @@ impl App {
 		if let Some(window) = self.window.clone() {
 			self.apply_window_effects(&window, preferences);
 		}
+		// pr-check: window glue: sends each terminal's dark or light report (mode 2031) to its PTY
 		for session in self.all_sessions() {
-			let mut term = session.term();
-			term.set_theme(self.theme);
-			term.set_scrollback_limit(preferences.scrollback_lines);
+			let replies = {
+				let mut term = session.term();
+				term.set_theme(self.theme);
+				term.set_scrollback_limit(preferences.scrollback_lines);
+				std::mem::take(&mut term.responses)
+			};
+			replies.iter().for_each(|reply| session.write(reply));
 		}
+		// pr-check: end window glue
 		if font_changed {
 			self.fonts = crate::render::glyphs::FontSet::load();
 		}

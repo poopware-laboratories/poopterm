@@ -81,6 +81,7 @@ impl Term {
 	/// stay on top of the new theme.
 	pub(crate) fn set_theme(&mut self, theme: Theme) {
 		self.finish_sync();
+		let old_scheme = self.color_scheme();
 		let old = self.ansi_colors();
 		let old_theme = (self.theme_fg, self.theme_bg);
 		// A default a program changed (OSC 10, 11) keeps its color.
@@ -105,6 +106,9 @@ impl Term {
 		}
 		self.remap_colors(&fg_map, &bg_map);
 		self.adopt_default_colors(fg, bg);
+		if self.color_scheme() != old_scheme {
+			self.report_color_scheme();
+		}
 		for saved in &mut self.color_stack {
 			saved.default_fg = follow(saved.default_fg, old_theme.0, theme.fg);
 			saved.default_bg = follow(saved.default_bg, old_theme.1, theme.bg);

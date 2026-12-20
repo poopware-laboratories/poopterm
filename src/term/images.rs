@@ -97,7 +97,12 @@ impl Term {
 				}
 				self.linefeed();
 			}
-			self.cx = 0;
+			if self.sixel_cursor_right {
+				let cols = bitmap.width.div_ceil(self.cell_size().0);
+				self.cx = (col + cols).min(self.cols - 1);
+			} else {
+				self.cx = 0;
+			}
 			self.wrap_pending = false;
 		}
 		self.images.push(crate::graphics::Placement::natural(

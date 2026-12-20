@@ -154,6 +154,51 @@ fn decode_as(data: &[u8], format: image::ImageFormat, code: &'static str) -> Res
 	Ok(Bitmap::new(width, height, from_rgba(image.as_raw())))
 }
 
+/// Decodes an indexed-color image (`f=8` or `f=16`), resolving each palette
+/// index through `color`.
+pub(crate) fn decode_indexed(
+	command: &Command,
+	data: &[u8],
+	color: impl Fn(u8) -> u32,
+) -> Result<Bitmap, Error> {
+	let format = command.uint(b'f');
+	let depth = match format {
+		8 => 1,
+		16 => 2,
+		_ => return Err(Error::new("EINVAL", "not an indexed color format")),
+	};
+	let (width, height) = (command.uint(b's') as usize, command.uint(b'v') as usize);
+	if width == 0 || height == 0 {
+		return Err(Error::new("EINVAL", "raw pixel data needs s and v"));
+	}
+	check_size(width, height)?;
+	let size = width * height * depth;
+	let inflated;
+	let data = if command.letter(b'o', 0) == b'z' {
+		inflated = inflate(data, size, size)?;
+		&inflated[..]
+	} else {
+		data
+	};
+	let data = data
+		.get(..size)
+		.ok_or_else(|| Error::new("ENODATA", "insufficient image data"))?;
+	let pixels = if depth == 1 {
+		data
+			.iter()
+			.map(|&index| 0xff00_0000 | color(index))
+			.collect()
+	} else {
+		data
+			.as_chunks::<2>()
+			.0
+			.iter()
+			.map(|&[index, alpha]| u32::from(alpha) << 24 | color(index))
+			.collect()
+	};
+	Ok(Bitmap::new(width, height, pixels))
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

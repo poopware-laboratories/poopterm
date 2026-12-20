@@ -34,6 +34,8 @@ pub(crate) struct Frame {
 	pub top_line: usize,
 	/// Cursor cell, when visible on screen.
 	pub cursor: Option<(usize, usize)>,
+	/// Kitty's extra cursors, resolved to a shape and sorted by row then column.
+	pub extra_cursors: Vec<(usize, usize, CursorShape)>,
 	pub cursor_shape: CursorShape,
 	/// Whether the cursor blinks (DECSCUSR, DECSET 12), unless the user
 	/// asked for less motion.
@@ -143,6 +145,37 @@ impl Term {
 		// the next character goes.
 		frame.cursor = (self.cursor_visible && self.scroll_offset == 0 && self.cx < cols)
 			.then_some((self.cx.min(self.row_end(self.cy)), self.cy));
+		frame.extra_cursors.clear();
+		if self.scroll_offset == 0 {
+			for cursor in &self.extra_cursors {
+				let shape = cursor.shape.resolved(self.cursor_shape);
+				match cursor.area {
+					crate::term::multiple_cursors::ExtraArea::Cell(row, col) => {
+						if row < rows && col < cols {
+							frame.extra_cursors.push((row, col, shape));
+						}
+					}
+					crate::term::multiple_cursors::ExtraArea::Rect {
+						top,
+						left,
+						bottom,
+						right,
+					} => {
+						for row in top..=bottom.min(rows - 1) {
+							for col in left..=right.min(cols - 1) {
+								frame.extra_cursors.push((row, col, shape));
+							}
+						}
+					}
+				}
+			}
+		}
+		frame
+			.extra_cursors
+			.sort_unstable_by_key(|&(row, col, _)| (row, col));
+		frame
+			.extra_cursors
+			.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
 		let cell = self.cell_size();
 		frame.cell = cell;
 		frame.images.clear();
