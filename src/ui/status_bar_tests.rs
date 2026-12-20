@@ -12,6 +12,7 @@ fn input(shell: &ShellIntegration) -> StatusInput<'_> {
 	StatusInput {
 		look: crate::ui::bevel::Look::Flat,
 		link: None,
+		host: None,
 		place: None,
 		cwd: "poopterm",
 		shell,
@@ -71,6 +72,38 @@ fn a_link_under_the_pointer_replaces_place_and_directory() {
 }
 
 #[test]
+fn a_program_status_line_replaces_place_and_directory() {
+	let shell = ShellIntegration::default();
+	let input = StatusInput {
+		host: Some("Compiling 3/10"),
+		place: Some("root@box"),
+		..input(&shell)
+	};
+	assert_eq!(status_text(&input).0, "Compiling 3/10");
+}
+
+#[test]
+fn a_link_under_the_pointer_replaces_a_program_status_line() {
+	let shell = ShellIntegration::default();
+	let input = StatusInput {
+		link: Some("https://example.com"),
+		host: Some("Compiling 3/10"),
+		..input(&shell)
+	};
+	assert_eq!(status_text(&input).0, "→ https://example.com");
+}
+
+#[test]
+fn an_empty_program_status_line_shows_the_directory() {
+	let shell = ShellIntegration::default();
+	let input = StatusInput {
+		host: Some(""),
+		..input(&shell)
+	};
+	assert_eq!(status_text(&input).0, "poopterm");
+}
+
+#[test]
 fn control_characters_never_reach_the_bar() {
 	let shell = shell(Phase::Finished, None, Some("bad\x1b[31m\x07"), None);
 	let input = StatusInput {
@@ -91,6 +124,11 @@ fn control_characters_never_reach_the_bar() {
 		..input
 	};
 	assert_eq!(status_text(&link).0, "→ https://abc");
+	let host = StatusInput {
+		host: Some("a\x1bb\u{85}c"),
+		..input
+	};
+	assert_eq!(status_text(&host).0, "abc");
 	let running = self::shell(Phase::Output, Some("ls\x1b]0;x\x07 -l"), None, None);
 	assert_eq!(right_of(&running), "running ls]0;x -l");
 }

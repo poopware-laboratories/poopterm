@@ -42,6 +42,13 @@ mod screen_generation_tests;
 pub(crate) mod soft_font;
 #[cfg(test)]
 mod soft_font_tests;
+pub(crate) mod status_line;
+#[cfg(test)]
+mod status_line_edit_tests;
+#[cfg(test)]
+mod status_line_mode_tests;
+#[cfg(test)]
+mod status_line_tests;
 pub(crate) mod vt52;
 #[cfg(test)]
 mod vt52_tests;
@@ -523,6 +530,8 @@ pub(crate) struct Term {
 	pub(crate) soft_font: Option<std::sync::Arc<soft_font::SoftFont>>,
 	/// A DECDLD string being received.
 	pub(crate) soft_load: Option<soft_font::Loader>,
+	/// The DEC host-writable status line (DECSSDT, DECSASD).
+	pub(crate) status_line: status_line::StatusLine,
 	/// DECCOLM (`?3`): 132-column mode was selected. The window keeps its
 	/// size; only DEC's effects on the screen apply.
 	pub(crate) wide_columns: bool,
@@ -773,6 +782,7 @@ impl Term {
 			vt52: vt52::Vt52::default(),
 			soft_font: None,
 			soft_load: None,
+			status_line: status_line::StatusLine::default(),
 			wide_columns: false,
 			column_switching: false,
 			locator: locator::Locator::default(),

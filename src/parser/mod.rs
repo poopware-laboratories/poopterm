@@ -48,6 +48,7 @@ mod sgr;
 pub(crate) mod sgr_stack;
 #[cfg(test)]
 mod sgr_tests;
+mod status_line;
 pub(crate) mod title_modes;
 mod vt52;
 mod window_ops;
@@ -80,6 +81,10 @@ impl Parser {
 impl Handler for Term {
 	#[inline(always)]
 	fn print_ascii(&mut self, mut text: &[u8]) {
+		if self.status_line.active() {
+			// Printable ASCII is UTF-8.
+			return self.print_status(std::str::from_utf8(text).unwrap_or_default().into());
+		}
 		if self.vt52.address != crate::term::vt52::Address::None {
 			text = &text[self.take_vt52_address(text)..];
 		}
@@ -93,6 +98,9 @@ impl Handler for Term {
 	}
 	#[inline(always)]
 	fn print(&mut self, mut text: Text<'_>) {
+		if self.status_line.active() {
+			return self.print_status(text);
+		}
 		if self.vt52.address != crate::term::vt52::Address::None {
 			text = text.split_at(self.take_vt52_address(text.as_bytes())).1;
 		}
@@ -105,6 +113,9 @@ impl Handler for Term {
 	}
 	#[inline(always)]
 	fn execute(&mut self, byte: u8) {
+		if self.status_line.active() {
+			return self.execute_status(byte);
+		}
 		if self.iterm.capture.is_some() && matches!(byte, b'\n' | 0x0b | 0x0c) {
 			self.iterm.capture("\n");
 		}
@@ -116,6 +127,9 @@ impl Handler for Term {
 	}
 	#[inline(always)]
 	fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
+		if self.status_line.active() && !status_line::status_esc(intermediates, byte) {
+			return;
+		}
 		self.apply_esc_dispatch(intermediates, ignore, byte);
 	}
 	#[inline(always)]
@@ -222,6 +236,9 @@ impl Term {
 		if ignore || self.vt52.on {
 			return;
 		}
+		if self.status_line.active() && !self.status_csi(params, intermediates, action) {
+			return;
+		}
 		// Most sequences have no intermediates; skip the checks below for them.
 		if !intermediates.is_empty() {
 			self.dispatch_mode_sequences(params, intermediates, action);
@@ -284,6 +301,10 @@ pub(crate) struct PerCharacter<'a>(pub &'a mut Term);
 #[cfg(test)]
 impl vte::Perform for PerCharacter<'_> {
 	fn print(&mut self, c: char) {
+		if self.0.status_line.active() {
+			let mut bytes = [0; 4];
+			return self.0.print_status((&*c.encode_utf8(&mut bytes)).into());
+		}
 		if self
 			.0
 			.take_vt52_address(c.encode_utf8(&mut [0; 4]).as_bytes())

@@ -257,9 +257,31 @@ with `font_path` or `POOPTERM_FONT`.
 - **Kitty pointer-left event:** while the program tracks the mouse in SGR
   pixels (`?1016`), leaving the window sends `CSI < 160 ; x ; y M` (bit 8
   set, bit 5 motion, modifiers in the low bits), as kitty 0.42.2 added.
+- **Status line:** the VT320's host-writable status line. DECSSDT
+  (`CSI Ps $ ~`) sets its type: 0 none (the default), 1 indicator, 2
+  host-writable; DECSASD (`CSI Ps $ }`) sends output to the main display
+  (0) or the status line (1), which only a host-writable line accepts.
+  Below level 3 (VT300) both are ignored, and other values change
+  nothing. Poopterm draws the text in its own status bar, in place of the
+  directory (a link under the pointer still wins), without renditions;
+  the indicator type leaves the bar as it is. On the status line, text
+  goes in at the cursor's column and stops at the last one (no wrap);
+  CR, BS and HT move along it, and line feeds are ignored. Of cursor
+  positioning only the column applies (CUP, HVP, CHA, HPA, CUF, CUB,
+  HPR, HPB), and EL, ECH, ICH and DCH edit the line. Modes, SGR,
+  character sets (SCS, SO/SI, single shifts), IRM, tab stops, queries,
+  OSC and DCS strings act as usual; DECANM and anything else that would
+  move the cursor or edit the main display (ED, IND, scrolling,
+  margins, rectangles, DECSC, DECALN) is ignored. DECSTR and DECSCL
+  return to the main display, a new type empties the line, and RIS
+  erases it and sets the type back to none. DECRQSS reports both
+  settings. A resize keeps the first columns; the line has the
+  terminal's width. The terminfo entry's status-line capabilities (`hs`,
+  `tsl`, `fsl`, `dsl`) still set the window title, as xterm's do.
 - **Queries:** DECRQSS (`DCS $ q`) reports SGR, margins, cursor style,
-  conformance level, page size, DECSACE and the XTFMTKEYS/XTQMODKEYS key
-  options; XTGETTCAP (`DCS + q`) answers from poopterm's terminfo entry;
+  conformance level, page size, DECSACE, the status line's type and
+  display (DECSSDT, DECSASD) and the XTFMTKEYS/XTQMODKEYS key options;
+  XTGETTCAP (`DCS + q`) answers from poopterm's terminfo entry;
   XTWINOPS reports sizes in cells and pixels (`CSI 14/16/18/19 t`),
   XTSMGRAPHICS (`CSI ? Pi ; Pa ; Pv S`) reports the Sixel color-register
   count (1) and geometry (2) and refuses changes, and XTQALLOWED (OSC 60)
@@ -345,19 +367,28 @@ with `font_path` or `POOPTERM_FONT`.
 
 These are recognized or ignored rather than half-implemented:
 
-- **Status line:** DECSASD/DECSSDT stay unwritten; DECRQSS reports their
-  initial values (`0$}`/`0$~`), and no host-controlled status row is drawn
-  (Poopterm has its own status bar).
 - **Font operations:** OSC 50 is ignored and `allowFontOps` is absent from
   OSC 60; fonts are chosen in the settings, not by programs. `allowMouseOps`,
   `allowColorOps`, `allowTcapOps`, `allowTitleOps`, `allowWindowOps` and
   `allowPasteControls` are allowed.
-- **DECSWT:** OSC 21 is kitty's color protocol here, as in kitty, Ghostty
-  and foot. DEC's VT520 title sequence would use the same number, so xterm's
-  VT420 default of ignoring it is kept.
-- **XTGETXRES (`DCS + Q`)** and **tmux/screen DCS passthrough** are ignored.
+- **DECSWT:** OSC 21 is kitty's color protocol here, as in kitty and
+  Ghostty, so DEC's VT520 title sequence, which uses the same number, does
+  not set the title. A title sent that way reaches the color protocol as an
+  unknown field and is answered as kitty's specification requires:
+  `OSC 21 ; unknown=<base64 of the text> ST`, never the text itself.
+- **XTGETXRES (`DCS + Q`)** is ignored: it reads xterm's X resources, which
+  Poopterm does not have, so every name would be answered as invalid.
+- **tmux and screen passthrough (`DCS tmux; … ST`):** the wrapper means
+  nothing here, since no multiplexer sits between the program and
+  Poopterm. The doubled `ESC` inside it ends the DCS, as the DEC parser's
+  state machine requires (vte agrees), so the wrapped sequence runs as if
+  the program had sent it directly.
 - **Kitty file transfer (OSC 5113)** is ignored: copying files through the
   terminal needs a consent prompt and file picker that Poopterm does not
   have, and the protocol gives programs no safe default without one.
-- **Program-controlled window geometry:** XTWINOPS requests to move, resize,
-  raise or query the window are ignored; size reports are answered.
+- **Program-controlled window geometry:** XTWINOPS requests to move,
+  resize, raise, lower, iconify or maximize the window are ignored, and so
+  are the queries for its position (`CSI 13 t`), the screen's size in
+  pixels (`CSI 15 t`) and the titles (`CSI 20/21 t`). The size reports
+  (`CSI 14/16/18/19 t`) are answered, and the state query (`CSI 11 t`)
+  always answers not iconified.

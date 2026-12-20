@@ -907,6 +907,10 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b- @\x0e !\x0f",
 		b"\x1b* @\x1bN!\x1b+ @\x1bo\"\x0f",
 		b"\x1b7\x1b(B\x1b8",
+		// The host-writable status line takes the output in between.
+		b"\x1b[2$~\x1b[1$}",
+		b"\x1b[0$}",
+		b"\x1b[1$~",
 	];
 	let mut seed = 0x9e37_79b9_u32;
 	for _ in 0..200 {
@@ -961,6 +965,10 @@ fn batched_printing_matches_per_character_printing() {
 		assert_eq!(
 			batched.soft_font, reference.soft_font,
 			"soft set after {context:?}"
+		);
+		assert_eq!(
+			batched.status_line, reference.status_line,
+			"status line after {context:?}"
 		);
 		assert_eq!(batched.scrollback.len(), reference.scrollback.len());
 		for (a, b) in batched.scrollback.iter().zip(reference.scrollback.iter()) {

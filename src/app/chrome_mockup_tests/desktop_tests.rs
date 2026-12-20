@@ -132,6 +132,7 @@ fn desktop(theme: Theme, look: Look, platform: &str, palette: bool) -> (Vec<u32>
 	let input = StatusInput {
 		look,
 		link: None,
+		host: None,
 		place: None,
 		cwd: "poopterm",
 		shell: &ShellIntegration::default(),

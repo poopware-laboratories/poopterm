@@ -360,10 +360,12 @@ impl App {
 			let local = crate::term::iterm::hostname();
 			term.iterm.remote_label(local).map(str::to_owned)
 		});
+		let host = term.status_line.text();
 		// pr-check: window glue: hands the live terminal's state to the tested status bar model
 		let input = StatusInput {
 			look: self.preferences.chrome_style,
 			link: self.hovered_link.as_deref(),
+			host: Some(&host),
 			place: place.as_deref(),
 			cwd,
 			shell: &term.shell,
@@ -372,8 +374,8 @@ impl App {
 			broadcast: self.broadcast,
 		};
 		let bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
-		drop(term);
 		// pr-check: end window glue
+		drop(term);
 		paint(p, &mut self.ui_fonts, |s, f| draw_status_bar(s, f, &bar));
 	}
 }
