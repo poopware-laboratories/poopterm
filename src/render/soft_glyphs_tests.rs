@@ -3,13 +3,17 @@
 //! the loaded set.
 use super::{
 	damage::grid_damage,
+	grid::GridView,
 	grid_case_tests::{BG, direct, frame, view},
 	painter::Painter,
 	soft_glyphs::{UNDEFINED, draw_soft},
 };
-use crate::term::{
-	Frame,
-	soft_font::{Glyph, MAX_HEIGHT},
+use crate::{
+	term::{
+		Frame,
+		soft_font::{Glyph, MAX_HEIGHT},
+	},
+	ui::selection::{CellPoint, Selection},
 };
 
 const INK: u32 = 0xab_cdef;
@@ -255,4 +259,69 @@ fn a_new_set_redraws_the_whole_grid() {
 		grid_damage(&before, &after, true).is_some(),
 		"the same glyphs loaded again"
 	);
+}
+
+#[test]
+fn soft_characters_take_every_attribute_a_block_takes() {
+	for sgr in [
+		"1",
+		"2",
+		"4",
+		"7",
+		"8",
+		"9",
+		"21",
+		"53",
+		"4:3;58:2::255:0:0",
+		"38;5;208;48;2;1;2;3",
+		"7;38;2;9;9;9",
+	] {
+		assert_same(&format!("{SOLID}\x1b[{sgr}m!"), &format!("\x1b[{sgr}m█"));
+	}
+}
+
+#[test]
+fn marks_on_soft_characters_draw_over_them() {
+	assert_same(&format!("{SOLID}!\u{301}"), "█\u{301}");
+	let undefined = format!("{SOLID}\"\u{323}");
+	assert_same(&undefined, &format!("{UNDEFINED}\u{323}"));
+}
+
+#[test]
+fn undefined_soft_characters_on_double_rows_draw_like_the_mark() {
+	for line in ["\x1b#3", "\x1b#4", "\x1b#6"] {
+		assert_same(&format!("{SOLID}{line}\""), &format!("{line}{UNDEFINED}"));
+	}
+}
+
+#[test]
+fn selected_soft_characters_take_the_selection_colors() {
+	let (soft, block) = (frame(&format!("{SOLID}!!")), frame("██"));
+	let selected = |f: &Frame| {
+		let point = |col| CellPoint {
+			row: f.first_row,
+			col,
+		};
+		let selection = Selection {
+			start: point(1),
+			end: point(1),
+			block: false,
+		};
+		direct(&GridView {
+			selection: Some(selection),
+			..view(f)
+		})
+	};
+	let pixels = selected(&soft);
+	assert!(pixels != direct(&view(&soft)), "the selection shows");
+	assert!(pixels == selected(&block));
+}
+
+#[test]
+fn soft_glyphs_fill_cells_of_any_size_like_a_block() {
+	let (soft, block) = (frame(&format!("{SOLID}!\x1b#6!")), frame("█\x1b#6█"));
+	for cell in [(5, 9), (7, 15), (13, 27), (16, 32)] {
+		let at = |f| direct(&GridView { cell, ..view(f) });
+		assert!(at(&soft) == at(&block), "{cell:?}");
+	}
 }

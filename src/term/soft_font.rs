@@ -66,19 +66,12 @@ impl SoftFont {
 	}
 }
 
-/// What Pe erases before the load.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Erase {
-	/// Every glyph of the set (Pe 0 and 2).
-	All,
-	/// Only the positions loaded (Pe 1).
-	Loaded,
-}
-
 /// A DECDLD string being received.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Loader {
-	erase: Erase,
+	/// Pe 1: the glyphs this load does not define stay as they were;
+	/// Pe 0 and 2 erase them.
+	keep: bool,
 	font: SoftFont,
 	/// The position the glyph being received goes to.
 	position: usize,
@@ -92,8 +85,6 @@ pub(crate) struct Loader {
 	designated: bool,
 	/// The designator was malformed: the load is ignored.
 	invalid: bool,
-	/// Which positions this load defined.
-	loaded: [bool; POSITIONS],
 }
 
 impl Loader {
@@ -102,14 +93,9 @@ impl Loader {
 	pub(crate) fn new(params: [u16; 8]) -> Option<Self> {
 		let [pfn, pcn, pe, pcmw, pss, _pt, pcmh, pcss] = params;
 		let narrow = matches!(pss, 2 | 12 | 22);
-		if pfn > 2 || !matches!(pss, 0 | 1 | 2 | 11 | 12 | 21 | 22) || pcss > 1 {
+		if pfn > 2 || pe > 2 || !matches!(pss, 0 | 1 | 2 | 11 | 12 | 21 | 22) || pcss > 1 {
 			return None;
 		}
-		let erase = match pe {
-			0 | 2 => Erase::All,
-			1 => Erase::Loaded,
-			_ => return None,
-		};
 		let height = match usize::from(pcmh) {
 			0 => MAX_HEIGHT,
 			height => height,
@@ -125,7 +111,7 @@ impl Loader {
 			return None;
 		}
 		Some(Self {
-			erase,
+			keep: pe == 1,
 			font: SoftFont {
 				designator: Vec::new(),
 				wide: pcss == 1,
@@ -139,7 +125,6 @@ impl Loader {
 			row: 0,
 			designated: false,
 			invalid: false,
-			loaded: [false; POSITIONS],
 		})
 	}
 
@@ -188,7 +173,6 @@ impl Loader {
 				self.column = 0;
 			}
 			b';' => {
-				self.started = true;
 				self.store();
 				self.position = self.position.saturating_add(1);
 			}
@@ -204,7 +188,6 @@ impl Loader {
 		let kept = self.font.wide || (self.position != 0 && self.position != POSITIONS - 1);
 		if kept && self.position < POSITIONS {
 			self.font.glyphs[self.position] = Some(glyph);
-			self.loaded[self.position] = true;
 		}
 		(self.column, self.row, self.started) = (0, 0, false);
 	}
@@ -219,14 +202,15 @@ impl Loader {
 			self.store();
 		}
 		let mut font = self.font;
-		if self.erase == Erase::Loaded
+		if self.keep
 			&& let Some(previous) = previous
 			&& (&previous.designator, previous.wide, previous.size)
 				== (&font.designator, font.wide, font.size)
 		{
-			for (position, glyph) in font.glyphs.iter_mut().enumerate() {
-				if !self.loaded[position] {
-					*glyph = previous.glyphs[position];
+			// Every glyph this load defined is `Some`, even if blank.
+			for (glyph, old) in font.glyphs.iter_mut().zip(&previous.glyphs) {
+				if glyph.is_none() {
+					*glyph = *old;
 				}
 			}
 		}

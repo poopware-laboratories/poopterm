@@ -322,3 +322,101 @@ fn other_device_control_strings_load_no_font() {
 		assert!(t.soft_font.is_none(), "{other:?}");
 	}
 }
+
+#[test]
+fn a_rejected_load_keeps_the_set_loaded_before() {
+	for rejected in [
+		"\x1bP1;1;0;5;0;2;16;0{!!!@A\x1b\\",
+		"\x1bP1;1;0;5;0;2;16;0{\x1b\\",
+		"\x1bP1;1;0;11;0;2;16;0{ AA\x1b\\",
+		"\x1bP1;1;1;5;0;2;17;0{ @A\x1b\\",
+	] {
+		let mut t = loaded(FONT, " @@");
+		feed(&mut t, rejected);
+		assert_eq!(font(&t).designator(), b" @", "{rejected:?}");
+		assert_eq!(glyph(&t, '!'), Some(rows(&[1])), "{rejected:?}");
+	}
+}
+
+#[test]
+fn keeping_glyphs_with_no_set_loaded_before_loads_only_the_new_ones() {
+	let t = loaded("1;2;1;5;0;2;16;0", " @@");
+	assert_eq!(glyph(&t, '!'), None);
+	assert_eq!(glyph(&t, '"'), Some(rows(&[1])));
+}
+
+#[test]
+fn a_blank_reloaded_glyph_replaces_a_kept_one() {
+	let mut t = loaded(FONT, " @~;~");
+	feed(&mut t, "\x1bP1;1;1;5;0;2;16;0{ @;\x1b\\");
+	assert_eq!(glyph(&t, '!'), Some(rows(&[])), "defined and blank");
+	assert_eq!(glyph(&t, '"'), Some(rows(&[1; 6])), "kept");
+}
+
+#[test]
+fn cancel_ends_a_load_as_the_string_terminator_does() {
+	// The tokenizer reports both as the end of the string.
+	let mut t = terminal();
+	feed(&mut t, "\x1bP1;1;0;5;0;2;16;0{ @@\x18!");
+	assert_eq!(glyph(&t, '!'), Some(rows(&[1])));
+	assert_eq!(t.grid[0][0].ch, '!', "printing resumes");
+}
+
+#[test]
+fn the_text_or_full_cell_parameter_changes_nothing() {
+	let expected = loaded(FONT, " @@AC").soft_font;
+	for pt in ["", "0", "1", "2", "65535"] {
+		let t = loaded(&format!("1;1;0;5;0;{pt};16;0"), " @@AC");
+		assert_eq!(t.soft_font, expected, "Pt {pt:?}");
+	}
+}
+
+#[test]
+fn only_the_first_value_of_each_of_eight_parameters_counts() {
+	let expected = loaded(FONT, " @@").soft_font;
+	let t = loaded("1:7;1;0;5:9;0;2;16;0;3;3", " @@");
+	assert_eq!(t.soft_font, expected);
+}
+
+#[test]
+fn rows_far_below_the_cell_saturate_and_define_a_blank_glyph() {
+	let t = loaded(FONT, &format!(" @{}~", "/".repeat(100_000)));
+	assert_eq!(glyph(&t, '!'), Some(rows(&[])));
+}
+
+#[test]
+fn single_shifts_print_one_soft_character() {
+	let mut t = loaded(FONT, " @@");
+	feed(&mut t, "\x1b* @\x1b+ @\x1bN!!\x1bO\"\"\u{8e}#");
+	let printed: Vec<char> = t.grid[0][..5].iter().map(|cell| cell.ch).collect();
+	assert_eq!(
+		printed,
+		[soft_char(1), '!', soft_char(2), '"', soft_char(3)]
+	);
+}
+
+#[test]
+fn locking_shifts_put_the_soft_set_in_gl() {
+	let mut t = loaded(FONT, " @@");
+	feed(&mut t, "\x1b* @\x1bn!\x0f!\x1b+ @\x1bo\"");
+	let printed: Vec<char> = t.grid[0][..3].iter().map(|cell| cell.ch).collect();
+	assert_eq!(printed, [soft_char(1), '!', soft_char(2)]);
+}
+
+#[test]
+fn saving_the_cursor_saves_the_soft_designation() {
+	let mut t = loaded(FONT, " @@");
+	feed(&mut t, "\x1b( @\x1b7\x1b(B!\x1b8!");
+	assert_eq!(t.grid[0][0].ch, soft_char(1));
+	assert_eq!(t.charsets.sets[0], Charset::Soft94);
+}
+
+#[test]
+fn text_outside_ascii_passes_through_a_soft_set() {
+	let mut t = loaded("1;0;0;5;0;2;16;1", " @@");
+	feed(&mut t, "\x1b- @\x0eé中\x0f\x1b( @ é");
+	let printed: Vec<char> = t.grid[0][..5].iter().map(|cell| cell.ch).collect();
+	// The wide character's second column holds a blank.
+	assert_eq!(printed, ['é', '中', ' ', ' ', 'é']);
+	assert_eq!(t.grid[0][1].width, 2);
+}
