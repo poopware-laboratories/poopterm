@@ -17,6 +17,8 @@ pub(crate) mod chrome;
 mod chrome_scene_tests;
 pub(crate) mod damage;
 #[cfg(test)]
+mod damage_cursor_tests;
+#[cfg(test)]
 mod dim_tests;
 mod double_line;
 pub(crate) mod fit;
