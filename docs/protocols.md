@@ -9,17 +9,18 @@ program can make the terminal store has an explicit limit.
 
 Poopterm is an opinionated xterm. It implements the control sequences in
 xterm's [ctlseqs](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html),
-with their queries and replies, except the ones listed under
-[Deliberately unsupported](#deliberately-unsupported): the VT100 to VT525
-controls xterm emulates (margins, rectangles, character sets, soft fonts,
-the status line, the locator, presentation, checksum and mode reports),
-xterm's own extensions (mouse modes, key modifier options, the title,
-color and rendition stacks, XTVERSION and its other reports), and the
-modern protocols below on top. Where xterm leaves a choice to its
+with their queries and replies: the VT100 to VT525 controls xterm
+emulates (margins, rectangles, character sets, soft fonts, the status
+line, the locator, presentation, checksum and mode reports) and xterm's
+own extensions (mouse modes, key modifier options, the title, color and
+rendition stacks, XTVERSION and its other reports). The few it leaves out
+on purpose are listed, with their reasons, under
+[Deliberately unsupported](#deliberately-unsupported); the modern
+protocols below come on top. Where xterm leaves a choice to its
 resources, Poopterm makes one and says so: the stream is always UTF-8,
 widths follow Unicode rather than East Asian conventions, the bell is a
 mark on the tab rather than a sound, and programs cannot move or resize
-the window, read the clipboard, or write files.
+the window, read the clipboard unasked, or write files.
 Nerd Font icon glyphs are not bundled, but you can select a Nerd Font Mono file
 with `font_path` or `POOPTERM_FONT`.
 
