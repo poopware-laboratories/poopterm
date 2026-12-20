@@ -295,7 +295,9 @@ with `font_path` or `POOPTERM_FONT`.
   the margins in origin mode. DECID (`ESC Z`) answers as primary DA
   does; DECRQDE (`CSI " v`) reports the screen as one page shown whole;
   DECRQUPSS (`CSI & u`) names DEC Supplemental Graphic, the set
-  `ESC ( <` designates; DECREQTPARM (`CSI Ps x`, Ps 0 or 1) reports
+  `ESC ( <` designates (the hardware default; xterm prefers Latin-1),
+  and DECAUPSS (`DCS Ps ! u`) is ignored, as xterm ignores it in UTF-8
+  mode; DECREQTPARM (`CSI Ps x`, Ps 0 or 1) reports
   no parity, eight bits and 38400 baud. DECST8C (`CSI ? 5 W`) puts the
   tab stops back every eight columns.
   `?12` and the DECSCUSR styles make the cursor blink, half a second
