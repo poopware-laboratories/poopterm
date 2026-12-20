@@ -22,9 +22,11 @@ with `font_path` or `POOPTERM_FONT`.
   commits it. Grid changes stay hidden until the commit. A 250 ms timeout prevents
   a broken application from leaving the display frozen. `CSI ? 2026 $ p` queries
   the mode. See the [protocol specification](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md).
-- **Unicode Core / grapheme clusters:** `CSI ? 2027 h/l` is accepted, and
-  `CSI ? 2027 $ p` answers `3` (permanently set), since Poopterm always
-  measures and places UAX #29 grapheme clusters. See the
+- **Unicode Core / grapheme clusters:** not supported. `CSI ? 2027 h/l` is
+  accepted and ignored, and `CSI ? 2027 $ p` answers `4` (permanently
+  reset): widths follow each character as wcwidth counts it (a VS16 emoji
+  stays one cell, a skin-toned one takes four), so a program must not lay
+  out by cluster. See the
   [specification](https://github.com/contour-terminal/terminal-unicode-core).
 - **Dark and light themes:** `CSI ? 996 n` answers `CSI ? 997 ; 1 n` for a
   dark default background or `; 2 n` for a light one. With `CSI ? 2031 h`
@@ -243,8 +245,10 @@ with `font_path` or `POOPTERM_FONT`.
   XTWINOPS reports sizes in cells and pixels (`CSI 14/16/18/19 t`),
   XTSMGRAPHICS (`CSI ? Pi ; Pa ; Pv S`) reports the Sixel color-register
   count (1) and geometry (2) and refuses changes, and XTQALLOWED (OSC 60)
-  names the optional categories that are allowed, with OSC 61/62 answering
-  for their sub-operations. Font operations are not among them. The cursor
+  names the optional categories that are allowed. OSC 61 answers an empty
+  list (nothing can be disallowed), and OSC 62 names the implemented
+  subcategories with the keywords of xterm's matching `disallowed*`
+  resources (`allowTitleOps` has none). Font operations are not among them. The cursor
   position (`CSI 6 n`, and DECXCPR `CSI ? 6 n` with its page) counts from
   the margins in origin mode.
   `?12` and the DECSCUSR styles make the cursor blink, half a second

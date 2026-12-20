@@ -34,8 +34,9 @@ impl StoredModes {
 const PERMANENT_ANSI: [u16; 12] = [1, 5, 7, 10, 11, 13, 14, 15, 16, 17, 18, 19];
 
 /// DEC private modes DECRQM reports as permanently reset: DECHCCM (?60),
-/// which only matters with horizontal scrolling.
-const PERMANENT_DEC: [u16; 1] = [60];
+/// which only matters with horizontal scrolling, and grapheme clustering
+/// (?2027): widths follow each character, not the cluster.
+const PERMANENT_DEC: [u16; 2] = [60, 2027];
 
 /// A DECRQM status: 0 unrecognized, 1 set, 2 reset, 3 permanently set
 /// and 4 permanently reset.
@@ -46,12 +47,6 @@ pub(super) fn mode_status(state: Option<bool>, permanent: bool) -> u8 {
 		Some(false) => 2,
 		None => 0,
 	}
-}
-
-/// Whether DECRQM reports `mode` as permanently set: grapheme clustering
-/// (`?2027`) is always on in Poopterm.
-pub(super) fn permanently_set(mode: u16, private: bool) -> bool {
-	private && mode == 2027
 }
 
 /// Whether DECRQM reports `mode` as permanently reset.

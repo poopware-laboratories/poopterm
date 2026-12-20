@@ -1,4 +1,5 @@
-//! Private modes 2027 (grapheme clusters) and 2048 (in-band resizes).
+//! Private modes 2027 (grapheme clusters, not supported) and 2048
+//! (in-band resizes).
 
 use crate::{
 	parser::Parser,
@@ -22,19 +23,29 @@ fn replies(term: &mut Term) -> Vec<String> {
 }
 
 #[test]
-fn grapheme_clustering_is_permanently_set() -> Result<(), &'static str> {
+fn grapheme_clustering_is_permanently_reset() -> Result<(), &'static str> {
 	let mut t = terminal();
-	feed(&mut t, "\x1b[?2027$p");
-	if replies(&mut t) != ["\x1b[?2027;3$y"] {
-		return Err("Poopterm always clusters, so DECRQM says permanently set");
+	for sequence in ["", "\x1b[?2027h", "\x1b[?2027l"] {
+		feed(&mut t, sequence);
+		feed(&mut t, "\x1b[?2027$p");
+		if replies(&mut t) != ["\x1b[?2027;4$y"] {
+			return Err("widths follow wcwidth, so DECRQM says permanently reset");
+		}
 	}
-	feed(&mut t, "\x1b[?2027h\x1b[?2027$p");
-	if replies(&mut t) != ["\x1b[?2027;3$y"] {
-		return Err("setting it changes nothing");
-	}
-	feed(&mut t, "\x1b[?2027l\x1b[?2027$p");
-	if replies(&mut t) != ["\x1b[?2027;3$y"] {
-		return Err("resetting it changes nothing either");
+	Ok(())
+}
+
+#[test]
+fn setting_2027_leaves_widths_per_character() -> Result<(), &'static str> {
+	// What a program that saw 2027 answered set would get wrong: a VS16
+	// heart and a toned thumb are two cells as clusters.
+	for (text, columns) in [("\u{2764}\u{fe0f}", 1), ("\u{1f44d}\u{1f3fd}", 4)] {
+		let mut t = terminal();
+		feed(&mut t, "\x1b[?2027h");
+		feed(&mut t, text);
+		if t.cx != columns {
+			return Err("each character keeps its own width");
+		}
 	}
 	Ok(())
 }
@@ -154,9 +165,9 @@ fn a_hard_reset_turns_the_new_modes_off() -> Result<(), &'static str> {
 			"\x1b[?2048;2$y",
 			"\x1b[?2031;2$y",
 			"\x1b[?5522;2$y",
-			"\x1b[?2027;3$y",
+			"\x1b[?2027;4$y",
 		] {
-		return Err("RIS resets the settable modes and keeps 2027 permanent");
+		return Err("RIS resets the settable modes and keeps 2027 permanently reset");
 	}
 	Ok(())
 }

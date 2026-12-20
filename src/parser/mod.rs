@@ -241,11 +241,7 @@ impl Term {
 				} else {
 					self.private_mode(mode)
 				};
-				let status = if modes::permanently_set(mode, true) {
-					3
-				} else {
-					modes::mode_status(state, modes::permanently_reset(mode, true))
-				};
+				let status = modes::mode_status(state, modes::permanently_reset(mode, true));
 				self.reply(format!("\x1b[?{mode};{status}$y").into_bytes());
 			}
 			return;

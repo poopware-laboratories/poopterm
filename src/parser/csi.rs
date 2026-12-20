@@ -215,8 +215,8 @@ impl Term {
 						}
 					}
 					2004 => self.bracketed_paste = enabled,
-					// Grapheme clustering is always on; 2027 is accepted and
-					// DECRQM reports it permanently set.
+					// Grapheme clustering is not supported: 2027 is accepted
+					// and DECRQM reports it permanently reset.
 					2027 => {}
 					2031 => self.theme_reports = enabled,
 					2048 => {
@@ -522,7 +522,7 @@ impl Term {
 			2004 => self.bracketed_paste,
 			69 => self.lr_margin_mode,
 			42 => self.national_mode,
-			2027 => true,
+			2027 => false,
 			2031 => self.theme_reports,
 			2048 => self.in_band_resize,
 			5522 => self.paste_events,
