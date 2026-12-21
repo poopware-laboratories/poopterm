@@ -4,6 +4,12 @@
 use crate::fuzzing;
 use std::{fs, path::Path};
 
+/// A path from the repository root, whatever directory the test runs in
+/// (Nix runs the suite from an unpacked copy).
+fn repo(path: &str) -> std::path::PathBuf {
+	Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
+}
+
 /// Every seed of a target's corpus, run through the target's own check.
 fn seeds(target: &str, check: fn(&[u8])) {
 	let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -64,7 +70,8 @@ fn the_sixel_corpus_decodes_within_its_limits() {
 /// without the seeds that make its first run meaningful.
 #[test]
 fn every_fuzz_target_has_a_corpus() {
-	let manifest = fs::read_to_string("fuzz/Cargo.toml").expect("the fuzz crate has a manifest");
+	let manifest =
+		fs::read_to_string(repo("fuzz/Cargo.toml")).expect("the fuzz crate has a manifest");
 	let targets = manifest
 		.lines()
 		.filter_map(|line| line.strip_prefix("name = \""))
@@ -110,7 +117,7 @@ fn a_damaged_checksum_is_refused_by_the_real_decoder() {
 /// the fuzzer silently ignore the whole file.
 #[test]
 fn the_vt_dictionary_is_well_formed() {
-	let dict = fs::read_to_string("fuzz/vt.dict").expect("the dictionary is readable");
+	let dict = fs::read_to_string(repo("fuzz/vt.dict")).expect("the dictionary is readable");
 	let mut tokens = 0;
 	for (index, line) in dict.lines().enumerate() {
 		let line = line.trim();
@@ -132,14 +139,15 @@ fn the_vt_dictionary_is_well_formed() {
 #[test]
 fn the_fuzz_workflow_runs_every_target() {
 	let workflow =
-		fs::read_to_string(".github/workflows/fuzz.yml").expect("the fuzz workflow is readable");
+		fs::read_to_string(repo(".github/workflows/fuzz.yml")).expect("the fuzz workflow is readable");
 	let matrix = workflow
 		.lines()
 		.find_map(|line| line.trim().strip_prefix("target: ["))
 		.and_then(|rest| rest.split(']').next())
 		.expect("the workflow has a target matrix");
 	let listed: Vec<&str> = matrix.split(',').map(str::trim).collect();
-	let manifest = fs::read_to_string("fuzz/Cargo.toml").expect("the fuzz crate has a manifest");
+	let manifest =
+		fs::read_to_string(repo("fuzz/Cargo.toml")).expect("the fuzz crate has a manifest");
 	let defined: Vec<&str> = manifest
 		.lines()
 		.filter_map(|line| line.strip_prefix("name = \""))
@@ -156,10 +164,11 @@ fn the_fuzz_workflow_runs_every_target() {
 /// plain dependency of the release binary.
 #[test]
 fn the_fuzz_crate_uses_the_product_facade() {
-	let manifest = fs::read_to_string("fuzz/Cargo.toml").expect("the fuzz crate has a manifest");
+	let manifest =
+		fs::read_to_string(repo("fuzz/Cargo.toml")).expect("the fuzz crate has a manifest");
 	assert!(manifest.contains("features = [\"fuzzing\"]"));
 	assert!(manifest.contains("path = \"..\""));
-	let product = fs::read_to_string("Cargo.toml").expect("the product has a manifest");
+	let product = fs::read_to_string(repo("Cargo.toml")).expect("the product has a manifest");
 	assert!(product.contains("fuzzing = [\"dep:vte\"]"));
 }
 
