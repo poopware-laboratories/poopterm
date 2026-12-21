@@ -49,7 +49,8 @@ it wraps, so a call given the wrong kind of handle does not compile.
   opened at run time among them). Each has one
   `#[allow(unsafe_code)]` on its `mod` line.
 - **Files with operating-system or library calls:** `allocator`,
-  `app/gpu`, `app/blur`, `app/wayland`, `cpu_baseline`, `objc`, `about_menu`,
+  `app/gpu`, `app/blur`, `app/wayland`, `app/x11`, `cpu_baseline`, `objc`,
+  `about_menu`,
   `platform`, `mac_window`, `ios_keyboard`, `ios_scene`, `ios_photos`, `ios_paths`,
   `ios_window`, `ios_jit` and `pkg/download`. Each starts with `#![allow(unsafe_code)]`
   and a comment.
@@ -297,6 +298,7 @@ Core Graphics frameworks from the system.
 | `protocols.rs` | No `unsafe` blocks: builds the `wl_interface` tables libwayland reads for the blur protocols | `#[repr(C)]` as wayland-util.h declares `wl_message` and `wl_interface`, leaked so they outlive every proxy; every message has a `types` array as long as its longest signature. |
 | `app/blur.rs` | `Compositor::open` and `on`, making blur for a window's handles | `on` is an `unsafe fn` with `Blur::new`'s contract. `open` passes the winit window's own handles from the UI thread; the `App` holds the result in a field declared before the window, so it is dropped first. |
 | `app/wayland.rs` | `open_for` and `open`, making a presenter for a window's `wl_display` and `wl_surface` | `open` is an `unsafe fn` with `Presenter::new`'s contract. `open_for` passes the winit window's own handles, from the UI thread, which alone draws; the window's `Software` holds the presenter in its sink, declared before a clone of the window's `Arc`, so the presenter goes before the window and its connection. |
+| `app/x11.rs` | `open_for` and `open`, making a presenter for a window's Xlib display and window id | `open` is an `unsafe fn` with `Presenter::new`'s contract. `open_for` passes the winit window's own handles, from the UI thread, which alone draws; the window's `Software` holds the presenter in its sink, declared before a clone of the window's `Arc`, so the presenter goes before the window and its display. Tested against the fake libxcb (`app/x11_tests.rs`). |
 
 The pool and the rows each frame copies are pure and unit-tested;
 `fake_tests.rs` is a fake libwayland and compositor that checks each request
