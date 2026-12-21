@@ -414,8 +414,9 @@ x = 8.
   - [x] Choose decorations (`decorations` key): our own where the compositor
     offers no xdg-decoration (GNOME) and the horizontal header is shown;
     read `button-layout` from the settings portal.
-  - [ ] Follow `SettingChanged` from the portal, so a new `button-layout`
-    applies without a restart.
+  - [x] Follow `SettingChanged` from the portal, so a new `button-layout`
+    applies without a restart (`portal::watch_button_layout`, tested against
+    a private bus in `src/portal_tests.rs`).
   - [ ] Client decorations with vertical or hidden tabs: a slim title row
     to hold the buttons, so `auto` can use them there too.
 

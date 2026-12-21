@@ -14,7 +14,7 @@ use crate::{
 		test_bus::TestBus,
 		wire::Value,
 	},
-	portal::{button_layout, read_button_layout, reply_text},
+	portal::{button_layout, changed_button_layout, reply_text, watch_button_layout},
 	ui::window_controls::{ButtonLayout, WindowButton::*},
 };
 
@@ -168,7 +168,7 @@ fn the_reader_thread_hands_over_the_desktops_layout() {
 	};
 	let _seen = portal(&bus, |_| Some(Some(variant(text(":close")))));
 	let (tx, rx) = mpsc::channel();
-	read_button_layout(
+	watch_button_layout(
 		Some(bus.address.clone()),
 		Duration::from_secs(5),
 		ButtonLayout::for_desktop("KDE"),
@@ -185,7 +185,7 @@ fn the_reader_thread_falls_back_when_the_portal_cannot_say() {
 	};
 	let _seen = portal(&bus, |_| Some(None));
 	let (tx, rx) = mpsc::channel();
-	read_button_layout(
+	watch_button_layout(
 		Some(bus.address.clone()),
 		Duration::from_secs(5),
 		ButtonLayout::for_desktop("KDE"),
@@ -199,7 +199,7 @@ fn the_reader_thread_falls_back_when_the_portal_cannot_say() {
 fn the_reader_thread_falls_back_without_a_bus() {
 	let (tx, rx) = mpsc::channel();
 	let nowhere = "unix:path=/nonexistent/poopterm/bus".to_owned();
-	read_button_layout(
+	watch_button_layout(
 		Some(nowhere),
 		Duration::from_secs(5),
 		ButtonLayout::for_desktop("GNOME"),
@@ -217,7 +217,7 @@ fn a_portal_that_never_answers_times_out_into_the_fallback() {
 	let _seen = portal(&bus, |_| None);
 	let (tx, rx) = mpsc::channel();
 	let started = Instant::now();
-	read_button_layout(
+	watch_button_layout(
 		Some(bus.address.clone()),
 		Duration::from_millis(200),
 		ButtonLayout::fallback(),
@@ -252,12 +252,17 @@ fn a_desktop_that_asks_for_no_buttons_gets_none() {
 }
 
 #[test]
-fn a_zero_timeout_is_refused_by_the_socket_and_waits_instead() {
+fn a_zero_timeout_clears_an_earlier_one() {
 	let Some(bus) = TestBus::start() else {
 		return;
 	};
-	let _seen = portal(&bus, |_| Some(Some(variant(text("close:")))));
+	// Slow enough that the one-millisecond timeout below would fire.
+	let _seen = portal(&bus, |_| {
+		thread::sleep(Duration::from_millis(100));
+		Some(Some(variant(text("close:"))))
+	});
 	let mut client = Connection::connect(&bus.address, None).unwrap();
+	client.set_timeout(Duration::from_millis(1));
 	client.set_timeout(Duration::ZERO);
 	let layout = button_layout(&mut client).unwrap();
 	assert_eq!(layout.left, [Close]);
@@ -301,4 +306,188 @@ fn only_the_layout_reply_counts_when_other_messages_arrive_first() {
 	let mut client = Connection::connect(&bus.address, None).unwrap();
 	let layout = button_layout(&mut client).unwrap();
 	assert_eq!((layout.left, layout.right), (vec![], vec![Minimize, Close]));
+}
+
+#[test]
+fn the_watcher_follows_setting_changed_signals() {
+	let Some(bus) = TestBus::start() else {
+		return;
+	};
+	let _seen = portal(&bus, |_| Some(Some(variant(text(":close")))));
+	let (tx, rx) = mpsc::channel();
+	watch_button_layout(
+		Some(bus.address.clone()),
+		Duration::from_secs(5),
+		ButtonLayout::fallback(),
+		move |layout| {
+			let _ = tx.send(layout);
+		},
+	);
+	assert_eq!(
+		rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+		ButtonLayout::parse(":close")
+	);
+	// The watcher subscribed before its first report, so this signal lands.
+	let signaler = Connection::connect(&bus.address, None).unwrap();
+	let (mut sender, _) = signaler.split();
+	let signal = changed(
+		"org.gnome.desktop.wm.preferences",
+		"button-layout",
+		text("minimize:close"),
+	);
+	// Another namespace's signal is ignored...
+	send(
+		&mut sender,
+		changed(
+			"org.gnome.desktop.interface",
+			"button-layout",
+			text(":close"),
+		),
+	);
+	// ...and so is another interface's, before the real change.
+	let mut unrelated = changed(
+		"org.gnome.desktop.wm.preferences",
+		"button-layout",
+		text("close:"),
+	);
+	unrelated.interface = Some("org.example.Settings".into());
+	send(&mut sender, unrelated);
+	send(&mut sender, signal);
+	assert_eq!(
+		rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+		ButtonLayout::parse("minimize:close")
+	);
+	// A second change follows the first.
+	send(
+		&mut sender,
+		changed(
+			"org.gnome.desktop.wm.preferences",
+			"button-layout",
+			text("close:"),
+		),
+	);
+	assert_eq!(
+		rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+		ButtonLayout::parse("close:")
+	);
+}
+
+/// One `SettingChanged` message, as the portal sends it.
+fn changed(namespace: &str, key: &str, value: Value) -> Message {
+	let mut message = Message::method_call(
+		"",
+		"/org/freedesktop/portal/desktop",
+		"org.freedesktop.portal.Settings",
+		"SettingChanged",
+	);
+	message.kind = Kind::Signal;
+	message.destination = None;
+	message.body = vec![text(namespace), text(key), variant(value)];
+	message
+}
+
+#[test]
+fn only_the_button_layout_setting_counts() {
+	let namespace = "org.gnome.desktop.wm.preferences";
+	assert_eq!(
+		changed_button_layout(&changed(namespace, "button-layout", text(":close"))),
+		Some(ButtonLayout::parse(":close"))
+	);
+	assert_eq!(
+		changed_button_layout(&changed(
+			"org.gnome.desktop.interface",
+			"button-layout",
+			text(":close")
+		)),
+		None
+	);
+	assert_eq!(
+		changed_button_layout(&changed(namespace, "other", text(":close"))),
+		None
+	);
+	assert_eq!(
+		changed_button_layout(&changed(namespace, "button-layout", Value::U32(1))),
+		None
+	);
+}
+
+#[test]
+fn a_setting_changed_signal_is_the_only_message_that_counts() {
+	let namespace = "org.gnome.desktop.wm.preferences";
+	let signal = || changed(namespace, "button-layout", text(":close"));
+	assert!(changed_button_layout(&signal()).is_some());
+	let mut call = signal();
+	call.kind = Kind::MethodCall;
+	assert_eq!(changed_button_layout(&call), None);
+	let mut other_interface = signal();
+	other_interface.interface = Some("org.example.Settings".into());
+	assert_eq!(changed_button_layout(&other_interface), None);
+	let mut other_path = signal();
+	other_path.path = Some("/org/example".into());
+	assert_eq!(changed_button_layout(&other_path), None);
+	let mut other_member = signal();
+	other_member.member = Some("OtherChanged".into());
+	assert_eq!(changed_button_layout(&other_member), None);
+	let mut no_path = signal();
+	no_path.path = None;
+	assert_eq!(changed_button_layout(&no_path), None);
+	let mut no_member = signal();
+	no_member.member = None;
+	assert_eq!(changed_button_layout(&no_member), None);
+	let mut no_interface = signal();
+	no_interface.interface = None;
+	assert_eq!(changed_button_layout(&no_interface), None);
+}
+
+#[test]
+fn a_value_may_be_in_a_second_variant_but_not_a_third() {
+	let namespace = "org.gnome.desktop.wm.preferences";
+	let nested = changed(namespace, "button-layout", variant(text(":close")));
+	assert_eq!(
+		changed_button_layout(&nested),
+		Some(ButtonLayout::parse(":close"))
+	);
+	let too_deep = changed(namespace, "button-layout", variant(variant(text(":close"))));
+	assert_eq!(changed_button_layout(&too_deep), None);
+}
+
+#[test]
+fn a_signal_without_a_value_or_with_no_buttons_is_handled() {
+	let mut message = changed(
+		"org.gnome.desktop.wm.preferences",
+		"button-layout",
+		text(""),
+	);
+	assert_eq!(
+		changed_button_layout(&message),
+		Some(ButtonLayout::default())
+	);
+	message.body.truncate(2);
+	assert_eq!(changed_button_layout(&message), None);
+	message.body.clear();
+	assert_eq!(changed_button_layout(&message), None);
+}
+
+#[test]
+fn the_watcher_ends_when_the_bus_goes_away() {
+	let Some(bus) = TestBus::start() else {
+		return;
+	};
+	let _seen = portal(&bus, |_| Some(Some(variant(text(":close")))));
+	let (tx, rx) = mpsc::channel();
+	watch_button_layout(
+		Some(bus.address.clone()),
+		Duration::from_secs(5),
+		ButtonLayout::fallback(),
+		move |layout| {
+			let _ = tx.send(layout);
+		},
+	);
+	assert_eq!(
+		rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+		ButtonLayout::parse(":close")
+	);
+	drop(bus);
+	// The bus is gone, so no report follows, and the thread ends on the EOF.
+	assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
 }
