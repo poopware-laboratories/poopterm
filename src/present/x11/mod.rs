@@ -12,6 +12,8 @@ pub(crate) mod client;
 mod client_tests;
 #[cfg(test)]
 mod fake_tests;
+#[cfg(test)]
+pub(crate) mod outside_tests;
 pub(crate) mod presenter;
 #[cfg(test)]
 mod presenter_buffers_tests;

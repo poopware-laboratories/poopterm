@@ -3,7 +3,8 @@
 Poopterm is one process with a UI thread plus three threads per tab (PTY
 reader, parser, PTY writer). The grid is drawn on the GPU where Vulkan can
 draw in the window, and everything else on the CPU, shown through our own
-`wl_shm` presenter on Wayland and through softbuffer elsewhere.
+`wl_shm` presenter on Wayland and our own X11 presenter (MIT-SHM, else
+`PutImage`), with softbuffer only on macOS.
 
 ## Data flow
 
@@ -21,7 +22,7 @@ flowchart LR
 	winit([winit events]) --> app[App<br/>UI thread]
 	app -- input encoders --> writer
 	app -- "lock briefly: state, Frame" --> term
-	app --> pacer[FramePacer] --> draw["draw: Frame → damage → canvas"] --> sb(["wl_shm presenter / softbuffer"])
+	app --> pacer[FramePacer] --> draw["draw: Frame → damage → canvas"] --> sb(["wl_shm / X11 presenter / softbuffer"])
 ```
 
 1. **Reading.** `pty::spawn_session` starts a reader thread that appends each

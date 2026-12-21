@@ -139,6 +139,11 @@ impl Presenter {
 		self.shared.is_some()
 	}
 
+	/// Whether the window's 32-bit visual shows the alpha in our pixels.
+	pub(crate) fn translucent(&self) -> bool {
+		self.target.depth == 32
+	}
+
 	/// Shows `pixels`, rows of `size[0]` pixels, `size[1]` of them, in the
 	/// window: the whole frame, of which only `bands` of pixel rows
 	/// changed since the last, or all.

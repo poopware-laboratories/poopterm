@@ -91,6 +91,8 @@ mod tabs;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod wayland;
 mod window_pointer;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod x11;
 
 use std::{error::Error, num::NonZeroU32, path::PathBuf, sync::Arc};
 
