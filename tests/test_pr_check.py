@@ -512,6 +512,16 @@ class Main(unittest.TestCase):
             self.git(root, 'commit', '-qam', 'feat: add b')
             self.assertEqual(self.run_check(root, 'feat: add b'), 0)
 
+    def test_a_non_utf8_file_in_the_diff_does_not_crash(self):
+        directory, root = self.repository()
+        with directory:
+            self.git(root, 'switch', '-q', '-c', 'work')
+            (root / 'assets').mkdir()
+            (root / 'assets/corpus-seed').write_bytes(b'\x80\xff\n')
+            self.git(root, 'add', '.')
+            self.git(root, 'commit', '-q', '-m', 'feat: add a seed')
+            self.assertEqual(self.run_check(root, 'feat: add a seed'), 0)
+
     def test_an_untested_change_fails(self):
         directory, root = self.repository()
         with directory:

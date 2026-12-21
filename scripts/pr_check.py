@@ -183,7 +183,10 @@ def main(argv, cwd=None):
     args = parser.parse_args(argv)
 
     def git(*a):
-        return subprocess.run(['git', *a], cwd=cwd, check=True, capture_output=True, text=True).stdout
+        # A seed or asset may not be UTF-8; the paths and hunk headers still are.
+        return subprocess.run(
+            ['git', *a], cwd=cwd, check=True, capture_output=True, text=True, errors='replace'
+        ).stdout
 
     diff = git('diff', '--unified=0', '--no-color', f'{args.base}...HEAD')
     root = Path(git('rev-parse', '--show-toplevel').strip())
