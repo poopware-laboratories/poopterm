@@ -964,3 +964,29 @@ fn a_shell_gets_the_systems_huge_pages_though_the_terminal_has_none() {
 	let fields: Vec<&str> = shell.split_whitespace().collect();
 	assert_eq!(fields, ["THP_enabled:", "1"]);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_directory_that_is_not_a_cgroup_falls_back_to_forking() {
+	let cgroup: OwnedFd = File::open(std::env::temp_dir()).unwrap().into();
+	let command = Command::new("sh").arg("-c").arg("printf ok");
+	let (pair, (child, joined)) = crate::busy_tests::retry_busy(|| {
+		let pair = pty();
+		spawn_with(&command, &pair.slave, Some(&cgroup)).map(|spawned| (pair, spawned))
+	})
+	.unwrap();
+	let (output, exit) = collect(pair, child);
+	assert_eq!((output.as_str(), exit), ("ok", Exit::Code(0)));
+	assert!(!joined, "a plain directory is not a cgroup");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn without_a_cgroup_a_shell_is_forked_as_before() {
+	let pair = pty();
+	let command = Command::new("sh").arg("-c").arg("printf ok");
+	let (child, joined) = spawn_with(&command, &pair.slave, None).unwrap();
+	let (output, exit) = collect(pair, child);
+	assert_eq!((output.as_str(), exit), ("ok", Exit::Code(0)));
+	assert!(!joined);
+}
