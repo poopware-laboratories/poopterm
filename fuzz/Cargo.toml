@@ -1,0 +1,78 @@
+# A dev-only fuzz crate: not a dependency of the product, not built by
+# pull-request CI. It depends on the product library with the `fuzzing`
+# feature, whose facade asserts the postconditions for the emulation core.
+# Run a target with:
+#
+#   cargo fuzz run tokenizer -- -max_total_time=60
+#
+[package]
+name = "poopterm-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Keep this crate out of any enclosing workspace.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+poopterm = { path = "..", features = ["fuzzing"] }
+
+[[bin]]
+name = "tokenizer"
+path = "fuzz_targets/tokenizer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "terminal"
+path = "fuzz_targets/terminal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "strings"
+path = "fuzz_targets/strings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dispatch"
+path = "fuzz_targets/dispatch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inflate"
+path = "fuzz_targets/inflate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "png"
+path = "fuzz_targets/png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gif"
+path = "fuzz_targets/gif.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sixel"
+path = "fuzz_targets/sixel.rs"
+test = false
+doc = false
+bench = false

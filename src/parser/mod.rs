@@ -64,7 +64,7 @@ use params::ParamList;
 /// Stateful parser for one PTY stream. Keep it beside `Term` in a session so
 /// escape sequences and UTF-8 characters split across reads remain intact.
 #[derive(Default)]
-pub(crate) struct Parser(vt::Parser);
+pub(crate) struct Parser(pub(crate) vt::Parser);
 
 impl Parser {
 	pub(crate) fn new() -> Self {

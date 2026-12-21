@@ -59,6 +59,7 @@ of the module as `#[cfg(test)] mod name_tests;`. The larger suites:
 | `src/render/glyph_clusters*_tests.rs`, `cell_joins*_tests.rs`, `glyphs_fallback_tests.rs` | Emoji sequences drawn as one glyph, inside one cell and across two (flags, skin tones); which font draws a character, whatever was drawn before. |
 | `src/parser/dispatch_tests.rs` | The x86-64-v3 copies of the tokenizer and printer against the baseline ones. |
 | `src/dbus/*_tests.rs` | The D-Bus wire format and a private `dbus-daemon`. |
+| `src/fuzzing_tests.rs` | The tracked fuzz seeds through the same checks the `fuzz/` targets run. |
 
 ## Oracles and mutation checks
 
@@ -91,6 +92,34 @@ slot keeps its bytes, and fails only under optimization:
 RUSTFLAGS=-Zsanitizer=address ASAN_OPTIONS=detect_leaks=0 CARGO_TARGET_DIR=target/asan \
 	cargo test --target x86_64-unknown-linux-gnu
 ```
+
+## Fuzzing
+
+The parsers of untrusted input have coverage-guided `cargo-fuzz` targets in
+`fuzz/`, all driven through the hidden `poopterm::fuzzing` facade, which is
+compiled only with the `fuzzing` feature that only the fuzz crate turns on:
+
+| Target | What it checks |
+|--------|----------------|
+| `tokenizer` | `vt::Parser` against vte 0.15: the same events, whole and split at every byte for short inputs. |
+| `terminal` | `Term` on arbitrary streams, whole and a byte at a time, resizing as it goes: no panic, cursor, rows and frame in bounds. |
+| `strings` | OSC, DCS, APC and Sixel payloads through the string parsers. |
+| `dispatch` | The x86-64-v3 tokenizer and printer against the baseline copies. |
+| `inflate` | Our inflate against `miniz_oxide`'s body, refusing whatever it refuses. |
+| `png`, `gif`, `sixel` | The image decoders on arbitrary bytes, within their limits. |
+
+```sh
+cd fuzz
+cargo fuzz run tokenizer                 # needs: cargo install cargo-fuzz
+cargo fuzz run terminal -- -max_total_time=60 -dict=vt.dict
+```
+
+The seed corpus is tracked under `fuzz/corpus/<target>/`; the coverage
+entries a run generates are not committed. The weekly `fuzz.yml` workflow
+runs every target for ten minutes. A crash artifact belongs in the corpus
+with the fix. `cargo test` runs the tracked seeds through the same checks
+(`src/fuzzing_tests.rs`), so a seed that disagrees with its oracle or breaks
+an invariant fails pull requests, and the targets cannot rot unnoticed.
 
 ## Writing emulation tests
 

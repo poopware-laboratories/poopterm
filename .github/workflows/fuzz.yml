@@ -1,0 +1,68 @@
+name: Fuzz
+
+# Coverage-guided fuzzing of every parser of untrusted input: the tokenizer
+# against vte, the terminal model, the image decoders and inflate. Weekly
+# rather than per pull request, so pull-request CI stays fast; `cargo test`
+# runs the tracked seed corpus on every pull request instead. A crash here
+# is a bug: take the artifact, add it to fuzz/corpus/<target>/, and fix it.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds to fuzz each target
+        default: "600"
+
+permissions:
+  contents: read
+
+# One run at a time; a scheduled run and a manual one share the group.
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [tokenizer, terminal, strings, dispatch, inflate, png, gif, sixel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes: keep the token out of .git/config.
+          persist-credentials: false
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            fuzz/target
+          key: fuzz-${{ matrix.target }}-${{ hashFiles('fuzz/Cargo.lock') }}
+          restore-keys: fuzz-${{ matrix.target }}-
+
+      - name: Fuzz ${{ matrix.target }}
+        working-directory: fuzz
+        env:
+          SECONDS_PER_TARGET: ${{ github.event.inputs.seconds || '600' }}
+        run: |
+          cargo fuzz run "${{ matrix.target }}" -- \
+            -max_total_time="$SECONDS_PER_TARGET" \
+            -rss_limit_mb=2048 \
+            -dict=vt.dict
+
+      - name: Keep the input that crashed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
