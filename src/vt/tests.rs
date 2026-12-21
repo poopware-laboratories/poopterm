@@ -1,6 +1,5 @@
 //! Differential tests: the parser must produce the same events as vte 0.15
 //! for any byte stream, however it is split into reads.
-use super::Parser;
 use super::oracle_tests::{Event, Recorder, check, check_with, ours};
 use crate::bench::corpus::Rng;
 
@@ -279,6 +278,7 @@ fn oversized_osc_strings_are_dropped() {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn the_v3_variant_reports_the_same_events_as_the_baseline() {
+	use super::Parser;
 	let Some(cpu) = crate::cpu::V3::detect() else {
 		return;
 	};
