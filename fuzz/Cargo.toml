@@ -76,3 +76,17 @@ path = "fuzz_targets/sixel.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "dbus"
+path = "fuzz_targets/dbus.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "font"
+path = "fuzz_targets/font.rs"
+test = false
+doc = false
+bench = false

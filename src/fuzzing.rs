@@ -246,3 +246,46 @@ pub fn sixel_stream(data: &[u8]) {
 		bitmap_invariants(&bitmap, 16 * 1024 * 1024);
 	}
 }
+
+/// The D-Bus wire decoder on arbitrary bytes: no panic, and no more values
+/// than the input could hold.
+#[cfg(not(target_os = "macos"))]
+pub fn dbus_message(data: &[u8]) {
+	if let Ok(message) = crate::dbus::message::Message::decode(data) {
+		assert!(
+			message.body.len() <= data.len(),
+			"more body values than bytes"
+		);
+	}
+}
+
+/// macOS has no D-Bus client (see `src/dbus`), so the target is a no-op
+/// there; the fuzz workflow runs on Linux.
+#[cfg(target_os = "macos")]
+pub fn dbus_message(_data: &[u8]) {}
+
+/// Our font parser and rasterizer on arbitrary bytes: no panic, and every
+/// bitmap keeps its pixel buffer consistent with its size.
+pub fn font(data: &[u8]) {
+	use crate::fonts::Font;
+	let Ok(font) = Font::from_bytes(data.to_vec(), 0) else {
+		return;
+	};
+	for ch in ['A', 'é', '漢', '🙂', '\u{0}'] {
+		for px in [4.0, 12.0, 64.0] {
+			let (metrics, coverage) = font.rasterize(ch, px);
+			assert_eq!(
+				coverage.len(),
+				metrics.width * metrics.height,
+				"rasterize {ch:?} at {px}"
+			);
+			if let Some((metrics, pixels)) = font.rasterize_color(ch, px) {
+				assert_eq!(
+					pixels.len(),
+					metrics.width * metrics.height,
+					"color {ch:?} at {px}"
+				);
+			}
+		}
+	}
+}

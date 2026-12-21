@@ -78,7 +78,7 @@ fn every_fuzz_target_has_a_corpus() {
 		assert!(dir.is_dir(), "the fuzz target {target} has a corpus");
 		seen += 1;
 	}
-	assert!(seen >= 8, "all fuzz targets were found");
+	assert!(seen >= 10, "all fuzz targets were found");
 }
 
 /// The terminal stream must survive every byte value, including the C1
@@ -161,4 +161,15 @@ fn the_fuzz_crate_uses_the_product_facade() {
 	assert!(manifest.contains("path = \"..\""));
 	let product = fs::read_to_string("Cargo.toml").expect("the product has a manifest");
 	assert!(product.contains("fuzzing = [\"dep:vte\"]"));
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_dbus_corpus_decodes_without_panicking() {
+	seeds("dbus", fuzzing::dbus_message);
+}
+
+#[test]
+fn the_font_corpus_parses_and_rasterizes() {
+	seeds("font", fuzzing::font);
 }

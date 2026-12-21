@@ -107,6 +107,8 @@ compiled only with the `fuzzing` feature that only the fuzz crate turns on:
 | `dispatch` | The x86-64-v3 tokenizer and printer against the baseline copies. |
 | `inflate` | Our inflate against `miniz_oxide`'s body, refusing whatever it refuses. |
 | `png`, `gif`, `sixel` | The image decoders on arbitrary bytes, within their limits. |
+| `dbus` | The D-Bus wire decoder on arbitrary bytes (Linux and FreeBSD). |
+| `font` | Our font parser and rasterizer on arbitrary bytes. |
 
 ```sh
 cd fuzz

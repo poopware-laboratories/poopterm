@@ -98,3 +98,18 @@
 "!10~"
 "$q"
 "$r"
+# Font containers and tables.
+"\x00\x01\x00\x00"
+"OTTO"
+"ttcf"
+"true"
+"glyf"
+"CFF "
+"head"
+"cmap"
+"hhea"
+# D-Bus message headers (little and big endian).
+"l\x01\x00\x01"
+"B\x01\x00\x01"
+"\x00\x00\x00\x00"
+"\xff\xff"
