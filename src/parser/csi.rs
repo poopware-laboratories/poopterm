@@ -1,7 +1,7 @@
 //! Control Sequence Introducer (`CSI`) dispatch: cursor, erase, scroll and modes.
 use super::params::ParamList;
 use crate::input::mouse::MouseEncoding;
-use crate::term::{Charsets, CursorShape, Term};
+use crate::term::{Charsets, CursorShape, Term, default_tab_stop};
 
 impl Term {
 	#[inline(always)]
@@ -17,6 +17,10 @@ impl Term {
 		}
 		let private = intermediates == b"?";
 		if !intermediates.is_empty() && !private {
+			if action == 'q' && intermediates == b"> " {
+				self.apply_multiple_cursors(params);
+				return;
+			}
 			if action == 'u' && matches!(intermediates, b"=" | b">" | b"<") {
 				self.kitty_keyboard_flags(params, intermediates[0]);
 				return;
@@ -74,10 +78,26 @@ impl Term {
 				(b">", 'q') => {
 					self.reply(format!("\x1bP>|poopterm {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes())
 				}
+				// XTSMPOINTER and XTSHIFTESCAPE. No parameter reads as 0, which
+				// the tokenizer cannot tell apart.
+				(b">", 'p' | 's') => match (action, params.get(0).map_or(0, |p| p[0])) {
+					('p', mode @ 0..=3) => self.pointer_mode = mode as u8,
+					('s', escape @ 0..=1) => self.shift_selects = escape == 0,
+					_ => {}
+				},
+				(b">", 'e') => self.set_margin_options(params.iter().filter_map(|p| p.first().copied())),
 				// DECSTR
 				(b"!", 'p') => self.soft_reset(),
 				// XTMODKEYS: a resource (with an optional mask subparameter)
 				// and its value; no parameters reset them all.
+				// XTQFMTKEYS queries each named format resource.
+				(b">", 'g') => {
+					for index in params.iter().filter_map(|p| p.first().copied()) {
+						if let Some(reply) = self.key_options.format_reply(index) {
+							self.reply(reply.into_bytes());
+						}
+					}
+				}
 				(b">", 'm') => match params.get(0) {
 					Some(resource) if !params.is_default() => {
 						let value = params.get(1).and_then(|p| p.first().copied());
@@ -112,6 +132,15 @@ impl Term {
 					}
 				}
 				(b"\"", 'p') => self.select_conformance(params),
+				// DECSSDT and DECSASD, from the VT320 on.
+				(b"$", '~') if self.conformance >= 3 => {
+					let kind = params.get(0).and_then(|p| p.first().copied()).unwrap_or(0);
+					self.status_line.select_type(kind, self.cols);
+				}
+				(b"$", '}') if self.conformance >= 3 => {
+					let display = params.get(0).and_then(|p| p.first().copied()).unwrap_or(0);
+					self.status_line.select_display(display);
+				}
 				(b"\"", 'q') => self.set_protection(params.get(0).map_or(0, |p| p[0])),
 				// DECFRA, DECERA, DECSERA, DECCRA, DECCARA and DECRARA edit a
 				// rectangle; DECSACE says how DECCARA and DECRARA read theirs.
@@ -120,8 +149,17 @@ impl Term {
 				(b"$", 'v') => self.copy_rectangle(params),
 				(b"$", 'r' | 't') => self.change_rectangle_attributes(params, action == 't'),
 				(b"*", 'x') => self.select_attribute_extent(params.get(0).map_or(0, |p| p[0])),
-				(b"#", '{') => self.push_sgr(params),
-				(b"#", '}') => self.pop_sgr(),
+				// XTPUSHSGR and XTPOPSGR, with their aliases `# p` and `# q`.
+				(b"#", '{' | 'p') => self.push_sgr(params),
+				(b"#", '}' | 'q') => self.pop_sgr(),
+				(b"#", 'S') => self.report_title_position(),
+				// DECRQDE: the screen is one page, shown whole from its corner.
+				(b"\"", 'v') if self.conformance >= 3 => {
+					let (rows, cols) = (self.rows, self.cols);
+					self.reply(format!("\x1b[{rows};{cols};1;1;1\"w").into_bytes());
+				}
+				// DECRQUPSS: the preferred supplemental set is DEC Supplemental.
+				(b"&", 'u') if self.conformance >= 3 => self.reply(b"\x1bP0!u%5\x1b\\".to_vec()),
 				// XTREPORTSGR: the rendition a rectangle's cells share.
 				(b"#", '|') => self.report_rendition(params),
 				// DECRQPSR: the cursor information or tab stop report.
@@ -135,7 +173,7 @@ impl Term {
 			}
 			return;
 		}
-		if !matches!(action, 'm' | 'n' | 'c' | 'h' | 'l' | 's' | 'u' | 't') {
+		if !matches!(action, 'm' | 'n' | 'c' | 'h' | 'l' | 's' | 'u' | 't' | 'x') {
 			self.wrap_pending = false;
 		}
 
@@ -160,6 +198,7 @@ impl Term {
 					5 => self.reverse_screen = enabled,
 					7 => self.auto_wrap = enabled,
 					45 => self.reverse_wrap = enabled,
+					1045 => self.reverse_wrap_extended = enabled,
 					42 => self.national_mode = enabled,
 					// DECANM: reset enters VT52 mode; only `ESC <` leaves it.
 					2 => self.vt52.on |= !enabled,
@@ -183,7 +222,13 @@ impl Term {
 							self.restore_cursor();
 						}
 					}
-					1049 | 47 | 1047 => self.switch_screen(p, enabled),
+					1049 | 47 | 1047 if self.alternate_screen_allowed => self.switch_screen(p, enabled),
+					1046 => {
+						self.alternate_screen_allowed = enabled;
+						if !enabled && self.primary_screen.is_some() {
+							self.switch_screen(47, false);
+						}
+					}
 					9 | 1000 | 1002 | 1003 => self.mouse_tracking = if enabled { p } else { 0 },
 					1004 => self.focus_reporting = enabled,
 					1007 => self.alternate_scroll = enabled,
@@ -196,6 +241,18 @@ impl Term {
 						}
 					}
 					2004 => self.bracketed_paste = enabled,
+					// Grapheme clustering is not supported: 2027 is accepted
+					// and DECRQM reports it permanently reset.
+					2027 => {}
+					2031 => self.theme_reports = enabled,
+					2048 => {
+						self.in_band_resize = enabled;
+						if enabled {
+							self.report_in_band_resize();
+						}
+					}
+					5522 => self.paste_events = enabled,
+					8452 => self.sixel_cursor_right = enabled,
 					_ if self.stored_modes.set(p, enabled) => {}
 					_ => self
 						.keyboard
@@ -217,12 +274,10 @@ impl Term {
 			return;
 		}
 		// XTQMODKEYS and XTQFMTKEYS.
-		if private && matches!(action, 'm' | 'g') {
-			let options = &self.key_options;
-			let reply = params.get(0).and_then(|p| match action {
-				'm' => options.modify_reply(p[0]),
-				_ => options.format_reply(p[0]),
-			});
+		if private && action == 'm' {
+			let reply = params
+				.get(0)
+				.and_then(|p| self.key_options.modify_reply(p[0]));
 			if let Some(reply) = reply {
 				self.reply(reply.into_bytes());
 			}
@@ -230,7 +285,12 @@ impl Term {
 		}
 		// DECDSR. DECXCPR: the cursor position with its page, which is always 1.
 		if private && action == 'n' {
-			if raw0 == 6 {
+			if raw0 == 996 {
+				let mut report = String::from("\x1b[?997;");
+				report.push(char::from(b'0' + self.color_scheme()));
+				report.push('n');
+				self.reply(report.into_bytes());
+			} else if raw0 == 6 {
 				let (row, col) = self.reported_cursor();
 				self.reply(format!("\x1b[?{row};{col};1R").into_bytes());
 			} else if let Some(reply) = super::dsr::dec_status(raw0, leading[1]) {
@@ -247,12 +307,31 @@ impl Term {
 			return;
 		}
 
+		// XTMARGINS reports as the sequence that would set it.
+		if private && action == 'e' {
+			let mut reply = String::from("\x1b[>");
+			reply.push_str(&self.margin_options.to_string());
+			reply.push('e');
+			self.reply(reply.into_bytes());
+			return;
+		}
+		// XTSMGRAPHICS.
+		if private && action == 'S' {
+			self.graphics_attribute(params);
+			return;
+		}
 		if private {
 			// DECSED and DECSEL: erase in display or line, sparing what
 			// DECSCA protected.
 			match action {
 				'J' => self.selective_erase_display(params.get(0).map_or(0, |p| p[0])),
 				'K' => self.selective_erase_line(params.get(0).map_or(0, |p| p[0])),
+				// DECST8C, from the VT510 on.
+				'W' if raw0 == 5 && self.conformance >= 5 => {
+					for (col, stop) in self.tab_stops.iter_mut().enumerate() {
+						*stop = default_tab_stop(col);
+					}
+				}
 				_ => {}
 			}
 			return;
@@ -346,7 +425,7 @@ impl Term {
 				}
 			}
 			'S' => self.scroll_region_up(p(0, 1)),
-			'T' => self.scroll_region_down(p(0, 1)),
+			'T' | '^' => self.scroll_region_down(p(0, 1)),
 			's' if self.lr_margin_mode && self.conformance >= 4 => {
 				self.set_lr_margins(p(0, 1), p(1, self.cols as u16))
 			}
@@ -434,6 +513,11 @@ impl Term {
 				self.reply(PRIMARY_DA.to_vec());
 			}
 			't' if !private => self.window_op(leading[0], leading[1]),
+			// DECREQTPARM: no parity, 8 bits, 38400 baud, clock multiplier 1.
+			'x' if raw0 <= 1 => {
+				let report = raw0 + 2;
+				self.reply(format!("\x1b[{report};1;1;128;128;1;0x").into_bytes());
+			}
 			'b' => {
 				if let Some(c) = self.last_printed {
 					for _ in 0..p(0, 1).min(self.cols * self.rows) {
@@ -463,9 +547,11 @@ impl Term {
 			5 => self.reverse_screen,
 			7 => self.auto_wrap,
 			45 => self.reverse_wrap,
+			1045 => self.reverse_wrap_extended,
 			25 => self.cursor_visible,
 			12 => self.cursor_blink,
 			47 | 1047 | 1049 => self.primary_screen.is_some(),
+			1046 => self.alternate_screen_allowed,
 			80 => self.sixel_scrolling,
 			9 | 1000 | 1002 | 1003 => self.mouse_tracking == mode,
 			1004 => self.focus_reporting,
@@ -474,6 +560,11 @@ impl Term {
 			2004 => self.bracketed_paste,
 			69 => self.lr_margin_mode,
 			42 => self.national_mode,
+			2027 => false,
+			2031 => self.theme_reports,
+			2048 => self.in_band_resize,
+			5522 => self.paste_events,
+			8452 => self.sixel_cursor_right,
 			2 => !self.vt52.on,
 			3 => self.wide_columns,
 			40 => self.column_switching,
@@ -490,10 +581,10 @@ impl Term {
 }
 
 /// Primary DA: a VT525 (65) with Sixel graphics (4), selective erase (6),
-/// national replacement characters (9), DEC technical characters (15),
+/// soft character sets (7), national replacement characters (9), DEC technical characters (15),
 /// the DEC locator (16), horizontal scrolling (21), ANSI color (22) and
 /// rectangular editing (28), the extensions implemented in full.
-const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;9;15;16;21;22;28c";
+pub(super) const PRIMARY_DA: &[u8] = b"\x1b[?65;4;6;7;9;15;16;21;22;28c";
 
 /// The crate version encoded as `major * 10000 + minor * 100 + patch`.
 pub(crate) fn version_number() -> u32 {
@@ -545,6 +636,8 @@ impl Term {
 	}
 
 	fn soft_reset(&mut self) {
+		// DECSTR and DECSCL return to the main display.
+		self.status_line.select_display(0);
 		self.cursor_visible = true;
 		self.insert_mode = false;
 		self.keyboard_locked = false;

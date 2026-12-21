@@ -156,8 +156,18 @@ pub(crate) fn cases() -> Vec<Case> {
 		padding: true,
 		..Case::new("images and padding".into(), with_images(frame(SAMPLE)))
 	});
+	cases.push(Case::new("soft characters".into(), frame(SOFT)));
 	cases
 }
+
+/// A DECDLD set of a solid glyph and one of 3-pixel checks printed in colors, on
+/// a double-height row and beside an undefined soft character.
+const SOFT: &str = concat!(
+	"\x1bP1;1;0;7;0;2;12;0{ @~~~~~~~/~~~~~~~;",
+	"NwNwNwN/NwNwNwN\x1b\\\x1b( @",
+	"!\x1b[31;44m\"#\x1b[0m\x1b(B ok\r\n",
+	"\x1b#3\x1b( @!\"#\r\n\x1b#4!\"#",
+);
 
 /// `frame` with translucent images under the backgrounds, between them and
 /// the text, and over the text, an opaque one over the last rows, and one

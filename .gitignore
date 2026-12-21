@@ -68,3 +68,8 @@ __pycache__/
 # nix build output links
 /result
 /result-*
+
+# cargo-fuzz crashes, coverage and build output; the seed corpus is tracked
+/fuzz/artifacts/
+/fuzz/coverage/
+/fuzz/target/

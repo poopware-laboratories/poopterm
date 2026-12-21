@@ -38,6 +38,16 @@ impl App {
 		// pr-check: window glue: winit's key presses show a blinking cursor at once
 		self.cursor_blink.restart(std::time::Instant::now());
 		// pr-check: end window glue
+		let (mode, tracking) = {
+			let term = self.active_term();
+			(term.pointer_mode, term.mouse_tracking != 0)
+		};
+		// pr-check: window glue: hides the pointer when the tested PointerHiding says so
+		let visible = self
+			.pointer_hiding
+			.typed(mode, tracking, &event.logical_key);
+		self.show_pointer(visible);
+		// pr-check: end window glue
 		let typed = Typed {
 			repeat: event.repeat,
 			..typed(&event)
@@ -315,13 +325,18 @@ impl App {
 			return;
 		}
 		let flags = self.active_term().keyboard_flags.current();
+		let user_key = {
+			let term = self.active_term();
+			term.user_key(&event.key, self.mods)
+		};
 		let modes = self.key_modes();
 		let kind = if event.repeat {
 			Kind::Repeat
 		} else {
 			Kind::Press
 		};
-		if let Some(bytes) = key_bytes(flags, &event.kitty(self.mods, kind), modes) {
+		if let Some(bytes) = user_key.or_else(|| key_bytes(flags, &event.kitty(self.mods, kind), modes))
+		{
 			self.write_input(&bytes);
 			// Typing means finished work reported in this session was seen,
 			// and shows the live screen the input goes to.

@@ -228,6 +228,7 @@ fn the_status_bar_draws_only_inside_its_strip() {
 			let input = StatusInput {
 				look: crate::ui::bevel::Look::Flat,
 				link,
+				host: None,
 				place: Some("root@box"),
 				cwd: &long,
 				shell: &shell,

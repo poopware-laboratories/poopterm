@@ -24,7 +24,7 @@ fn hardware_status_reports_answer_as_a_terminal_without_it() {
 	let mut t = terminal();
 	for (request, reply) in [
 		("\x1b[?15n", "\x1b[?13n"),   // no printer
-		("\x1b[?25n", "\x1b[?21n"),   // user-defined keys locked
+		("\x1b[?25n", "\x1b[?20n"),   // user-defined keys unlocked
 		("\x1b[?53n", "\x1b[?50n"),   // no locator
 		("\x1b[?55n", "\x1b[?50n"),   // the same, as xterm numbers it
 		("\x1b[?56n", "\x1b[?57;0n"), // locator type unknown

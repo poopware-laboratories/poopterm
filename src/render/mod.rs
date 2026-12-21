@@ -17,6 +17,8 @@ pub(crate) mod chrome;
 mod chrome_scene_tests;
 pub(crate) mod damage;
 #[cfg(test)]
+mod damage_cursor_tests;
+#[cfg(test)]
 mod dim_tests;
 mod double_line;
 pub(crate) mod fit;
@@ -70,6 +72,9 @@ mod shapes_tests;
 pub(crate) mod sidebar;
 #[cfg(test)]
 mod sidebar_tests;
+mod soft_glyphs;
+#[cfg(test)]
+mod soft_glyphs_tests;
 pub(crate) mod status_bar;
 #[cfg(test)]
 mod status_bar_tests;

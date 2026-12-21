@@ -1,5 +1,6 @@
-//! The status bar's model: where the shell is on the left; the grid size,
-//! the theme and the last command's state on the right.
+//! The status bar's model: where the shell is, or what a program wrote to
+//! its status line, on the left; the grid size, the theme and the last
+//! command's state on the right.
 use crate::{
 	render::{
 		header::{Rect, Style},
@@ -14,6 +15,9 @@ use crate::{
 pub(crate) struct StatusInput<'a> {
 	/// The link under the pointer, shown instead of the place.
 	pub link: Option<&'a str>,
+	/// The text a program wrote to the DEC status line, shown instead of
+	/// the place when it is not empty.
+	pub host: Option<&'a str>,
 	/// Who or where the shell is, when that is not the local user.
 	pub place: Option<&'a str>,
 	/// The working directory's last component.
@@ -54,8 +58,10 @@ fn printable(text: &str) -> String {
 
 /// The left and right texts.
 pub(crate) fn status_text(input: &StatusInput) -> (String, String) {
+	let host = input.host.filter(|host| !host.is_empty());
 	let left = match (input.link, input.place) {
 		(Some(link), _) => format!("→ {}", printable(link)),
+		_ if let Some(host) = host => printable(host),
 		(None, Some(place)) => format!("{}{SEPARATOR}{}", printable(place), printable(input.cwd)),
 		(None, None) => printable(input.cwd),
 	};

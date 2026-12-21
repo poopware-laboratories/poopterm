@@ -1,8 +1,10 @@
 //! A copy of the visible screen, taken under the terminal lock so frames
 //! render without blocking the parser thread.
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
-use super::{Cell, CursorShape, LineSize, NO_EXTRA, Term, multicell::Multicell};
+use super::{
+	Cell, CursorShape, LineSize, NO_EXTRA, Term, multicell::Multicell, soft_font::SoftFont,
+};
 use crate::graphics::{
 	PlaceholderCell, Placement,
 	kitty::{PLACEHOLDER, PlaceholderInput, resolve_row},
@@ -34,6 +36,8 @@ pub(crate) struct Frame {
 	pub top_line: usize,
 	/// Cursor cell, when visible on screen.
 	pub cursor: Option<(usize, usize)>,
+	/// Kitty's extra cursors, resolved to a shape and sorted by row then column.
+	pub extra_cursors: Vec<(usize, usize, CursorShape)>,
 	pub cursor_shape: CursorShape,
 	/// Whether the cursor blinks (DECSCUSR, DECSET 12), unless the user
 	/// asked for less motion.
@@ -52,6 +56,8 @@ pub(crate) struct Frame {
 	pub placeholders: Vec<PlaceholderCell>,
 	/// Frame-local extras: `cell.extra` indexes this; 0 means none.
 	extras: Vec<FrameExtra>,
+	/// The loaded DECDLD soft character set, which draws its characters.
+	pub soft_font: Option<Arc<SoftFont>>,
 }
 
 impl Frame {
@@ -139,10 +145,42 @@ impl Term {
 		frame.guide =
 			Some(self.cy + self.scroll_offset).filter(|&row| self.iterm.cursor_guide && row < rows);
 		frame.colors = self.drawn_colors();
+		frame.soft_font.clone_from(&self.soft_font);
 		// On a double line the cursor shows at most at the half's end, where
 		// the next character goes.
 		frame.cursor = (self.cursor_visible && self.scroll_offset == 0 && self.cx < cols)
 			.then_some((self.cx.min(self.row_end(self.cy)), self.cy));
+		frame.extra_cursors.clear();
+		if self.scroll_offset == 0 {
+			for cursor in &self.extra_cursors {
+				let shape = cursor.shape.resolved(self.cursor_shape);
+				match cursor.area {
+					crate::term::multiple_cursors::ExtraArea::Cell(row, col) => {
+						if row < rows && col < cols {
+							frame.extra_cursors.push((row, col, shape));
+						}
+					}
+					crate::term::multiple_cursors::ExtraArea::Rect {
+						top,
+						left,
+						bottom,
+						right,
+					} => {
+						for row in top..=bottom.min(rows - 1) {
+							for col in left..=right.min(cols - 1) {
+								frame.extra_cursors.push((row, col, shape));
+							}
+						}
+					}
+				}
+			}
+		}
+		frame
+			.extra_cursors
+			.sort_unstable_by_key(|&(row, col, _)| (row, col));
+		frame
+			.extra_cursors
+			.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
 		let cell = self.cell_size();
 		frame.cell = cell;
 		frame.images.clear();

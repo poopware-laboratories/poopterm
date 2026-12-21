@@ -238,6 +238,8 @@ pub(crate) struct App {
 	hovered_link: Option<String>,
 	/// The pointer shape last set on the window.
 	pointer_icon: winit::window::CursorIcon,
+	/// Whether typing hid the pointer (XTSMPOINTER).
+	pointer_hiding: crate::ui::pointer_hiding::PointerHiding,
 	pacer: frame_pacer::FramePacer,
 	/// The blinking cursor's clock, and when it next shows or hides.
 	cursor_blink: crate::ui::cursor_blink::CursorBlink,
@@ -327,7 +329,14 @@ impl App {
 		// pr-check: window glue: hands the loaded theme to every terminal and the window
 		self.theme = theme;
 		for session in self.all_sessions() {
-			session.term().set_theme(self.theme);
+			// A program that asked (mode 2031) hears of a dark or light
+			// change now: the parser thread only sends replies after output.
+			let replies = {
+				let mut term = session.term();
+				term.set_theme(self.theme);
+				std::mem::take(&mut term.responses)
+			};
+			replies.iter().for_each(|reply| session.write(reply));
 		}
 		self.canvas.invalidate();
 		self.request_redraw();
@@ -589,6 +598,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		notifications: notifications::Notifications::default(),
 		hovered_link: None,
 		pointer_icon: winit::window::CursorIcon::Default,
+		pointer_hiding: Default::default(),
 		drawing: crate::ui::diagnostics::Drawing::Gpu,
 		pacer: frame_pacer::FramePacer::new(std::time::Duration::from_micros(16_667)),
 		cursor_blink: crate::ui::cursor_blink::CursorBlink::new(std::time::Instant::now()),

@@ -491,3 +491,14 @@ All encoders are pure functions with unit tests:
   timed headless, through a real PTY (`pty`, `pipeline`) and, with
   `--terminal`, in the terminal the benchmark runs in (`terminal`,
   `replies`, `memory`).
+## Crate layout
+
+`src/lib.rs` holds every module and the command-line entry point;
+`src/main.rs` is a two-line binary that forwards to `cli_main`. The split
+exists so the emulation core can be a library for the `fuzz/` crate, a
+separate workspace whose `cargo-fuzz` targets drive the hidden
+`poopterm::fuzzing` facade (`src/fuzzing.rs`). The facade compiles only with
+the `fuzzing` feature, so the shipped binary, its dependencies and
+pull-request CI do not carry the fuzz targets or their vte oracle; `cargo
+test` runs their seed corpus ([testing.md](testing.md#fuzzing)).
+

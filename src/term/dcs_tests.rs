@@ -58,6 +58,12 @@ fn other_settings_are_reported() {
 	assert_eq!(status(&mut t, "t"), "\x1bP1$r24t\x1b\\");
 	assert_eq!(status(&mut t, "$|"), "\x1bP1$r80$|\x1b\\");
 	assert_eq!(status(&mut t, "*|"), "\x1bP1$r24*|\x1b\\");
+	// Patch #413: XTQFMTKEYS and XTQMODKEYS in DECRQSS, defaults left out,
+	// and the format reply's final is `f`.
+	send(&mut t, "\x1b[>4;2m\x1b[>4;1f");
+	assert_eq!(status(&mut t, ">4m"), "\x1bP1$r>4;2m\x1b\\");
+	assert_eq!(status(&mut t, ">4f"), "\x1bP1$r>4;1f\x1b\\");
+	assert_eq!(status(&mut t, ">1m"), "\x1bP1$r>1m\x1b\\");
 }
 
 #[test]
@@ -122,17 +128,4 @@ fn an_unknown_capability_ends_the_list() {
 			"{bad}"
 		);
 	}
-}
-
-#[test]
-fn status_display_settings_report_a_terminal_without_a_status_line() {
-	let mut t = terminal();
-	// DECSASD: output goes to the main display. DECSSDT: no status line.
-	assert_eq!(status(&mut t, "$}"), "\x1bP1$r0$}\x1b\\");
-	assert_eq!(status(&mut t, "$~"), "\x1bP1$r0$~\x1b\\");
-	// Asking for a status line changes neither, and prints nothing.
-	send(&mut t, "\x1b[2$~\x1b[1$}x\x1b[0$}");
-	assert_eq!(status(&mut t, "$}"), "\x1bP1$r0$}\x1b\\");
-	assert_eq!(status(&mut t, "$~"), "\x1bP1$r0$~\x1b\\");
-	assert_eq!(t.grid[0][0].ch, 'x', "output stays on the main display");
 }

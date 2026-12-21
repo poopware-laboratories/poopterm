@@ -126,6 +126,7 @@ pub(crate) fn chrome_scenes(theme: &Theme, scale: usize, look: Look) -> Vec<(Str
 	let input = StatusInput {
 		look,
 		link: None,
+		host: None,
 		place: Some("root@box"),
 		cwd: "poopterm",
 		shell: &shell,

@@ -27,6 +27,7 @@ impl GridDamage {
 pub(crate) fn grid_damage(prev: &Frame, next: &Frame, allow_scroll: bool) -> Option<GridDamage> {
 	if (prev.cols, prev.rows, prev.cell) != (next.cols, next.rows, next.cell)
 		|| prev.colors != next.colors
+		|| prev.soft_font != next.soft_font
 	{
 		return None;
 	}
@@ -62,6 +63,17 @@ pub(crate) fn grid_damage(prev: &Frame, next: &Frame, allow_scroll: bool) -> Opt
 			damaged[row] = true;
 		}
 		if let Some(row) = next.guide {
+			damaged[row] = true;
+		}
+	}
+	// Kitty's extra cursors are drawn over their cells like the main one.
+	if scroll > 0 || prev.extra_cursors != next.extra_cursors {
+		for &(row, _, _) in &prev.extra_cursors {
+			if let Some(row) = row.checked_sub(scroll) {
+				damaged[row] = true;
+			}
+		}
+		for &(row, _, _) in &next.extra_cursors {
 			damaged[row] = true;
 		}
 	}

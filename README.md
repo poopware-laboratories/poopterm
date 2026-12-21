@@ -23,8 +23,11 @@ the kernel's PTY itself delivers on 13 of 17 workloads; see
 [performance](docs/performance.md). It runs on Linux, macOS and FreeBSD,
 on [Linux phones](#linux-phones-and-tablets), and on
 [iPhone and iPad](#iphone-and-ipad) as a sideloaded app.
-Terminal compatibility is growing and is not yet a complete xterm
-implementation; see [protocols and compatibility](docs/protocols.md).
+Poopterm is an opinionated xterm: it implements xterm's control sequences
+except a short list it leaves out on purpose (Tektronix and ReGIS
+graphics, printing, and controls that would let programs reach the window
+system or your files), and the modern protocols on top; see
+[protocols and compatibility](docs/protocols.md).
 
 ## Features
 

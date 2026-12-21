@@ -117,10 +117,15 @@ impl Term {
 				}
 			}
 			"SetColors" => {
-				if let Some((key, color)) = value.split_once('=')
-					&& let Some(color) = iterm_color(color)
-				{
-					self.set_iterm_color(key, color);
+				if let Some((key, color)) = value.split_once('=') {
+					let indexed = color
+						.strip_prefix("i:")
+						.and_then(|index| index.split('@').next())
+						.and_then(|index| index.parse::<u8>().ok());
+					let color = iterm_color(color).or_else(|| indexed.map(|index| self.indexed_color(index)));
+					if let Some(color) = color {
+						self.set_iterm_color(key, color);
+					}
 				}
 			}
 			"ReportCellSize" => {

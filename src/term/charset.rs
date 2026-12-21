@@ -2,6 +2,7 @@
 //! locking shifts map into GL and GR, and the single shifts that map G2
 //! or G3 into GL for one character. Text arrives as UTF-8, so only GL
 //! translates; GR is kept for the cursor information report.
+use super::soft_font::{POSITIONS, SoftFont, soft_char};
 use crate::parser::dec_graphic;
 
 /// A graphic set a designation can name.
@@ -28,6 +29,9 @@ pub(crate) enum Charset {
 	Spanish,
 	Swedish,
 	Swiss,
+	/// The DECDLD soft set, of 94 or 96 characters.
+	Soft94,
+	Soft96,
 }
 
 /// The positions national sets replace, in [`national`]'s order.
@@ -77,7 +81,23 @@ impl Charset {
 
 	/// Whether the set has 96 characters, space and delete included.
 	pub(crate) fn is_wide(self) -> bool {
-		self == Self::Latin1
+		matches!(self, Self::Latin1 | Self::Soft96)
+	}
+
+	/// The soft set, if `soft` is loaded under the name SCS gives, which
+	/// it then takes from a built-in set; else the built-in set.
+	pub(crate) fn designated(
+		intermediates: &[u8],
+		last: u8,
+		wide: bool,
+		soft: Option<&SoftFont>,
+	) -> Option<Self> {
+		match soft {
+			Some(font) if font.named(intermediates, last, wide) => {
+				Some(if wide { Self::Soft96 } else { Self::Soft94 })
+			}
+			_ => Self::named(intermediates, last, wide),
+		}
 	}
 
 	/// The intermediates and final that designate the set, as DECCIR
@@ -98,12 +118,19 @@ impl Charset {
 			Self::Spanish => "Z",
 			Self::Swedish => "H",
 			Self::Swiss => "=",
+			Self::Soft94 | Self::Soft96 => "",
 		}
 	}
 
 	/// The character `c` (printable ASCII) shows in this set. National sets
 	/// show ASCII unless `national` (DECNRCM) is set.
 	pub(crate) fn map(self, c: char, national_mode: bool) -> char {
+		let position = (c as usize).wrapping_sub(0x20);
+		match self {
+			Self::Soft96 if position < POSITIONS => return soft_char(position),
+			Self::Soft94 if c.is_ascii_graphic() => return soft_char(position),
+			_ => {}
+		}
 		if let Some(table) = national(self) {
 			return match NATIONAL_POSITIONS.iter().position(|&p| p == c) {
 				Some(i) if national_mode => table[i],
@@ -194,7 +221,12 @@ impl Default for Charsets {
 impl Charsets {
 	/// Applies an SCS sequence (`ESC`, its intermediates, its final);
 	/// returns whether it was one. Sets this terminal lacks change nothing.
-	pub(crate) fn designate(&mut self, intermediates: &[u8], last: u8) -> bool {
+	pub(crate) fn designate(
+		&mut self,
+		intermediates: &[u8],
+		last: u8,
+		soft: Option<&SoftFont>,
+	) -> bool {
 		let Some((&which, rest)) = intermediates.split_first() else {
 			return false;
 		};
@@ -208,7 +240,7 @@ impl Charsets {
 			b'/' => (3, true),
 			_ => return false,
 		};
-		if let Some(set) = Charset::named(rest, last, wide) {
+		if let Some(set) = Charset::designated(rest, last, wide, soft) {
 			self.sets[index] = set;
 		}
 		true

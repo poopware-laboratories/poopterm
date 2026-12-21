@@ -127,6 +127,7 @@ fn status(
 	let input = StatusInput {
 		look,
 		link: None,
+		host: None,
 		place: Some("s1oplus"),
 		cwd: "poopterm",
 		shell: &shell,

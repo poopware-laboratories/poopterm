@@ -325,9 +325,11 @@ Notes per module:
     `P`, `;`, `:`, digits and 0x80+ bytes.
   Each input is checked whole, split at every byte, and split randomly
   into many pieces.
-- **Fuzzing**: a `cargo-fuzz` target (`fuzz/` crate, not built by CI by
-  default) runs the differential check and asserts no panics, bounded
-  memory, and identical logs. Crashes become corpus entries.
+- **Fuzzing**: the `tokenizer` target in the `fuzz/` crate (not built by
+  pull-request CI) runs the differential check and asserts no panics,
+  bounded memory, and identical logs. Crashes become corpus entries; the
+  weekly workflow and `cargo test` run the tracked seeds
+  ([testing.md](testing.md#fuzzing)).
 - **Existing tests**: emulation tests in `src/term/tests.rs` and parser
   unit tests stay green unchanged; `batched_printing_matches_per_character_printing`
   gains fragments for UTF-8 runs, split sequences and DCS slices.
