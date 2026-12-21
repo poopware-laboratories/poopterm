@@ -60,6 +60,10 @@ it wraps, so a call given the wrong kind of handle does not compile.
   `present/memory_tests`, `pty/reap_tests`, `pty/session_tests`,
   `shell_integration/tests` and `term/cell_tests`.
 
+The list names modules, not files. `src/lib.rs` now holds the module tree
+and `src/main.rs` only forwards to `cli_main`, so the paths above are
+unchanged by that split; no module gained or lost its allow.
+
 `scripts/pr_check.py` prints how many `unsafe` blocks, functions and impls
 a pull request adds and removes, and fails one that adds more than it
 removes, or adds to this list, without changing this file.

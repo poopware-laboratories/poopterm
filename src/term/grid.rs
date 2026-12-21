@@ -79,7 +79,7 @@ impl Grid {
 		}
 	}
 
-	#[cfg(test)]
+	#[cfg(any(test, feature = "fuzzing"))]
 	pub(crate) fn iter(&self) -> impl Iterator<Item = &Row> {
 		self.rows[self.first..]
 			.iter()

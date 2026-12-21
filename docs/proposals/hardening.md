@@ -12,6 +12,13 @@ What was hardened on top of `local/maximized`, and what it cost.
   they go. Nothing may panic, and the cursor, rows and frames stay in
   bounds. 400 streams run with `cargo test`; `fuzz_long` runs 128,000 under
   the `debugging` profile (release speed with overflow checks).
+- **Coverage-guided fuzzing** (`fuzz/`). Ten `cargo-fuzz` targets drive the
+  tokenizer against vte, the terminal model, the OSC/DCS/APC/Sixel string
+  parsers, the x86-64-v3 copies against the baseline, inflate against
+  `miniz_oxide`, the PNG, GIF and Sixel decoders, the D-Bus wire decoder and
+  the font parser and rasterizer. The seed corpus is tracked and replayed
+  by `cargo test`; the weekly workflow runs each target for ten minutes.
+  See [`docs/testing.md`](../../docs/testing.md#fuzzing).
 - **Found and fixed:** an `rgb:` color channel of 8 or more hex digits made
   `parse_color` shift by 32 bits or more before checking the digits.
   Release builds masked the shift and returned `None` (no crash);

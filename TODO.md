@@ -386,12 +386,15 @@ x = 8.
     (`render::optical`).
   - [x] Tab bar: 36 pixels, every tab and button 26 tall on one center
     line, a quiet pill for the active tab.
-  - [ ] Tab widths: equal-width tabs (120 to 200), the new tab button
-    right after the last one, the close button only on the active and
-    hovered tab.
-  - [ ] Settings: one label size, 48-pixel rows, 28-pixel controls,
-    centered stepper values, no repeated headings; changes apply and save
-    at once, without Save and Done.
+  - [x] Tab widths: equal-width tabs (120 to 200) under the Minimal look
+    (`ui::tabs::tab_layout_for_look`), the new tab button right after the
+    last one, the close button only on the active and hovered tab
+    (`ui::header`, `src/ui/header_tests.rs`).
+  - [ ] Settings: one label size and 48-pixel rows are in
+    (`ui::settings_layout`, `src/app/settings_minimal_tests.rs`); still to
+    do: 28-pixel controls, centered stepper values, no repeated headings,
+    and applying and saving at once without Save and Done
+    (`SettingsTarget::Save` still exists).
 
 - **One title line on Linux.** Merge the title bar into the tab bar: tabs,
   new tab, settings, then minimize, maximize and close, in one row, with
@@ -431,8 +434,9 @@ step.
   position and new output announcements first; selection after.
 - **IME preedit.** Draw the composing text at the cursor and place the
   candidate window there (`Ime::Preedit`, `set_ime_cursor_area`).
-- **Keyboard-only Settings.** Tab and Shift+Tab focus order through every
-  control, with a visible focus ring.
+- [x] **Keyboard-only Settings.** Tab and Shift+Tab focus order through
+  every control, with a visible focus ring (`app::settings_focus`, tested in
+  `src/app/settings_focus_tests.rs`).
 - **Reduced motion.** `reduce_motion` holds kitty animations; still to do:
   a Settings toggle, following the desktop's preference where the platform
   exposes one (the settings portal's `org.gnome.desktop.interface`
