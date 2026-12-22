@@ -178,7 +178,7 @@ fn initializers(
 
 impl Loaded {
 	/// Where it runs.
-	#[cfg(test)]
+	#[cfg(all(test, target_arch = "aarch64"))]
 	pub(crate) fn address(&self) -> usize {
 		self.image.address()
 	}

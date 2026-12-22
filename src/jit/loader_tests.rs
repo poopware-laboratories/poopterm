@@ -1,13 +1,16 @@
 //! Our loader on libraries the system compiler builds: what dyld would do
 //! for them, done by us, and run.
+#[cfg(target_arch = "aarch64")]
 use std::fs;
 
 use super::*;
 use crate::jit::macho::tests::built;
 
 /// The test library with its entry named as a command's.
+#[cfg(target_arch = "aarch64")]
 const AS_COMMAND: &[&str] = &["-Dpoopterm_test_entry=poopterm_entry"];
 
+#[cfg(target_arch = "aarch64")]
 fn call(entry: *mut c_void, value: i32) -> i32 {
 	// SAFETY: the test library's entry takes an int and returns one.
 	let function: extern "C" fn(i32) -> i32 = unsafe { std::mem::transmute(entry) };
