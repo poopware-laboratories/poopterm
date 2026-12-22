@@ -249,7 +249,7 @@ fn a_new_frame_takes_the_new_size_and_forgets_the_last() {
 #[test]
 fn italic_coverage_quads_reach_the_lean_past_both_cell_edges() {
 	for px in [13.0, 26.0] {
-		let frame = frame(&format!("\x1b[3mH"));
+		let frame = frame("\x1b[3mH");
 		let mut pen = pen();
 		let view = GridView { px, ..view(&frame) };
 		pen.begin_frame(SIZE);
