@@ -5,7 +5,7 @@ use super::{
 	data::Data,
 	face::{Error, Face},
 	quads::{Quad, Quads},
-	raster::{Path, Raster},
+	raster::{ITALIC_SLOPE, Path, Raster},
 };
 
 /// Where a rasterized glyph sits relative to the pen on the baseline, y up.
@@ -99,7 +99,7 @@ impl Font {
 	}
 
 	pub(crate) fn metrics(&self, ch: char, px: f32) -> Metrics {
-		self.outline(self.face.glyph_index(ch), px).0
+		self.outline(self.face.glyph_index(ch), px, false).0
 	}
 
 	/// `ch` as color pixels (`0xAARRGGBB`, straight alpha), for fonts that
@@ -122,7 +122,7 @@ impl Font {
 	fn rasterize_layers(&self, glyph: u16, layers: &[Layer], px: f32) -> (Metrics, Vec<u32>) {
 		let outlines: Vec<_> = layers
 			.iter()
-			.map(|layer| (self.outline(layer.glyph, px), layer.color))
+			.map(|layer| (self.outline(layer.glyph, px, false), layer.color))
 			.filter(|((metrics, _), _)| metrics.width > 0 && metrics.height > 0)
 			.collect();
 		let advance_width = f32::from(self.face.advance(glyph)) * self.scale(px);
@@ -212,9 +212,26 @@ impl Font {
 		self.rasterize_glyph(self.face.glyph_index(ch), px)
 	}
 
+	/// `ch` as synthetic italic: its outline leaned right before it is
+	/// rasterized, so the antialiasing follows the slant.
+	#[cfg(test)]
+	pub(crate) fn rasterize_italic(&self, ch: char, px: f32) -> (Metrics, Vec<u8>) {
+		self.rasterize_glyph_styled(self.face.glyph_index(ch), px, true)
+	}
+
 	/// [`Self::rasterize`] for a glyph by its index.
 	pub(crate) fn rasterize_glyph(&self, glyph: u16, px: f32) -> (Metrics, Vec<u8>) {
-		let (metrics, path) = self.outline(glyph, px);
+		self.rasterize_glyph_styled(glyph, px, false)
+	}
+
+	/// [`Self::rasterize_glyph`], leaning the outline when `italic`.
+	pub(crate) fn rasterize_glyph_styled(
+		&self,
+		glyph: u16,
+		px: f32,
+		italic: bool,
+	) -> (Metrics, Vec<u8>) {
+		let (metrics, path) = self.outline(glyph, px, italic);
 		let mut raster = Raster::new(metrics.width, metrics.height);
 		let top = (metrics.ymin + metrics.height as i32) as f32;
 		raster.draw(&path, self.scale(px), metrics.xmin as f32, top);
@@ -223,11 +240,14 @@ impl Font {
 
 	/// The glyph's outline and its pixel box: the bounds scaled and
 	/// rounded outward.
-	fn outline(&self, glyph: u16, px: f32) -> (Metrics, Path) {
+	fn outline(&self, glyph: u16, px: f32, italic: bool) -> (Metrics, Path) {
 		let scale = self.scale(px);
 		let mut path = Path::default();
 		let advance_width = f32::from(self.face.advance(glyph)) * scale;
 		let outlined = self.face.outline(glyph, &mut path);
+		if italic {
+			path.italic(ITALIC_SLOPE);
+		}
 		let Some(bounds) = outlined.and_then(|_| path.bounds()) else {
 			let metrics = Metrics {
 				advance_width,

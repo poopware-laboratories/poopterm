@@ -12,33 +12,28 @@ fn slot(page: usize, x: usize, y: usize, w: usize, h: usize) -> Slot {
 	Slot { page, x, y, w, h }
 }
 
-fn quad(fill: Fill, italic: bool) -> Quad {
+fn quad(fill: Fill) -> Quad {
 	Quad {
 		at: (-3, 7),
 		size: (5, 9),
 		clip: (0, 2, 40, 30),
 		fill,
-		italic,
 		color: 0x00ab_cdef,
 	}
 }
 
 #[test]
 fn quads_encode_as_the_shaders_read_them() {
-	// Rectangle, clip, then atlas x | y << 16, page, kind | italic << 8 and
-	// the color.
+	// Rectangle, clip, then atlas x | y << 16, page, kind and the color.
 	let place = [-3i32 as u32, 7, 5, 9, 0, 2, 40, 30];
 	let glyph = slot(3, 0x12, 0x345, 5, 9);
-	let solid = encode(&quad(Fill::Solid, false)).unwrap();
+	let solid = encode(&quad(Fill::Solid)).unwrap();
 	assert_eq!(solid[..8], place);
 	assert_eq!(solid[8..], [0, 0, 0, 0x00ab_cdef]);
-	let coverage = encode(&quad(Fill::Coverage(glyph), true)).unwrap();
-	assert_eq!(coverage[8..], [0x0345_0012, 3, 0x101, 0x00ab_cdef]);
-	let color = encode(&quad(Fill::Color(glyph), false)).unwrap();
+	let coverage = encode(&quad(Fill::Coverage(glyph))).unwrap();
+	assert_eq!(coverage[8..], [0x0345_0012, 3, 1, 0x00ab_cdef]);
+	let color = encode(&quad(Fill::Color(glyph))).unwrap();
 	assert_eq!(color[8..], [0x0345_0012, 3, 2, 0x00ab_cdef]);
-	// Only coverage leans: an italic emoji keeps its shape.
-	assert_eq!(encode(&quad(Fill::Color(glyph), true)), Some(color));
-	assert_eq!(encode(&quad(Fill::Solid, true)), Some(solid));
 	// Images: source x | y << 16, width | height << 16, kind 3; no color.
 	let source = Rect {
 		x: 0x12,
@@ -46,7 +41,7 @@ fn quads_encode_as_the_shaders_read_them() {
 		width: 0x6789,
 		height: 0xffff,
 	};
-	let image = encode(&quad(Fill::Image(7, source), true)).unwrap();
+	let image = encode(&quad(Fill::Image(7, source))).unwrap();
 	assert_eq!(image[..8], place);
 	assert_eq!(image[8..], [0x0345_0012, 0xffff_6789, 3, 0x00ab_cdef]);
 }
@@ -59,7 +54,7 @@ fn an_image_source_past_sixteen_bits_does_not_encode() {
 		width: 0xffff,
 		height: 0xffff,
 	};
-	assert!(encode(&quad(Fill::Image(0, fits), false)).is_some());
+	assert!(encode(&quad(Fill::Image(0, fits))).is_some());
 	for past in [
 		Rect {
 			x: 0x1_0000,
@@ -78,7 +73,7 @@ fn an_image_source_past_sixteen_bits_does_not_encode() {
 			..fits
 		},
 	] {
-		assert_eq!(encode(&quad(Fill::Image(0, past), false)), None, "{past:?}");
+		assert_eq!(encode(&quad(Fill::Image(0, past))), None, "{past:?}");
 	}
 }
 
@@ -87,7 +82,7 @@ fn a_translucent_background_encodes_as_kind_four_with_its_alpha() {
 	use crate::render::translucency::{CLEAR, mark};
 	let solid = |color| Quad {
 		color,
-		..quad(Fill::Solid, false)
+		..quad(Fill::Solid)
 	};
 	// The shader takes the alpha from the color's top byte, which marking
 	// stores as how clear it is.
@@ -108,7 +103,7 @@ fn only_solid_quads_read_a_color_as_marked() {
 	for fill in [Fill::Coverage(glyph), Fill::Color(glyph)] {
 		let marked = Quad {
 			color: 0x66ab_cdef,
-			..quad(fill, false)
+			..quad(fill)
 		};
 		let words = encode(&marked).unwrap();
 		assert_eq!(words[11], 0x66ab_cdef, "{fill:?}");

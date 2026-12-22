@@ -87,7 +87,6 @@ fn quad(fill: Fill) -> Quad {
 		size: (20, 10),
 		clip: (0, 0, 40, 30),
 		fill,
-		italic: false,
 		color: 0,
 	}
 }

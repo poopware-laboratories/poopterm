@@ -82,7 +82,7 @@ pub(crate) struct FontSet {
 	configured: usize,
 	/// Installed fonts, searched when no font above has a character.
 	system: Option<SystemFallback>,
-	cache: Generations<(char, u32, Presentation), Glyph>,
+	cache: Generations<(char, u32, Presentation, bool), Glyph>,
 	/// Clusters joined into one glyph, keyed by the pixel size's bits and
 	/// the characters; `None` for those no font joins.
 	clusters: Generations<Box<[u32]>, Option<Glyph>>,
@@ -169,23 +169,43 @@ impl FontSet {
 	/// with the first font that contains it, an installed one if none does
 	/// (the primary font otherwise).
 	#[inline]
-	pub(crate) fn glyph(&mut self, ch: char, px: f32) -> &Glyph {
-		self.presented(ch, px, Presentation::Default)
-	}
-
 	/// How far text drawing moves past `ch` at `px`, in whole pixels.
 	pub(crate) fn advance(&mut self, ch: char, px: f32) -> usize {
 		self.glyph(ch, px).metrics.advance_width.ceil() as usize
 	}
 
-	/// Returns the cached glyph for `ch` at `px` in `presentation`: from a
-	/// color font for an emoji, and from one without a color glyph for text,
-	/// when some font has one; otherwise as [`Self::glyph`] finds it.
+	/// The cached glyph for `ch` at `px`, upright.
+	pub(crate) fn glyph(&mut self, ch: char, px: f32) -> &Glyph {
+		self.glyph_styled(ch, px, false)
+	}
+
+	/// [`Self::glyph`], rasterized from a leaned outline when `italic`.
+	pub(crate) fn glyph_styled(&mut self, ch: char, px: f32, italic: bool) -> &Glyph {
+		self.presented_styled(ch, px, Presentation::Default, italic)
+	}
+
+	/// Returns the cached glyph for `ch` at `px` in `presentation`, upright.
+	#[cfg(test)]
 	#[inline]
 	pub(crate) fn presented(&mut self, ch: char, px: f32, presentation: Presentation) -> &Glyph {
+		self.presented_styled(ch, px, presentation, false)
+	}
+
+	/// [`Self::presented`], with the outline leaned when `italic`: from a
+	/// color font for an emoji, and from one without a color glyph for
+	/// text, when some font has one; otherwise as [`Self::glyph_styled`]
+	/// finds it.
+	#[inline]
+	pub(crate) fn presented_styled(
+		&mut self,
+		ch: char,
+		px: f32,
+		presentation: Presentation,
+		italic: bool,
+	) -> &Glyph {
 		self
 			.cache
-			.get_or_insert_with((ch, px.to_bits(), presentation), || {
+			.get_or_insert_with((ch, px.to_bits(), presentation, italic), || {
 				let emoji = match presentation {
 					Presentation::Default => emoji_presentation(ch),
 					Presentation::Emoji => true,
@@ -212,7 +232,7 @@ impl FontSet {
 				let color = font.rasterize_color(ch, px);
 				let (metrics, coverage) = match &color {
 					Some((metrics, _)) => (*metrics, Vec::new()),
-					None => font.rasterize(ch, px),
+					None => font.rasterize_glyph_styled(font.lookup_glyph_index(ch), px, italic),
 				};
 				let color = color.map(|(_, pixels)| pixels);
 				Glyph {
@@ -297,6 +317,22 @@ mod tests {
 		let large = fonts.glyph('a', 24.0).metrics.height;
 		assert!(large > small);
 		fonts.glyph('a', 12.0);
+		assert_eq!(fonts.cached(), 2);
+	}
+
+	#[test]
+	fn an_italic_glyph_is_cached_apart_from_its_upright_one() {
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		let upright = fonts.glyph('H', 32.0).metrics;
+		let italic = fonts.glyph_styled('H', 32.0, true).metrics;
+		assert!(
+			italic.width > upright.width,
+			"{} is not wider than {}",
+			italic.width,
+			upright.width
+		);
+		assert_eq!(fonts.glyph('H', 32.0).metrics, upright);
+		assert_eq!(fonts.glyph_styled('H', 32.0, true).metrics, italic);
 		assert_eq!(fonts.cached(), 2);
 	}
 

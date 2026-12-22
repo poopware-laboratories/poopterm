@@ -347,7 +347,7 @@ impl Scene {
 					let (x, y) = (x as i32, y as i32);
 					let (w, h) = (glyph.metrics.width as i32, glyph.metrics.height as i32);
 					let clip = (x, y, x + w, y + h);
-					p.glyph(glyph, Ink::Icon(icon, scale), (x, y), clip, false, color);
+					p.glyph(glyph, Ink::Icon(icon, scale), (x, y), clip, color);
 				}
 			}
 		}

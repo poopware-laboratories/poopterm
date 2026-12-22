@@ -24,7 +24,7 @@ fn glyphs(
 	pen.begin_frame((40, 30));
 	for ch in letters.chars() {
 		let ink = Ink::Drawn(ch, (w, h));
-		pen.glyph(&glyph(w, h, false), ink, (0, 0), (0, 0, 40, 30), false, 0);
+		pen.glyph(&glyph(w, h, false), ink, (0, 0), (0, 0, 40, 30), 0);
 	}
 	window.draw(pen, SIZE)
 }

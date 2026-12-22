@@ -86,7 +86,6 @@ fn a_frame_of_rects_and_a_glyph_reads_back_as_drawn() {
 		Ink::Drawn('a', (2, 3)),
 		(20, 10),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	let read = drawn(&mut renderer, &mut pen, &target).unwrap();
@@ -104,7 +103,6 @@ fn a_frame_of_rects_and_a_glyph_reads_back_as_drawn() {
 		Ink::Drawn('a', (2, 3)),
 		(0, 0),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	assert!(pen.uploads.is_empty());
@@ -179,7 +177,6 @@ fn a_frame_lacking_glyphs_is_refused_and_the_pen_starts_over() {
 		Ink::Drawn('W', (100, 3)),
 		(0, 0),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	assert!(!pen.complete);
@@ -197,7 +194,6 @@ fn a_frame_lacking_glyphs_is_refused_and_the_pen_starts_over() {
 		Ink::Drawn('W', (100, 3)),
 		(0, 0),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	assert!(pen.complete);
@@ -243,7 +239,6 @@ fn restarting_forgets_every_texture_and_the_pen_s_glyphs() {
 		Ink::Drawn('a', (2, 2)),
 		(0, 0),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	assert_eq!(pen.uploads.len(), 1);
@@ -283,7 +278,6 @@ fn a_frame_writes_each_new_glyph_to_its_slot_and_each_image_whole() {
 		Ink::Drawn('a', (3, 2)),
 		(0, 0),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	place(&mut pen, &bitmap(5, 4));
@@ -371,7 +365,6 @@ fn a_frame_without_commands_fails_and_its_glyphs_are_uploaded_again() {
 		Ink::Drawn('b', (2, 2)),
 		(0, 0),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	refuse(COMMANDS);
@@ -384,7 +377,6 @@ fn a_frame_without_commands_fails_and_its_glyphs_are_uploaded_again() {
 		Ink::Drawn('b', (2, 2)),
 		(0, 0),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	assert_eq!(pen.uploads.len(), 1);

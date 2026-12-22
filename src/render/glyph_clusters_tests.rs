@@ -161,7 +161,7 @@ fn clusters_no_font_joins_are_remembered_across_trims_too() {
 	assert!(
 		fonts
 			.clusters
-			.promote(&[16f32.to_bits(), '❤'.into(), 0x200d, '1'.into()][..])
+			.promote(&[16f32.to_bits(), 0, '❤'.into(), 0x200d, '1'.into()][..])
 	);
 }
 

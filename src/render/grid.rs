@@ -368,11 +368,21 @@ fn draw_cell(
 			None => draw_drawn(p, fonts, cell.ch, (x0, y0), (span, ch), fg),
 		}
 	} else {
-		let glyph = fonts.shaped(shape, view.px);
+		let glyph = fonts.shaped_styled(shape, view.px, italic);
 		let m = &glyph.metrics;
+		// Synthetic italic may lean past the cell by up to a sixth of the
+		// glyph's height; that overhang is wanted, not an oversized glyph.
+		let lean = if italic {
+			m.height.div_ceil(6) as i32
+		} else {
+			0
+		};
 		// DECDHL glyphs are two rows tall and clipped to this one.
 		let tall = half.is_some();
-		if m.xmin >= 0 && m.xmin + m.width as i32 <= span as i32 && (tall || m.height <= ch + 1) {
+		if m.xmin >= -lean
+			&& m.xmin + m.width as i32 <= span as i32 + lean
+			&& (tall || m.height <= ch + 1)
+		{
 			let left = if size == LineSize::DoubleWidth {
 				// Centered in a cell twice its width.
 				(span as i32 - m.width as i32) / 2
@@ -380,8 +390,8 @@ fn draw_cell(
 				m.xmin
 			};
 			let origin = (x0 as i32 + left, glyph_top(glyph, y0, view.ascent));
-			let clip = (x0 as i32, top, (x0 + span) as i32, bottom);
-			p.glyph(glyph, Ink::Text(shape, view.px), origin, clip, italic, fg);
+			let clip = (x0 as i32 - lean, top, (x0 + span) as i32 + lean, bottom);
+			p.glyph(glyph, Ink::Text(shape, view.px, italic), origin, clip, fg);
 		} else {
 			let style = (italic, fg, shape);
 			let next = cells.get(col + 1);
@@ -414,16 +424,20 @@ fn draw_cell(
 		) {
 			continue;
 		}
-		let glyph = fonts.glyph(mark, view.px);
+		let glyph = fonts.glyph_styled(mark, view.px, italic);
+		let lean = if italic {
+			glyph.metrics.height.div_ceil(6) as i32
+		} else {
+			0
+		};
 		let x = x0 as i32 + (cw as i32 - glyph.metrics.width as i32) / 2;
 		let origin = (x, glyph_top(glyph, y0, view.ascent));
-		let ink = Ink::Text(Shape::Char(mark, Presentation::Default), view.px);
+		let ink = Ink::Text(Shape::Char(mark, Presentation::Default), view.px, italic);
 		p.glyph(
 			glyph,
 			ink,
 			origin,
-			(x0 as i32, top, (x0 + cw) as i32, bottom),
-			false,
+			(x0 as i32 - lean, top, (x0 + cw) as i32 + lean, bottom),
 			fg,
 		);
 	}
@@ -454,7 +468,7 @@ fn draw_drawn(
 				(x0 + cell.0) as i32,
 				(y0 + cell.1) as i32,
 			);
-			p.glyph(glyph, Ink::Drawn(ch, cell), (x, y), clip, false, fg);
+			p.glyph(glyph, Ink::Drawn(ch, cell), (x, y), clip, fg);
 		}
 		None => {}
 	}
@@ -476,13 +490,19 @@ fn draw_oversized(
 	let (top, bottom) = (y0 as i32, (y0 + ch) as i32);
 	let next_blank =
 		next.is_some_and(|next| next.ch == ' ' && next.extra == NO_EXTRA && next.width == 1);
-	let glyph = fonts.shaped(shape, view.px);
+	let glyph = fonts.shaped_styled(shape, view.px, italic);
 	let metrics = glyph.metrics;
-	let overflows = metrics.xmin < 0 || metrics.xmin + metrics.width as i32 > span as i32;
-	let room = if overflows && next_blank && span == cw {
-		span + cw
+	let lean = if italic {
+		metrics.height.div_ceil(6)
 	} else {
-		span
+		0
+	};
+	let overflows =
+		metrics.xmin < 0 || metrics.xmin + metrics.width as i32 > span as i32 + lean as i32;
+	let room = if overflows && next_blank && span == cw {
+		span + cw + 2 * lean
+	} else {
+		span + 2 * lean
 	};
 	// A pixel of slack keeps ordinary letters whose ink barely pokes out
 	// at full size; that pixel is clipped as before.
@@ -493,7 +513,7 @@ fn draw_oversized(
 		view.px
 	};
 	let glyph = if scale < 1.0 {
-		fonts.shaped(shape, px)
+		fonts.shaped_styled(shape, px, italic)
 	} else {
 		glyph
 	};
@@ -508,10 +528,9 @@ fn draw_oversized(
 	};
 	p.glyph(
 		glyph,
-		Ink::Text(shape, px),
+		Ink::Text(shape, px, italic),
 		(x0 as i32 + left, y),
 		(x0 as i32, top, (x0 + room) as i32, bottom),
-		italic,
 		fg,
 	);
 }
