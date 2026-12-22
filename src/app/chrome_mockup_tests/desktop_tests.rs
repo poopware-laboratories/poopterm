@@ -139,6 +139,7 @@ fn desktop(theme: Theme, look: Look, platform: &str, palette: bool) -> (Vec<u32>
 		size,
 		theme: theme.kind.name(),
 		broadcast: false,
+		paused: false,
 	};
 	let rect = (0, height - area.status_height, width, area.status_height);
 	let footer = status_bar(&input, rect, (SCALE, px * 0.76), &theme);

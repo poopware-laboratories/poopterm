@@ -29,6 +29,8 @@ pub(crate) struct StatusInput<'a> {
 	pub theme: &'a str,
 	/// Whether typing goes to every pane of the tab.
 	pub broadcast: bool,
+	/// Whether the line discipline holds output back (`^S`).
+	pub paused: bool,
 }
 
 /// The most characters of a running command line shown.
@@ -86,6 +88,9 @@ pub(crate) fn status_text(input: &StatusInput) -> (String, String) {
 	}
 	if input.broadcast {
 		right = format!("broadcasting to all panes{SEPARATOR}{right}");
+	}
+	if input.paused {
+		right = format!("paused{SEPARATOR}{right}");
 	}
 	if let Some(command) = command {
 		right.push_str(SEPARATOR);

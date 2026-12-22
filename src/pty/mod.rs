@@ -93,6 +93,8 @@ pub(crate) struct Session {
 	/// The shell, until the session ends and hands it to the reaper.
 	child: Option<Child>,
 	pub(crate) activity: bool,
+	/// Whether the line discipline holds output back (`^S`).
+	paused: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Generations of terminal state shown outside the grid.
@@ -159,6 +161,11 @@ impl Session {
 		device::foreground(&self.master).ok()
 	}
 
+	/// Whether the line discipline holds output back (`^S`).
+	pub(crate) fn paused(&self) -> bool {
+		self.paused.load(std::sync::atomic::Ordering::Relaxed)
+	}
+
 	/// Sends input bytes to the shell.
 	pub(crate) fn write(&self, bytes: &[u8]) {
 		self.writer.write(bytes);
@@ -219,7 +226,7 @@ pub(crate) fn spawn_session(
 	// The cells' pixels come with the first resize.
 	let window = WindowSize::of(cols, rows, (0, 0));
 	let mut device_size = None;
-	let (master, reader, input, child) = if in_process() {
+	let (master, reader, input, child, packets) = if in_process() {
 		// No program may run: a built-in shell in this process stands in.
 		let support = crate::config::home_dir().unwrap_or_else(|| cwd.clone());
 		let home = crate::config::shell_home().unwrap_or_else(|| support.clone());
@@ -228,7 +235,7 @@ pub(crate) fn spawn_session(
 		let master = OwnedFd::from(device.output.try_clone()?);
 		let reader: Box<dyn std::io::Read + Send> = Box::new(device.output);
 		let input: Box<dyn std::io::Write + Send> = Box::new(device.input);
-		(master, reader, input, None)
+		(master, reader, input, None, false)
 	} else {
 		let pair = device::open(window)?;
 		let shell = login_shell::login_shell();
@@ -253,9 +260,10 @@ pub(crate) fn spawn_session(
 		// The cgroup is Linux-only; other platforms always fork.
 		#[cfg(not(target_os = "linux"))]
 		let _ = joined;
+		let packets = crate::sys::pty::packets(&pair.master);
 		let reader: Box<dyn std::io::Read + Send> = Box::new(File::from(pair.master.try_clone()?));
 		let input: Box<dyn std::io::Write + Send> = Box::new(File::from(pair.master.try_clone()?));
-		(pair.master, reader, input, Some(child))
+		(pair.master, reader, input, Some(child), packets)
 	};
 	let writer = PtyWriter::spawn(input);
 	let output = Arc::new(OutputQueue::new(OUTPUT_LIMIT));
@@ -266,10 +274,17 @@ pub(crate) fn spawn_session(
 	let term = Arc::new(SharedTerm::new(term));
 	let flags = Arc::new(pump::Flags::default());
 
+	let paused = Arc::new(std::sync::atomic::AtomicBool::new(false));
 	let queue = output.clone();
+	let paused_for_reader = paused.clone();
+	let wake = proxy.clone();
 	thread::Builder::new()
 		.name(format!("pty-reader-{id}"))
-		.spawn(move || reader::forward(reader, &queue))?;
+		.spawn(move || {
+			reader::forward(reader, &queue, packets, &paused_for_reader, || {
+				let _ = wake.send_event(UserEvent::Output(id));
+			});
+		})?;
 
 	let (queue, shared, flag, replies) =
 		(output.clone(), term.clone(), flags.clone(), writer.clone());
@@ -296,6 +311,7 @@ pub(crate) fn spawn_session(
 		seen: Seen::default(),
 		custom_title: None,
 		job_title: None,
+		paused,
 		master,
 		size: size::SentSize::new(window),
 		device_size,
