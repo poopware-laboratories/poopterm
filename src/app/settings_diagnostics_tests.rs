@@ -53,6 +53,7 @@ pub(super) fn sample(drawing: Drawing, warnings: usize) -> Diagnostics {
 	Diagnostics {
 		version: "26.11.30 \"Test\"".into(),
 		drawing,
+		limited: false,
 		frames: FrameCounts {
 			gpu: 571,
 			software: 29,
@@ -279,6 +280,36 @@ fn graphics_on_the_gpu_marks_each_feature_with_a_full_ring_in_green() {
 		assert_eq!(detail.text, "Vulkan; glyph outlines drawn in shaders");
 		assert_eq!((detail.color, detail.px), (COLORS.muted, px(SMALL)));
 	}
+}
+
+#[test]
+fn graphics_on_a_cpu_device_marks_each_feature_in_yellow_and_says_limited() {
+	let s = 1;
+	let diagnostics = Diagnostics {
+		limited: true,
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(s, &diagnostics, Section::Graphics, "");
+	let (x, stroke) = (COLUMNS[1], (3 * s).div_ceil(2));
+	let y = FEATURES_TOP + 11;
+	let inner = 12 * s - 2 * stroke;
+	assert_eq!(
+		round_rects(&commands)[..3],
+		[
+			((x, y, 12 * s, 12 * s), 6 * s, COLORS.limited),
+			(
+				(x + stroke, y + stroke, inner, inner),
+				inner / 2,
+				COLORS.page
+			),
+			((x + 3 * s, y + 3 * s, 6 * s, 6 * s), 3 * s, COLORS.limited),
+		]
+	);
+	let how = line_at(&commands, s, (COLUMNS[1] + 20, FEATURES_TOP + 8)).unwrap();
+	assert_eq!(
+		(how.text.as_str(), how.color),
+		("Hardware accelerated, limited", COLORS.limited)
+	);
 }
 
 #[test]
@@ -825,6 +856,7 @@ fn on_radeon() -> Diagnostics {
 			filled: 2048 * 2048 * 38 / 100 + 1,
 		}),
 		presenter: "Vulkan on Wayland".into(),
+		cpu: false,
 	};
 	let frames = FrameCounts {
 		gpu: 600,

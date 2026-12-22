@@ -43,13 +43,16 @@ fn every_feature_is_listed_once_in_page_order() {
 		names,
 		["Grid", "Window chrome", "Overlays", "Images", "Wallpaper"]
 	);
-	let features: Vec<Feature> = statuses(&Drawing::Gpu).iter().map(|s| s.feature).collect();
+	let features: Vec<Feature> = statuses(&Drawing::Gpu, false)
+		.iter()
+		.map(|s| s.feature)
+		.collect();
 	assert_eq!(features, Feature::ALL);
 }
 
 #[test]
 fn on_the_gpu_every_feature_is_accelerated_and_says_how() {
-	let details: Vec<(bool, String)> = statuses(&Drawing::Gpu)
+	let details: Vec<(bool, String)> = statuses(&Drawing::Gpu, false)
 		.into_iter()
 		.map(|s| (s.accelerated, s.detail))
 		.collect();
@@ -64,9 +67,36 @@ fn on_the_gpu_every_feature_is_accelerated_and_says_how() {
 }
 
 #[test]
+fn on_a_cpu_device_every_feature_is_accelerated_but_limited() {
+	let statuses = statuses(&Drawing::Gpu, true);
+	for status in &statuses {
+		assert!(
+			status.accelerated && status.limited,
+			"{}",
+			status.feature.name()
+		);
+		assert_eq!(status.how(), "Hardware accelerated, limited");
+	}
+	assert_eq!(
+		statuses[0].detail,
+		"Vulkan; glyph outlines drawn in shaders"
+	);
+}
+
+#[test]
+fn a_cpu_device_does_not_limit_what_software_draws() {
+	for (reason, said) in reasons() {
+		for status in statuses(&Drawing::Software(reason), true) {
+			assert!(!status.accelerated && !status.limited, "{said}");
+			assert_eq!(status.how(), "Software only", "{said}");
+		}
+	}
+}
+
+#[test]
 fn in_software_every_feature_gives_the_reason() {
 	for (reason, said) in reasons() {
-		let statuses = statuses(&Drawing::Software(reason));
+		let statuses = statuses(&Drawing::Software(reason), false);
 		let features: Vec<Feature> = statuses.iter().map(|status| status.feature).collect();
 		assert_eq!(features, Feature::ALL, "{said}");
 		for status in statuses {
@@ -79,16 +109,17 @@ fn in_software_every_feature_gives_the_reason() {
 #[test]
 fn a_reason_from_an_error_stays_on_one_bounded_line() {
 	let error = format!("bad\ncall {}", "x".repeat(2000));
-	let [status, ..] = statuses(&Drawing::Software(Reason::Abandoned(error)));
+	let [status, ..] = statuses(&Drawing::Software(Reason::Abandoned(error)), false);
 	assert!(
 		status
 			.detail
 			.starts_with("The GPU failed while drawing: bad�call x")
 	);
 	assert_eq!(status.detail.len(), LONGEST);
-	let [status, ..] = statuses(&Drawing::Software(Reason::Unavailable(
-		"a\u{1b}[2Jb".into(),
-	)));
+	let [status, ..] = statuses(
+		&Drawing::Software(Reason::Unavailable("a\u{1b}[2Jb".into())),
+		false,
+	);
 	assert_eq!(status.detail, format!("{GPU_API} unavailable: a�[2Jb"));
 }
 
@@ -156,6 +187,7 @@ fn sample() -> Diagnostics {
 	Diagnostics {
 		version: "26.11.28 \"Lunar Moth\"".into(),
 		drawing: Drawing::Gpu,
+		limited: false,
 		frames: FrameCounts {
 			gpu: 571,
 			software: 29,
@@ -216,6 +248,22 @@ fn the_report_says_why_it_draws_in_software() {
 		}
 		assert!(!text.contains("Hardware accelerated"));
 	}
+}
+
+#[test]
+fn the_report_says_limited_when_vulkan_draws_on_a_cpu_device() {
+	let diagnostics = Diagnostics {
+		limited: true,
+		..sample()
+	};
+	let text = report(&diagnostics);
+	assert!(
+		text.contains(
+			"  Grid             Hardware accelerated, limited: Vulkan; glyph outlines drawn in shaders\n"
+		),
+		"{text}"
+	);
+	assert!(!text.contains("Hardware accelerated:"), "{text}");
 }
 
 #[test]

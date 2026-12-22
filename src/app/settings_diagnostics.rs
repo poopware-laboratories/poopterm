@@ -118,13 +118,16 @@ fn graphics(diagnostics: &Diagnostics, colors: &DiagnosticsColors, p: &mut Scene
 	let [name_x, status_x, detail_x] = COLUMNS.map(|x| x * s);
 	let right = p.width.saturating_sub(24 * s);
 	pen.tinted(p, name_x, CONTENT_TOP, "Features", SMALL, colors.muted);
-	for (i, status) in statuses(&diagnostics.drawing).iter().enumerate() {
+	for (i, status) in statuses(&diagnostics.drawing, diagnostics.limited)
+		.iter()
+		.enumerate()
+	{
 		let top = FEATURES_TOP + i * ROW;
 		pen.text(p, name_x, top + 8, status.feature.name(), BODY);
-		let color = if status.accelerated {
-			colors.accelerated
-		} else {
-			colors.software
+		let color = match (status.accelerated, status.limited) {
+			(_, true) => colors.limited,
+			(true, false) => colors.accelerated,
+			(false, false) => colors.software,
 		};
 		mark(
 			p,

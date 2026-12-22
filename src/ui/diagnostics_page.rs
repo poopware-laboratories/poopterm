@@ -120,6 +120,7 @@ pub(crate) fn gather(
 	(warnings, dropped): (Vec<Warning>, usize),
 	home: Option<PathBuf>,
 ) -> Diagnostics {
+	let limited = matches!(drawing, Drawing::Gpu) && gpu.is_some_and(|gpu| gpu.cpu);
 	let facts = match gpu {
 		Some(gpu) => gpu.rows(),
 		None => vec![("Renderer setting", preference.name().to_owned())],
@@ -131,6 +132,7 @@ pub(crate) fn gather(
 			env!("POOPTERM_CODENAME")
 		),
 		drawing,
+		limited,
 		frames,
 		facts,
 		warnings,

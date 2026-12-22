@@ -89,6 +89,7 @@ pub(super) fn diagnostics(random: &mut Random) -> Diagnostics {
 	Diagnostics {
 		version: "26.11.30".into(),
 		drawing: drawing(random),
+		limited: false,
 		// None at all, a few, or a full ring split any way.
 		frames: match random.below(3) {
 			0 => FrameCounts::default(),
@@ -222,6 +223,7 @@ fn warnings_built_by_hand_report_as_given() {
 		let text = report(&Diagnostics {
 			version: String::new(),
 			drawing: Drawing::Gpu,
+			limited: false,
 			frames: FrameCounts::default(),
 			facts: vec![],
 			warnings,

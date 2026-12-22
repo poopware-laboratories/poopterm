@@ -88,6 +88,23 @@ fn a_window_says_what_it_draws_on_and_its_swapchain_once_made() {
 }
 
 #[test]
+fn a_window_on_a_cpu_device_says_so() {
+	use super::{
+		choose::{GRAPHICS, Kind},
+		surface_driver_tests::{gpu, present},
+		window_tests::{close, machine, open, showing},
+	};
+	let cpu = gpu(Kind::Cpu, vec![present(GRAPHICS, true)]);
+	// A CPU device is only taken when software was asked for.
+	let window = open(machine(&[cpu]), true).unwrap();
+	assert!(window.facts().cpu);
+	close(window);
+	let window = open(showing(), false).unwrap();
+	assert!(!window.facts().cpu);
+	close(window);
+}
+
+#[test]
 fn a_driver_without_facts_leaves_them_unknown() {
 	use super::window_tests::{close, open, showing};
 	let mut driver = showing();
