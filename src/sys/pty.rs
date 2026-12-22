@@ -36,6 +36,26 @@ impl WindowSize {
 	}
 }
 
+/// Packet mode: reads from the master begin with a status byte, so `^S`
+/// and `^Q` are visible as they happen. Linux only for now: the BSD
+/// `TIOCPKT` request has a different encoding.
+#[cfg(target_os = "linux")]
+pub(crate) fn packets(master: &OwnedFd) -> bool {
+	/// `TIOCPKT` from Linux's `asm-generic/ioctls.h`.
+	const TIOCPKT: libc::c_ulong = 0x5420;
+	let on: libc::c_int = 1;
+	// SAFETY: the request takes a pointer to an `int`, and `on` outlives
+	// the call; `master` is open for it.
+	// The request type is `c_ulong` on glibc and `c_int` on musl.
+	unsafe { libc::ioctl(master.as_raw_fd(), TIOCPKT as _, &on) == 0 }
+}
+
+/// Packet mode is not turned on: the BSD request encoding is still to do.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn packets(_master: &OwnedFd) -> bool {
+	false
+}
+
 /// Both sides of a new PTY, closed when dropped.
 pub(crate) struct Pair {
 	/// The side the terminal reads output from and writes input to.

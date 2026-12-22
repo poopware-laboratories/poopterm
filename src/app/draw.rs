@@ -369,12 +369,15 @@ impl App {
 			place: place.as_deref(),
 			cwd,
 			shell: &term.shell,
+			// pr-check: end window glue
+			// pr-check: window glue: the same, the size and paused state the view shows
 			size: (term.cols, term.rows),
 			theme: self.theme.kind.name(),
 			broadcast: self.broadcast,
+			paused: self.sessions[self.active].paused(),
 		};
-		let bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
 		// pr-check: end window glue
+		let bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
 		drop(term);
 		paint(p, &mut self.ui_fonts, |s, f| draw_status_bar(s, f, &bar));
 	}

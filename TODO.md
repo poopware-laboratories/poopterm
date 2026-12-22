@@ -303,9 +303,11 @@ least as fast.
     (`Session::job_group`, `app::job_cwd`, `pty::title`; the tab bar names
     the job while the shell leaves the title at its default, and new tabs
     start where the job is, both falling back to the shell).
-  - **Flow control.** Packet mode (`TIOCPKT`) to notice `^S`/`^Q` (`IXON`)
-    stops and starts, so the UI can show that output is paused instead of
-    looking frozen.
+  - **Done on Linux: flow control.** Packet mode (`TIOCPKT`) notices
+    `^S`/`^Q` (`IXON`) stops and starts; the reader clears the status byte
+    before the data, and the status bar says `paused` instead of the screen
+    looking frozen. The BSD request encoding is still to do, so macOS and
+    FreeBSD read the master as before.
   - **Done: reaping from one thread** (`src/pty/exits.rs`, `reap.rs`). A
     pidfd per shell in an epoll set on Linux, `EVFILT_PROC`/`NOTE_EXIT` in a
     kqueue on macOS and FreeBSD; one `Reaper` thread waits for each child

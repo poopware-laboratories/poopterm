@@ -299,6 +299,7 @@ fn minimal_status_drops_the_folder_before_truncating_a_short_directory() {
 		size: (80, 24),
 		theme: theme.kind.name(),
 		broadcast: false,
+		paused: false,
 	};
 	for scale in [1, 2] {
 		let mut fonts = fonts();
@@ -341,6 +342,7 @@ fn minimal_hovering_a_link_restores_the_footer_without_leaving_folder_pixels() {
 		size: (100, 24),
 		theme: theme.kind.name(),
 		broadcast: true,
+		paused: false,
 	};
 	let rect = (0, 0, 900, 26);
 	let make = |input: &StatusInput| {

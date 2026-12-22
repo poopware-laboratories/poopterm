@@ -418,3 +418,41 @@ fn check_passes_results_and_turns_negatives_into_errno() {
 	// `errno` still says EBADF here; a success must not read it.
 	assert_eq!(check(3).unwrap(), 3);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn packet_mode_prefixes_master_reads_with_a_status_byte() {
+	let pair = open(cells(80, 24)).unwrap();
+	assert!(packets(&pair.master), "the kernel takes packet mode");
+	let mut master = File::from(pair.master.try_clone().unwrap());
+	let mut slave = File::from(pair.slave.try_clone().unwrap());
+	slave.write_all(b"hi").unwrap();
+	// A status byte may come in a read of its own, and a zero status
+	// precedes the data.
+	let mut data = Vec::new();
+	let mut buf = [0u8; 8];
+	while data.len() < 2 {
+		let mut poll = libc::pollfd {
+			fd: master.as_raw_fd(),
+			events: libc::POLLIN,
+			revents: 0,
+		};
+		// SAFETY: one initialized `pollfd` that outlives the call.
+		assert!(unsafe { libc::poll(&mut poll, 1, 1000) } > 0, "no packet");
+		let n = master.read(&mut buf).unwrap();
+		assert!(n > 0);
+		if buf[0] == 0 {
+			data.extend_from_slice(&buf[1..n]);
+		}
+	}
+	assert_eq!(data, b"hi");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_not_a_terminal_takes_no_packet_mode() {
+	let file: std::os::fd::OwnedFd = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+		.unwrap()
+		.into();
+	assert!(!packets(&file));
+}
