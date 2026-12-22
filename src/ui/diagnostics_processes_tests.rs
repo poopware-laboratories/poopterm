@@ -85,6 +85,68 @@ fn memory_uses_binary_units() {
 }
 
 #[test]
+fn memory_rounds_into_the_next_unit_instead_of_saying_1024() {
+	assert_eq!(memory(1024 * 1024 - 1), "1.0 MiB");
+	assert_eq!(memory(1024 * 1024 * 1024 - 1), "1.0 GiB");
+	// A value that only rounds up at one decimal stays below the next unit
+	// when it does not carry.
+	assert_eq!(memory(1024 * 1024 + 100 * 1024), "1.1 MiB");
+}
+
+#[test]
+fn programs_lose_trailing_and_doubled_directories() {
+	assert_eq!(program("/bin/"), "bin");
+	assert_eq!(program("//usr///bin/zsh"), "zsh");
+	assert_eq!(program("a b"), "a b");
+	assert_eq!(program("\t"), "shell");
+	assert_eq!(program("\u{0}"), "\u{0}");
+}
+
+#[test]
+fn pid_text_keeps_every_pid_the_kernel_can_give() {
+	for pid in [0, 1, 999, 4_194_304, u32::MAX] {
+		let shell = Shell {
+			tab: 1,
+			program: "sh".into(),
+			pid: Some(pid),
+			backend: Backend::Pty,
+			cgroup: None,
+		};
+		assert_eq!(shell.pid_text(), pid.to_string());
+	}
+}
+
+#[test]
+fn shells_of_one_tab_keep_their_order_when_neither_has_a_pid() {
+	let facts = vec![fact(1, "/bin/first", None), fact(1, "/bin/second", None)];
+	let listed = processes(facts, Delegation::Unsupported);
+	let programs: Vec<&str> = listed.shells.iter().map(|s| s.program.as_str()).collect();
+	assert_eq!(programs, ["first", "second"]);
+}
+
+#[test]
+fn a_delegated_path_is_cleaned_like_every_other_line() {
+	let line = Delegation::Tree("/scope\u{1b}[31m".into()).line().unwrap();
+	assert!(!line.contains('\u{1b}'), "{line:?}");
+	assert!(line.starts_with("systemd scope /scope"), "{line:?}");
+}
+
+#[test]
+fn a_cgroup_path_is_cleaned_when_the_shell_is_built() {
+	let facts = vec![Facts {
+		cgroup: Some(Cgroup {
+			path: "/tab\u{7}".into(),
+			memory: None,
+			cpu: None,
+		}),
+		..fact(1, "/bin/sh", Some(1))
+	}];
+	let listed = processes(facts, Delegation::Unsupported);
+	let path = &listed.shells[0].cgroup.as_ref().unwrap().path;
+	assert!(!path.contains('\u{7}'), "{path:?}");
+}
+
+#[test]
 fn cpu_time_reads_in_ms_s_min_and_h() {
 	assert_eq!(cpu(Duration::ZERO), "0 ms");
 	assert_eq!(cpu(Duration::from_millis(999)), "999 ms");

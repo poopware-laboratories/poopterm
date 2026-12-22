@@ -519,14 +519,16 @@ impl App {
 	}
 
 	/// What the Diagnostics page shows now.
-	// pr-check: window glue: reads the real renderer, environment and warnings
 	pub(super) fn diagnostics(&self) -> Diagnostics {
+		// pr-check: window glue: reads the real renderer, environment and warnings
 		let variable = std::env::var(backend::VARIABLE).ok();
 		let preference = backend::preference(self.preferences.renderer, variable.as_deref());
 		let gpu = self.renderer.as_ref().and_then(renderer::Renderer::facts);
 		let home = crate::config::home_dir();
 		let (drawing, frames) = (self.drawing.clone(), self.recent_frames.counts());
 		let recent = crate::warnings::recent();
+		// pr-check: end window glue
+		// pr-check: window glue: gathers the shells and hands everything to the page model
 		let processes = super::diagnostics_data::processes(self);
 		gather(
 			drawing,
@@ -537,8 +539,8 @@ impl App {
 			home,
 			processes,
 		)
+		// pr-check: end window glue
 	}
-	// pr-check: end window glue
 
 	fn choose_wallpaper(&mut self) {
 		#[cfg(target_os = "ios")]
