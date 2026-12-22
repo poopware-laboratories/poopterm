@@ -161,7 +161,12 @@ jobs:
   # (ios, below), side by side with this one: together they took a quarter
   # of an hour on one runner, and every other job is done in five minutes.
   macos:
-    runs-on: macos-latest
+    # GitHub's arm64 macOS runners have been capacity-starved since
+    # November 2026: jobs queue, then fail without a step (macos-latest is
+    # arm64). Intel runners still get machines, and the iOS app still
+    # cross-builds for arm64. Return to macos-latest when GitHub restores
+    # arm64 capacity.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     # A newer push to main replaces an older push's job here, waiting or
     # running: that run's CI passed fails, and the newer run releases what it
@@ -227,7 +232,12 @@ jobs:
   # The unsigned iPhone and iPad app, and the release tools' tests, some of
   # which patch and build ports with Apple's tools.
   ios:
-    runs-on: macos-latest
+    # GitHub's arm64 macOS runners have been capacity-starved since
+    # November 2026: jobs queue, then fail without a step (macos-latest is
+    # arm64). Intel runners still get machines, and the iOS app still
+    # cross-builds for arm64. Return to macos-latest when GitHub restores
+    # arm64 capacity.
+    runs-on: macos-26-intel
     # About five minutes once the ports are cached; ten more when they are not.
     timeout-minutes: 45
     # As the macos job's, for the same reasons.
@@ -795,7 +805,12 @@ jobs:
   release-ios:
     needs: [release, release-arm, release-armhf]
     if: needs.release.outputs.version != ''
-    runs-on: macos-latest
+    # GitHub's arm64 macOS runners have been capacity-starved since
+    # November 2026: jobs queue, then fail without a step (macos-latest is
+    # arm64). Intel runners still get machines, and the iOS app still
+    # cross-builds for arm64. Return to macos-latest when GitHub restores
+    # arm64 capacity.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: write
