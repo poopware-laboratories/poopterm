@@ -272,5 +272,5 @@ fn memory_and_cpu_text_are_the_only_things_use_text_joins() {
 		memory: Some(1024),
 		cpu: Some(Duration::from_millis(1500)),
 	};
-	assert_eq!(group.use_text().unwrap(), format!("1.0 KiB \u{b7} 1.5 s"));
+	assert_eq!(group.use_text().unwrap(), "1.0 KiB \u{b7} 1.5 s");
 }
