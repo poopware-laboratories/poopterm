@@ -2,11 +2,17 @@
 //! the systemd request, and the worker against a fake systemd on a
 //! private bus.
 use crate::scratch_tests::Scratch;
-use std::{io, path::Path, sync::mpsc, thread, time::Duration};
+use std::{
+	io,
+	path::Path,
+	sync::{Arc, Mutex, mpsc},
+	thread,
+	time::Duration,
+};
 
 use super::{
-	Delegation, NO_AUTO_START, NO_REPLY_EXPECTED, available, memory_high, place, run, start,
-	start_scope, terminal_scope, unified,
+	Delegation, NO_AUTO_START, NO_REPLY_EXPECTED, available, leaf as cgroup_leaf, memory_high, place,
+	run, start, start_scope, terminal_scope, unified, warm,
 };
 use crate::cgroup_tree::Tree;
 use crate::dbus::{
@@ -14,6 +20,10 @@ use crate::dbus::{
 	message::{Kind, Message},
 	test_bus::TestBus,
 	wire::Value,
+};
+use crate::{
+	pty::device::{self, WindowSize},
+	sys::spawn::{self, Command},
 };
 
 const SYSTEMD: &str = "org.freedesktop.systemd1";
@@ -184,8 +194,8 @@ fn each_shell_reaches_systemd_in_order() {
 			|_| None,
 		)
 	});
-	pids.send(100).unwrap();
-	pids.send(200).unwrap();
+	pids.send((100_u64, 100)).unwrap();
+	pids.send((200_u64, 200)).unwrap();
 	let first = next_unit(&mut systemd);
 	assert_eq!(first.body[0], Value::Str("app-poopterm-100.scope".into()));
 	assert_eq!(property(&first.body, "MemoryHigh"), Some(Value::U64(4096)));
@@ -215,13 +225,13 @@ fn without_systemd_on_the_bus_the_worker_carries_on() {
 		)
 	});
 	// Nobody owns the name: the bus drops the calls without an error reply.
-	pids.send(1).unwrap();
-	pids.send(2).unwrap();
+	pids.send((1_u64, 1)).unwrap();
+	pids.send((2_u64, 2)).unwrap();
 	thread::sleep(Duration::from_millis(200));
 	// Then systemd appears, and later shells reach it. A slow worker may
 	// still deliver the first ones; what counts is that it did not stop.
 	let mut systemd = fake_systemd(&bus);
-	pids.send(3).unwrap();
+	pids.send((3_u64, 3)).unwrap();
 	let three = Value::Str("app-poopterm-3.scope".into());
 	while next_unit(&mut systemd).body[0] != three {}
 	drop(pids);
@@ -243,7 +253,7 @@ fn without_cgroup2_the_bus_is_never_opened() {
 	});
 	worker.join().unwrap();
 	// Later shells are dropped quietly.
-	assert!(pids.send(1).is_err());
+	assert!(pids.send((1_u64, 1)).is_err());
 }
 
 #[test]
@@ -260,7 +270,12 @@ fn without_a_bus_shells_are_dropped_quietly() {
 		)
 	});
 	worker.join().unwrap();
-	assert!(pids.send(1).is_err());
+	assert!(pids.send((1_u64, 1)).is_err());
+}
+
+/// An empty slot for the tree the worker lays out.
+fn ready() -> Arc<Mutex<Option<Arc<Tree>>>> {
+	Arc::new(Mutex::new(None))
 }
 
 /// The system files the worker reads, as `start` sees them.
@@ -285,8 +300,9 @@ fn the_worker_reads_the_system_files_then_places_shells() {
 		move || Connection::connect(&address, None),
 		77,
 		nowhere(),
+		ready(),
 	);
-	pids.send(55).unwrap();
+	pids.send((55_u64, 55)).unwrap();
 	let terminal = next_unit(&mut systemd);
 	let name = Value::Str("app-poopterm-terminal-77.scope".into());
 	assert_eq!(terminal.body[0], name, "the terminal first");
@@ -307,11 +323,12 @@ fn the_worker_stops_on_hybrid_or_unmounted_hierarchies() {
 			|| -> io::Result<Connection> { panic!("connected") },
 			1,
 			nowhere(),
+			ready(),
 		);
 		// The worker drops its end once it gives up.
 		let gone = (0..500).any(|_| {
 			thread::sleep(Duration::from_millis(10));
-			pids.send(1).is_err()
+			pids.send((1_u64, 1)).is_err()
 		});
 		assert!(gone, "{cgroup:?} {mounted}");
 	}
@@ -354,7 +371,7 @@ fn a_real_user_systemd_delegates_a_scope_laid_out_per_tab() {
 	// tree, so it gets a scope of its own instead, or its leaf if the
 	// terminal won the race.
 	let mut early = sleep();
-	place(early.id());
+	place(u64::from(early.id()), early.id());
 	let scope = format!("app-poopterm-{}.scope", early.id());
 	let leaf = format!("/tab-{}", early.id());
 	let path = format!("/proc/{}/cgroup", early.id());
@@ -372,7 +389,7 @@ fn a_real_user_systemd_delegates_a_scope_laid_out_per_tab() {
 	let ours = moved(std::process::id(), &terminal);
 	// Started now, inside the tree: it moves into a leaf of its own.
 	let mut late = sleep();
-	place(late.id());
+	place(u64::from(late.id()), late.id());
 	let late_leaf = moved(late.id(), &format!("/tab-{}", late.id()));
 	for child in [&mut early, &mut late] {
 		let _ = child.kill();
@@ -441,12 +458,12 @@ fn a_bus_that_goes_away_drops_later_shells_quietly() {
 			|_| None,
 		)
 	});
-	pids.send(1).unwrap();
+	pids.send((1_u64, 1)).unwrap();
 	next_unit(&mut systemd);
 	drop((systemd, bus));
 	// Writes now fail; the worker neither panics nor blocks the sender.
 	for pid in 2..50 {
-		pids.send(pid).unwrap();
+		pids.send((u64::from(pid), pid)).unwrap();
 	}
 	drop(pids);
 	worker.join().unwrap();
@@ -497,7 +514,7 @@ fn the_worker_moves_the_terminal_before_any_shell() {
 			|_| None,
 		)
 	});
-	pids.send(10).unwrap();
+	pids.send((10_u64, 10)).unwrap();
 	let names: Vec<Value> = (0..2)
 		.map(|_| next_unit(&mut systemd).body[0].clone())
 		.collect();
@@ -531,7 +548,7 @@ fn the_terminal_moves_once_however_many_shells_follow() {
 		)
 	});
 	for pid in 10..14 {
-		pids.send(pid).unwrap();
+		pids.send((u64::from(pid), pid)).unwrap();
 	}
 	drop(pids);
 	worker.join().unwrap();
@@ -567,10 +584,10 @@ fn a_lost_terminal_request_does_not_hold_back_the_shells() {
 		)
 	});
 	// The terminal's request goes out with nobody owning the name.
-	pids.send(1).unwrap();
+	pids.send((1_u64, 1)).unwrap();
 	thread::sleep(Duration::from_millis(200));
 	let mut systemd = fake_systemd(&bus);
-	pids.send(2).unwrap();
+	pids.send((2_u64, 2)).unwrap();
 	let two = Value::Str("app-poopterm-2.scope".into());
 	while next_unit(&mut systemd).body[0] != two {}
 	drop(pids);
@@ -616,7 +633,7 @@ fn with_a_delegated_tree_shells_go_into_leaves_not_scopes() {
 			},
 		)
 	});
-	pids.send(10).unwrap();
+	pids.send((10_u64, 10)).unwrap();
 	drop(pids);
 	worker.join().unwrap();
 	assert_eq!(told.recv(), Ok(true), "told that systemd was asked");
@@ -653,7 +670,7 @@ fn a_shell_the_tree_cannot_take_gets_a_scope_of_its_own() {
 			move |_| Some(tree),
 		)
 	});
-	pids.send(10).unwrap();
+	pids.send((10_u64, 10)).unwrap();
 	drop(pids);
 	worker.join().unwrap();
 	next_unit(&mut systemd);
@@ -680,8 +697,8 @@ fn without_a_bus_a_delegated_tree_still_places_shells() {
 			},
 		)
 	});
-	pids.send(10).unwrap();
-	pids.send(11).unwrap();
+	pids.send((10_u64, 10)).unwrap();
+	pids.send((11_u64, 11)).unwrap();
 	drop(pids);
 	worker.join().unwrap();
 	assert_eq!(told.recv(), Ok(false), "nobody was asked for a scope");
@@ -693,7 +710,7 @@ fn without_a_bus_a_delegated_tree_still_places_shells() {
 
 #[test]
 fn without_a_terminal_there_is_no_tree_to_ask_for() {
-	let (pids, receiver) = mpsc::channel::<u32>();
+	let (pids, receiver) = mpsc::channel::<(u64, u32)>();
 	let worker = thread::spawn(move || {
 		run(
 			receiver,
@@ -705,7 +722,7 @@ fn without_a_terminal_there_is_no_tree_to_ask_for() {
 		)
 	});
 	worker.join().unwrap();
-	assert!(pids.send(1).is_err());
+	assert!(pids.send((1_u64, 1)).is_err());
 }
 
 /// A fake cgroup2 mount holding `name` with `procs`, and the
@@ -749,8 +766,9 @@ fn without_a_bus_the_worker_lays_out_our_own_cgroup_with_the_memory_limit() {
 			mount: mount.to_path_buf(),
 			attempts: 1,
 		},
+		ready(),
 	);
-	pids.send(55).unwrap();
+	pids.send((55_u64, 55)).unwrap();
 	let dir = mount.join("own");
 	assert!(leaf_written(&dir, 55));
 	assert_eq!(
@@ -782,12 +800,185 @@ fn the_worker_lays_out_the_scope_systemd_made_even_with_shells_in_it() {
 			mount: mount.to_path_buf(),
 			attempts: 1,
 		},
+		ready(),
 	);
-	pids.send(56).unwrap();
+	pids.send((56_u64, 56)).unwrap();
 	let dir = mount.join(name);
 	assert!(leaf_written(&dir, 56));
 	assert_eq!(
 		std::fs::read_to_string(dir.join("terminal/cgroup.procs")).unwrap(),
 		"12"
 	);
+}
+
+#[test]
+fn the_worker_publishes_the_layed_out_tree_for_clone3() {
+	let (mount, read) = fake_mount("published", "77\n", "");
+	let slot = ready();
+	let pids = start(
+		read,
+		|_| true,
+		|| Err(io::ErrorKind::NotFound.into()),
+		77,
+		Delegation {
+			mount: mount.to_path_buf(),
+			attempts: 1,
+		},
+		slot.clone(),
+	);
+	let tree = (0..300).find_map(|_| {
+		if let Some(tree) = slot.lock().unwrap().clone() {
+			return Some(tree);
+		}
+		thread::sleep(Duration::from_millis(10));
+		None
+	});
+	let tree = tree.expect("the laid out tree is published");
+	let leaf = tree.leaf(31).expect("a leaf from the published tree");
+	assert!(mount.join("published/tab-31").is_dir());
+	drop(leaf);
+	drop(pids);
+}
+
+#[test]
+fn without_a_tree_nothing_is_published() {
+	let slot = ready();
+	let pids = start(
+		|_| String::new(),
+		|_| false,
+		|| Err(io::ErrorKind::NotFound.into()),
+		9,
+		nowhere(),
+		slot.clone(),
+	);
+	// The worker gives up before laying anything out.
+	for _ in 0..30 {
+		thread::sleep(Duration::from_millis(10));
+		assert!(slot.lock().unwrap().is_none());
+	}
+	drop(pids);
+}
+
+#[test]
+fn clone3_creates_a_shell_in_the_leaf_of_its_tab() {
+	if !user_systemd() {
+		return;
+	}
+	let tab = 1_000_000 + u64::from(std::process::id() % 100_000);
+	warm();
+	let Some(leaf) = (0..300).find_map(|_| {
+		let leaf = cgroup_leaf(tab);
+		if leaf.is_none() {
+			thread::sleep(Duration::from_millis(10));
+		}
+		leaf
+	}) else {
+		return;
+	};
+	let pair = device::open(WindowSize {
+		cols: 80,
+		rows: 24,
+		..WindowSize::default()
+	})
+	.unwrap();
+	let command = Command::new("sleep").arg("30");
+	let (mut child, joined) = spawn::spawn_with(&command, &pair.slave, Some(&leaf)).unwrap();
+	drop(pair.slave);
+	let path = format!("/proc/{}/cgroup", child.id());
+	let in_leaf = std::fs::read_to_string(&path)
+		.is_ok_and(|text| text.trim_end().ends_with(&format!("/tab-{tab}")));
+	let _ = child.hang_up();
+	let _ = child.wait();
+	assert!(joined, "clone3 into a delegated leaf was refused");
+	assert!(in_leaf, "{path}");
+}
+
+/// Waits for the worker to publish its tree.
+fn published(slot: &Arc<Mutex<Option<Arc<Tree>>>>) -> Option<Arc<Tree>> {
+	(0..300).find_map(|_| {
+		if let Some(tree) = slot.lock().unwrap().clone() {
+			return Some(tree);
+		}
+		thread::sleep(Duration::from_millis(10));
+		None
+	})
+}
+
+/// Waits until the fake leaf `tab-<tab>` under `dir` lists the shell `pid`.
+fn leaf_listing(dir: &Path, tab: u64, pid: u32) -> bool {
+	let procs = dir.join(format!("tab-{tab}/cgroup.procs"));
+	(0..300).any(|_| {
+		thread::sleep(Duration::from_millis(10));
+		std::fs::read_to_string(&procs).is_ok_and(|text| text == pid.to_string())
+	})
+}
+
+#[test]
+fn the_worker_places_a_shell_in_the_leaf_named_for_its_tab() {
+	let (mount, read) = fake_mount("tabs", "77\n", "");
+	let slot = ready();
+	let pids = start(
+		read,
+		|_| true,
+		|| Err(io::ErrorKind::NotFound.into()),
+		77,
+		Delegation {
+			mount: mount.to_path_buf(),
+			attempts: 1,
+		},
+		slot.clone(),
+	);
+	assert!(published(&slot).is_some());
+	// The tab id is not the shell's pid.
+	pids.send((42, 55)).unwrap();
+	assert!(leaf_listing(&mount.join("tabs"), 42, 55));
+	assert!(!mount.join("tabs/tab-55").exists());
+}
+
+#[test]
+fn the_published_tree_makes_limited_leaves() {
+	let (mount, read) = fake_mount("published-limit", "77\n", "MemTotal: 8 kB\n");
+	let slot = ready();
+	let pids = start(
+		read,
+		|_| true,
+		|| Err(io::ErrorKind::NotFound.into()),
+		77,
+		Delegation {
+			mount: mount.to_path_buf(),
+			attempts: 1,
+		},
+		slot.clone(),
+	);
+	let tree = published(&slot).expect("the tree is published");
+	let leaf = tree.leaf(21).expect("a leaf");
+	assert_eq!(
+		std::fs::read_to_string(mount.join("published-limit/tab-21/memory.high")).unwrap(),
+		"7168"
+	);
+	drop(leaf);
+	drop(pids);
+}
+
+#[test]
+fn the_published_tree_outlives_the_worker() {
+	let (mount, read) = fake_mount("outlives", "77\n", "");
+	let slot = ready();
+	let pids = start(
+		read,
+		|_| true,
+		|| Err(io::ErrorKind::NotFound.into()),
+		77,
+		Delegation {
+			mount: mount.to_path_buf(),
+			attempts: 1,
+		},
+		slot.clone(),
+	);
+	let tree = published(&slot).expect("the tree is published");
+	drop(pids);
+	thread::sleep(Duration::from_millis(50));
+	let leaf = tree.leaf(22).expect("a leaf after the worker ended");
+	assert!(mount.join("outlives/tab-22").is_dir());
+	drop(leaf);
 }

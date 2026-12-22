@@ -3,7 +3,9 @@
 //! and each shell in a `tab-<pid>` leaf with a memory limit, following the
 //! kernel's and systemd's cgroup delegation rules.
 use std::{
-	fs, io,
+	fs::{self, File},
+	io,
+	os::fd::OwnedFd,
 	path::{Component, Path, PathBuf},
 	thread,
 	time::Duration,
@@ -65,7 +67,7 @@ pub(crate) fn delegated(
 }
 
 /// A cgroup laid out as a `terminal` leaf and one leaf per tab.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Tree {
 	dir: PathBuf,
 	memory_high: Option<u64>,
@@ -107,20 +109,40 @@ impl Tree {
 		Some(tree)
 	}
 
-	/// Moves the shell `pid` into a `tab-<pid>` leaf, limited to the memory
-	/// limit, after removing the empty leaves of closed tabs. `false` when
-	/// it could not be moved, such as when it was started outside the tree.
-	pub(crate) fn place(&self, pid: u32) -> bool {
-		let name = format!("tab-{pid}");
+	/// The leaf of tab `tab` as a directory descriptor, for
+	/// `clone3(CLONE_INTO_CGROUP)`, which creates the shell in it atomically:
+	/// nothing it forks in its first milliseconds can escape. `None` when
+	/// the leaf cannot be made, and the caller forks and moves the shell in
+	/// afterwards instead.
+	pub(crate) fn leaf(&self, tab: u64) -> Option<OwnedFd> {
+		let name = leaf_name(tab);
 		self.prune(&name);
+		let leaf = self.dir.join(&name);
+		create(&leaf).ok()?;
+		self.limit(&leaf);
+		File::open(&leaf).ok().map(OwnedFd::from)
+	}
+
+	/// Moves the shell `pid` of tab `tab` into its leaf, limited to the
+	/// memory limit. `false` when it could not be moved, such as when it was
+	/// started outside the tree. Leaves are pruned by [`Self::leaf`], not
+	/// here: a leaf made for `clone3` must not disappear between its
+	/// creation and the spawn.
+	pub(crate) fn place(&self, tab: u64, pid: u32) -> bool {
+		let name = leaf_name(tab);
 		let leaf = self.dir.join(&name);
 		if create(&leaf).is_err() {
 			return false;
 		}
+		self.limit(&leaf);
+		fs::write(leaf.join("cgroup.procs"), pid.to_string()).is_ok()
+	}
+
+	/// Sets `leaf`'s memory limit, when the controller is delegated.
+	fn limit(&self, leaf: &Path) {
 		if let Some(bytes) = self.memory_high.filter(|_| self.enabled("memory")) {
 			let _ = fs::write(leaf.join("memory.high"), bytes.to_string());
 		}
-		fs::write(leaf.join("cgroup.procs"), pid.to_string()).is_ok()
 	}
 
 	/// Whether `controller` is enabled for the leaves.
@@ -145,6 +167,12 @@ impl Tree {
 			}
 		}
 	}
+}
+
+/// The name of tab `tab`'s leaf: the tab, not the shell it runs, so the
+/// leaf exists before the shell does.
+fn leaf_name(tab: u64) -> String {
+	format!("tab-{tab}")
 }
 
 /// The process ids in a `cgroup.procs` file, or `None` if one is not a number.

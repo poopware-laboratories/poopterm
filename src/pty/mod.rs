@@ -232,12 +232,27 @@ pub(crate) fn spawn_session(
 	} else {
 		let pair = device::open(window)?;
 		let shell = login_shell::login_shell();
-		let child = spawn::spawn(&shell_command(&shell, term_env, &cwd), &pair.slave)?;
+		// The leaf must exist before the shell does, so the kernel can
+		// create the shell in it; without one the shell is moved in late.
+		#[cfg(target_os = "linux")]
+		let cgroup = crate::cgroup::leaf(id);
+		#[cfg(not(target_os = "linux"))]
+		let cgroup = None;
+		let (child, joined) = spawn::spawn_with(
+			&shell_command(&shell, term_env, &cwd),
+			&pair.slave,
+			cgroup.as_ref(),
+		)?;
 		// The shell holds the slave now; ours would keep the PTY open after
 		// it exits, and the reader would never see the end.
 		drop(pair.slave);
 		#[cfg(target_os = "linux")]
-		crate::cgroup::place(child.id());
+		if !joined {
+			crate::cgroup::place(id, child.id());
+		}
+		// The cgroup is Linux-only; other platforms always fork.
+		#[cfg(not(target_os = "linux"))]
+		let _ = joined;
 		let reader: Box<dyn std::io::Read + Send> = Box::new(File::from(pair.master.try_clone()?));
 		let input: Box<dyn std::io::Write + Send> = Box::new(File::from(pair.master.try_clone()?));
 		(pair.master, reader, input, Some(child))

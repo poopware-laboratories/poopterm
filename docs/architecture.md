@@ -197,18 +197,22 @@ and erasing, inserting and deleting erase the blocks they would cut.
   awaiting a reply) for a delegated scope holding the terminal, and
   `cgroup_tree` lays it out once the terminal has moved there: a `terminal`
   leaf with `cpu.weight` 400, so a flooding tab cannot slow the UI and parser
-  threads, and a `tab-<pid>` leaf per shell with `memory.high` at 7/8 of RAM.
-  Without systemd it uses the terminal's own cgroup when that is delegated
-  and holds no other process; a shell no leaf can take gets an
-  `app-poopterm-<pid>.scope` of its own. Without the unified cgroup2
-  hierarchy, nothing changes.
+  threads, and a `tab-<id>` leaf per tab with `memory.high` at 7/8 of RAM.
+  Once the tree is published, `spawn_session` opens the tab's leaf and
+  creates the shell in it with `clone3(CLONE_INTO_CGROUP)`, so nothing the
+  shell forks in its first milliseconds escapes; a tree that is not ready,
+  a kernel before 5.7 or a sandbox that refuses `clone3` forks the shell
+  and the worker moves it into its leaf afterwards. Without systemd it
+  uses the terminal's own cgroup when that is delegated and holds no other
+  process; a shell no leaf can take gets an `app-poopterm-<pid>.scope` of
+  its own. Without the unified cgroup2 hierarchy, nothing changes.
 
   ```mermaid
   flowchart TD
   	scope["app-poopterm-terminal-&lt;pid&gt;.scope<br/>Delegate=yes, controllers: cpu memory pids"]
   	scope --> terminal["terminal<br/>cpu.weight = 400<br/>(UI, reader, parser threads)"]
-  	scope --> tab1["tab-&lt;pid&gt;<br/>memory.high = 7/8 RAM<br/>cpu.weight = 100"]
-  	scope --> tab2["tab-&lt;pid&gt;<br/>…"]
+  	scope --> tab1["tab-&lt;id&gt;<br/>memory.high = 7/8 RAM<br/>cpu.weight = 100"]
+  	scope --> tab2["tab-&lt;id&gt;<br/>…"]
   ```
 
 ## Images (`src/graphics`, `src/sixel.rs`, `src/term/kitty*.rs`)

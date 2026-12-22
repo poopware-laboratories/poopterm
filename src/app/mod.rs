@@ -487,6 +487,10 @@ impl App {
 
 /// Opens the main window and runs the event loop until the last tab closes.
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
+	// Lay out the cgroup tree while the window is built, so restored tabs
+	// can be created in their leaves instead of moved in after starting.
+	#[cfg(target_os = "linux")]
+	crate::cgroup::warm();
 	let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
 	let proxy = event_loop.create_proxy();
 	#[cfg(target_os = "ios")]
