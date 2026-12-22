@@ -527,7 +527,16 @@ impl App {
 		let home = crate::config::home_dir();
 		let (drawing, frames) = (self.drawing.clone(), self.recent_frames.counts());
 		let recent = crate::warnings::recent();
-		gather(drawing, frames, preference, gpu.as_ref(), recent, home)
+		let processes = super::diagnostics_data::processes(self);
+		gather(
+			drawing,
+			frames,
+			preference,
+			gpu.as_ref(),
+			recent,
+			home,
+			processes,
+		)
 	}
 	// pr-check: end window glue
 

@@ -41,6 +41,7 @@ pub(crate) mod diagnostics_page;
 mod diagnostics_page_property_tests;
 #[cfg(test)]
 mod diagnostics_page_tests;
+pub(crate) mod diagnostics_processes;
 #[cfg(test)]
 mod diagnostics_property_tests;
 #[cfg(test)]

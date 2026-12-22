@@ -16,6 +16,8 @@ use std::{
 	thread,
 };
 
+pub(crate) mod usage;
+
 use crate::{
 	cgroup_tree::{Tree, delegated},
 	dbus::{Connection, message::Message, wire::Value},
@@ -58,6 +60,13 @@ pub(crate) fn leaf(tab: u64) -> Option<OwnedFd> {
 /// Moves the shell `pid` of tab `tab` into its leaf, in the background.
 pub(crate) fn place(tab: u64, pid: u32) {
 	let _ = worker().shells.send((tab, pid));
+}
+
+/// The delegated tree's directory, once systemd has moved us and it is
+/// laid out; `None` before then, and when delegation did not work.
+pub(crate) fn delegated_path() -> Option<PathBuf> {
+	let tree = worker().tree.lock().ok()?;
+	tree.as_ref().map(|tree| tree.path().to_owned())
 }
 
 fn worker() -> &'static Worker {

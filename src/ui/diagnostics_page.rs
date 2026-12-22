@@ -1,7 +1,10 @@
 //! The Diagnostics page as plain data: its sections, how a window came to
 //! draw as it does, the log rows that fit, and what Copy report says.
-use super::diagnostics::{Diagnostics, Drawing, Reason, clock, private};
 use super::recent_frames::FrameCounts;
+use super::{
+	diagnostics::{Diagnostics, Drawing, Reason, clock, private},
+	diagnostics_processes::Processes,
+};
 use crate::{
 	config::RendererPreference, gpu::facts::GpuFacts, render::backend::Backend, warnings::Warning,
 };
@@ -12,15 +15,17 @@ use std::{io, path::PathBuf};
 pub(crate) enum Section {
 	#[default]
 	Graphics,
+	Processes,
 	Log,
 }
 
 impl Section {
-	pub(crate) const ALL: [Self; 2] = [Self::Graphics, Self::Log];
+	pub(crate) const ALL: [Self; 3] = [Self::Graphics, Self::Processes, Self::Log];
 
 	pub(crate) fn label(self) -> &'static str {
 		match self {
 			Self::Graphics => "Graphics",
+			Self::Processes => "Processes",
 			Self::Log => "Log",
 		}
 	}
@@ -29,6 +34,7 @@ impl Section {
 	pub(crate) fn footnote(self) -> &'static str {
 		match self {
 			Self::Graphics => "Updated each time the page opens.",
+			Self::Processes => "Commands show the program only.",
 			Self::Log => "Environment variables appear by name only.",
 		}
 	}
@@ -119,6 +125,7 @@ pub(crate) fn gather(
 	gpu: Option<&GpuFacts>,
 	(warnings, dropped): (Vec<Warning>, usize),
 	home: Option<PathBuf>,
+	processes: Processes,
 ) -> Diagnostics {
 	let limited = matches!(drawing, Drawing::Gpu) && gpu.is_some_and(|gpu| gpu.cpu);
 	let facts = match gpu {
@@ -134,6 +141,7 @@ pub(crate) fn gather(
 		drawing,
 		limited,
 		frames,
+		processes,
 		facts,
 		warnings,
 		dropped,

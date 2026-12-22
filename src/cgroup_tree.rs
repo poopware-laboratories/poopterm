@@ -109,6 +109,11 @@ impl Tree {
 		Some(tree)
 	}
 
+	/// The tree's directory.
+	pub(crate) fn path(&self) -> &Path {
+		&self.dir
+	}
+
 	/// The leaf of tab `tab` as a directory descriptor, for
 	/// `clone3(CLONE_INTO_CGROUP)`, which creates the shell in it atomically:
 	/// nothing it forks in its first milliseconds can escape. `None` when
