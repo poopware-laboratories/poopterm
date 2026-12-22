@@ -1,7 +1,10 @@
 //! The Diagnostics page's model: how the window is drawn and why, and
 //! recent warnings, built from plain data, and the plain-text report that
 //! Copy report puts on the clipboard. Paths in it lose the home directory.
-use super::recent_frames::FrameCounts;
+use super::{
+	diagnostics_processes::{self, Processes},
+	recent_frames::FrameCounts,
+};
 use crate::warnings::{Warning, clean};
 use std::{
 	fmt::Write,
@@ -132,6 +135,8 @@ pub(crate) struct Diagnostics {
 	pub(crate) drawing: Drawing,
 	/// Whether the GPU draws on a CPU device.
 	pub(crate) limited: bool,
+	/// Each shell, its tab and its cgroup.
+	pub(crate) processes: Processes,
 	/// How the last frames were drawn.
 	pub(crate) frames: FrameCounts,
 	/// Graphics details after the features: device, presenter, frames.
@@ -192,6 +197,13 @@ pub(crate) fn report(diagnostics: &Diagnostics) -> String {
 	}
 	for (label, value) in &diagnostics.facts {
 		row(&mut out, label, value);
+	}
+	let processes = diagnostics_processes::rows(&diagnostics.processes);
+	if !processes.is_empty() {
+		out.push_str("\nProcesses\n");
+		for (label, value) in processes {
+			row(&mut out, &label, &value);
+		}
 	}
 	out.push_str("\nLog\n");
 	match diagnostics.dropped {

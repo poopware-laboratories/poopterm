@@ -11,6 +11,7 @@ mod chrome_mockup_tests;
 mod closing;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod decorations;
+mod diagnostics_data;
 mod draw;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
 mod draw_gpu;

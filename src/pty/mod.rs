@@ -83,6 +83,8 @@ pub(crate) struct Session {
 	pub(crate) custom_title: Option<String>,
 	/// The foreground job's name, while the shell has no title of its own.
 	job_title: Option<String>,
+	/// The program the tab runs, as it was started.
+	command: String,
 	master: OwnedFd,
 	/// The size `master` was last given.
 	size: size::SentSize,
@@ -137,6 +139,16 @@ impl Session {
 	/// The shell's process id.
 	pub(crate) fn pid(&self) -> Option<u32> {
 		self.child.as_ref().map(Child::id)
+	}
+
+	/// The program the tab runs, without its arguments.
+	pub(crate) fn command(&self) -> &str {
+		&self.command
+	}
+
+	/// Whether the tab runs the in-process shell, which has no PTY or PID.
+	pub(crate) fn in_process(&self) -> bool {
+		self.device_size.is_some()
 	}
 
 	/// Tells the PTY, and so the shell, its size in cells of `cell` pixels
@@ -226,7 +238,7 @@ pub(crate) fn spawn_session(
 	// The cells' pixels come with the first resize.
 	let window = WindowSize::of(cols, rows, (0, 0));
 	let mut device_size = None;
-	let (master, reader, input, child, packets) = if in_process() {
+	let (master, reader, input, child, packets, command) = if in_process() {
 		// No program may run: a built-in shell in this process stands in.
 		let support = crate::config::home_dir().unwrap_or_else(|| cwd.clone());
 		let home = crate::config::shell_home().unwrap_or_else(|| support.clone());
@@ -235,10 +247,18 @@ pub(crate) fn spawn_session(
 		let master = OwnedFd::from(device.output.try_clone()?);
 		let reader: Box<dyn std::io::Read + Send> = Box::new(device.output);
 		let input: Box<dyn std::io::Write + Send> = Box::new(device.input);
-		(master, reader, input, None, false)
+		(
+			master,
+			reader,
+			input,
+			None,
+			false,
+			"built-in shell".to_owned(),
+		)
 	} else {
 		let pair = device::open(window)?;
 		let shell = login_shell::login_shell();
+		let command = shell.clone();
 		// The leaf must exist before the shell does, so the kernel can
 		// create the shell in it; without one the shell is moved in late.
 		#[cfg(target_os = "linux")]
@@ -263,7 +283,7 @@ pub(crate) fn spawn_session(
 		let packets = crate::sys::pty::packets(&pair.master);
 		let reader: Box<dyn std::io::Read + Send> = Box::new(File::from(pair.master.try_clone()?));
 		let input: Box<dyn std::io::Write + Send> = Box::new(File::from(pair.master.try_clone()?));
-		(pair.master, reader, input, Some(child), packets)
+		(pair.master, reader, input, Some(child), packets, command)
 	};
 	let writer = PtyWriter::spawn(input);
 	let output = Arc::new(OutputQueue::new(OUTPUT_LIMIT));
@@ -312,6 +332,7 @@ pub(crate) fn spawn_session(
 		custom_title: None,
 		job_title: None,
 		paused,
+		command,
 		master,
 		size: size::SentSize::new(window),
 		device_size,

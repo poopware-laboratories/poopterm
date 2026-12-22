@@ -4,7 +4,10 @@ use super::diagnostics::{
 	Diagnostics, Drawing, Feature, GPU_API, Reason, clock, private, report, statuses,
 };
 use crate::ui::recent_frames::{FrameCounts, GpuTime};
-use crate::warnings::{LONGEST, Warning};
+use crate::{
+	ui::diagnostics_processes::{Backend, Cgroup, Delegation, Processes, Shell},
+	warnings::{LONGEST, Warning},
+};
 use std::{
 	path::{Path, PathBuf},
 	time::Duration,
@@ -188,6 +191,7 @@ fn sample() -> Diagnostics {
 		version: "26.11.28 \"Lunar Moth\"".into(),
 		drawing: Drawing::Gpu,
 		limited: false,
+		processes: Default::default(),
 		frames: FrameCounts {
 			gpu: 571,
 			software: 29,
@@ -248,6 +252,111 @@ fn the_report_says_why_it_draws_in_software() {
 		}
 		assert!(!text.contains("Hardware accelerated"));
 	}
+}
+
+fn with_processes() -> Processes {
+	Processes {
+		delegation: Delegation::Tree("/user.slice/scope".into()),
+		shells: vec![
+			Shell {
+				tab: 1,
+				program: "bash".into(),
+				pid: Some(10),
+				backend: Backend::Pty,
+				cgroup: Some(Cgroup {
+					path: "/user.slice/tab-1".into(),
+					memory: Some(1536),
+					cpu: Some(Duration::from_secs(2)),
+				}),
+			},
+			Shell {
+				tab: 2,
+				program: "built-in shell".into(),
+				pid: None,
+				backend: Backend::InProcess,
+				cgroup: None,
+			},
+		],
+	}
+}
+
+#[test]
+fn the_report_lists_processes_between_graphics_and_the_log() {
+	let diagnostics = Diagnostics {
+		processes: with_processes(),
+		..sample()
+	};
+	let text = report(&diagnostics);
+	let expected = "\
+  Presenter        Vulkan on Wayland
+
+Processes
+  Delegation       systemd scope /user.slice/scope
+  Tab 1            bash \u{b7} PID 10 \u{b7} Our PTY
+  cgroup           /user.slice/tab-1 \u{b7} 1.5 KiB \u{b7} 2.0 s
+  Tab 2            built-in shell \u{b7} PID \u{2014} \u{b7} In-process
+
+Log
+";
+	assert!(text.contains(expected), "{text}");
+	// Nothing but the Processes section comes between graphics and log.
+	let before = text.find("Presenter").unwrap();
+	let section = text.find("\nProcesses\n").unwrap();
+	let log = text.find("\nLog\n").unwrap();
+	assert!(before < section && section < log, "{text}");
+}
+
+#[test]
+fn the_report_leaves_processes_out_until_there_are_shells() {
+	assert!(!report(&sample()).contains("\nProcesses\n"));
+	let shells = with_processes().shells;
+	for (delegation, line) in [
+		(Delegation::Tree("/scope".into()), "systemd scope /scope"),
+		(
+			Delegation::FallingBack,
+			"not delegated; each shell gets a systemd scope",
+		),
+		(Delegation::Unsupported, ""),
+	] {
+		let diagnostics = Diagnostics {
+			processes: Processes {
+				delegation,
+				shells: shells.clone(),
+			},
+			..sample()
+		};
+		let text = report(&diagnostics);
+		assert!(text.contains("\nProcesses\n"), "{text}");
+		if line.is_empty() {
+			assert!(!text.contains("Delegation"), "{text}");
+		} else {
+			assert!(
+				text.contains(&format!("Delegation       {line}\n")),
+				"{text}"
+			);
+		}
+		for shell in &shells {
+			assert!(text.contains(&shell.line()), "{text}");
+		}
+	}
+}
+
+#[test]
+fn a_cgroup_row_without_use_lists_just_the_path() {
+	let mut process = with_processes();
+	process.shells[0].cgroup = Some(Cgroup {
+		path: "/user.slice/tab-1".into(),
+		memory: None,
+		cpu: None,
+	});
+	let text = report(&Diagnostics {
+		processes: process,
+		..sample()
+	});
+	assert!(
+		text.contains("cgroup           /user.slice/tab-1\n"),
+		"{text}"
+	);
 }
 
 #[test]

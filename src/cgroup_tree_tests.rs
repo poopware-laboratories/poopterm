@@ -6,7 +6,7 @@ use crate::scratch_tests::Scratch;
 use std::{
 	fs,
 	os::fd::{AsRawFd, OwnedFd},
-	path::Path,
+	path::{Path, PathBuf},
 };
 
 use super::{TERMINAL_CPU_WEIGHT, Tree, delegated, own_cgroup};
@@ -21,6 +21,15 @@ fn cgroup(name: &str, procs: &str, controllers: &str) -> Scratch {
 
 fn read(path: impl AsRef<Path>) -> String {
 	fs::read_to_string(path).unwrap_or_default()
+}
+
+#[test]
+fn a_tree_names_the_directory_it_adopted() {
+	let tree = Tree {
+		dir: PathBuf::from("/sys/fs/cgroup/scope"),
+		memory_high: None,
+	};
+	assert_eq!(tree.path(), Path::new("/sys/fs/cgroup/scope"));
 }
 
 #[test]
