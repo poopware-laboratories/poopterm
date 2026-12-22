@@ -33,12 +33,25 @@ const LAYER_TEXT_COLOR: u32 = 0xffff_ffff;
 
 pub(crate) struct Font {
 	face: Face,
+	/// The font's full name, when the loader knew it.
+	name: Option<String>,
 }
 
 impl Font {
 	/// Loads face `index` of a font file or collection.
 	pub(crate) fn from_bytes(data: impl Into<Data>, index: u32) -> Result<Self, Error> {
-		Face::parse(data.into(), index).map(|face| Self { face })
+		Face::parse(data.into(), index).map(|face| Self { face, name: None })
+	}
+
+	/// The same font, named as the font database or its source names it.
+	pub(crate) fn named(mut self, name: impl Into<String>) -> Self {
+		self.name = Some(name.into());
+		self
+	}
+
+	/// The font's full name, when its loader knew one.
+	pub(crate) fn name(&self) -> Option<&str> {
+		self.name.as_deref()
 	}
 
 	#[cfg(test)]

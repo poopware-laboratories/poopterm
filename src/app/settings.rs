@@ -530,6 +530,7 @@ impl App {
 		// pr-check: end window glue
 		// pr-check: window glue: gathers the shells and hands everything to the page model
 		let processes = super::diagnostics_data::processes(self);
+		let fonts = super::diagnostics_data::fonts(self);
 		gather(
 			drawing,
 			frames,
@@ -538,6 +539,7 @@ impl App {
 			recent,
 			home,
 			processes,
+			fonts,
 		)
 		// pr-check: end window glue
 	}

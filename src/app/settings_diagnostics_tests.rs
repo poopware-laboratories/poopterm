@@ -3,9 +3,10 @@
 //! recorded scene and checked against the approved design (#205).
 use super::{
 	settings_diagnostics::{
-		BODY, COLUMNS, CONTENT_TOP, COPY_WIDTH, DEVICE_TOP, FACT_STRIDE, FEATURES_TOP, FRAMES_TOP,
-		LOG_LINE, PROCESS_COLUMNS, PROCESS_HEAD, PROCESS_ROW, PROCESS_TOP, ROW, SMALL, WELL_BOTTOM,
-		WELL_INSET, WELL_TOP, compose_diagnostics, diagnostics_target, log_capacity,
+		BODY, COLUMNS, CONTENT_TOP, COPY_WIDTH, DEVICE_TOP, FACT_STRIDE, FEATURES_TOP, FONT_STRIDE,
+		FRAMES_TOP, HEADING_GAP, LOG_LINE, PROCESS_COLUMNS, PROCESS_HEAD, PROCESS_ROW, PROCESS_TOP,
+		ROW, SMALL, WELL_BOTTOM, WELL_INSET, WELL_TOP, compose_diagnostics, diagnostics_target,
+		log_capacity,
 	},
 	settings_hit::{SettingsPage, SettingsTarget, settings_target},
 	settings_pen_tests::{buttons, inside, record, texts},
@@ -18,6 +19,7 @@ use crate::{
 	ui::{
 		diagnostics::{Diagnostics, Drawing, Reason, report},
 		diagnostics_colors::DiagnosticsColors,
+		diagnostics_fonts::fonts,
 		diagnostics_page::{Section, copied},
 		diagnostics_processes::{Backend, Cgroup, Delegation, Processes, Shell},
 	},
@@ -56,6 +58,7 @@ pub(super) fn sample(drawing: Drawing, warnings: usize) -> Diagnostics {
 		drawing,
 		limited: false,
 		processes: Default::default(),
+		fonts: Default::default(),
 		frames: FrameCounts {
 			gpu: 571,
 			software: 29,
@@ -186,12 +189,20 @@ fn clicks_land_on_the_sections_and_copy_report() {
 			target(239, 90),
 			Some(SettingsTarget::Section(Section::Processes))
 		);
-		assert_eq!(target(252, 90), Some(SettingsTarget::Section(Section::Log)));
-		assert_eq!(target(351, 90), Some(SettingsTarget::Section(Section::Log)));
+		assert_eq!(
+			target(252, 90),
+			Some(SettingsTarget::Section(Section::Fonts))
+		);
+		assert_eq!(
+			target(351, 90),
+			Some(SettingsTarget::Section(Section::Fonts))
+		);
+		assert_eq!(target(364, 90), Some(SettingsTarget::Section(Section::Log)));
+		assert_eq!(target(463, 90), Some(SettingsTarget::Section(Section::Log)));
 		// The gap between the buttons, beside them and below them.
 		assert_eq!(target(130, 90), None);
 		assert_eq!(target(244, 90), None);
-		assert_eq!(target(360, 90), None);
+		assert_eq!(target(356, 90), None);
 		assert_eq!(target(30, 75), None);
 		assert_eq!(target(30, 108), None);
 		assert_eq!(target(30, 200), None);
@@ -212,7 +223,11 @@ fn the_window_routes_clicks_on_the_diagnostics_page_to_it() {
 		target(140, 90),
 		Some(SettingsTarget::Section(Section::Processes))
 	);
-	assert_eq!(target(252, 90), Some(SettingsTarget::Section(Section::Log)));
+	assert_eq!(
+		target(252, 90),
+		Some(SettingsTarget::Section(Section::Fonts))
+	);
+	assert_eq!(target(364, 90), Some(SettingsTarget::Section(Section::Log)));
 	assert_eq!(target(700, 600), Some(SettingsTarget::CopyReport));
 	// Nothing of the main page answers here.
 	assert_eq!(target(30, 240), None);
@@ -230,15 +245,22 @@ fn the_page_has_a_large_title_and_lights_the_section_shown() {
 			let buttons = buttons(&commands);
 			let graphics = (24 * s, 76 * s, 104 * s, 32 * s);
 			let processes = (136 * s, 76 * s, 104 * s, 32 * s);
-			let log = (248 * s, 76 * s, 104 * s, 32 * s);
+			let fonts = (248 * s, 76 * s, 104 * s, 32 * s);
+			let log = (360 * s, 76 * s, 104 * s, 32 * s);
 			assert_eq!(
-				buttons[..3],
-				[(graphics, lit == 0), (processes, lit == 1), (log, lit == 2)]
+				buttons[..4],
+				[
+					(graphics, lit == 0),
+					(processes, lit == 1),
+					(fonts, lit == 2),
+					(log, lit == 3)
+				]
 			);
 			let labels = texts(&commands);
 			for (rect, label) in [
 				(graphics, "Graphics"),
 				(processes, "Processes"),
+				(fonts, "Fonts"),
 				(log, "Log"),
 			] {
 				let (_, at) = labels.iter().find(|(text, _)| text == label).unwrap();
@@ -599,6 +621,143 @@ fn the_processes_page_and_the_report_name_the_same_shells() {
 }
 
 #[test]
+fn fonts_name_the_primary_the_fallbacks_and_the_loaded_fonts() {
+	let diagnostics = Diagnostics {
+		fonts: fonts(
+			"Terminal Mono",
+			&["Bundled".into(), "Noto Color Emoji".into()],
+			&["Noto Sans CJK JP".into()],
+		),
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Fonts, "");
+	let first = CONTENT_TOP + HEADING_GAP;
+	for (i, (label, value)) in [
+		("Primary", "Terminal Mono"),
+		("Fallbacks", "Bundled, Noto Color Emoji"),
+		("System loaded", "Noto Sans CJK JP"),
+	]
+	.into_iter()
+	.enumerate()
+	{
+		let top = first + i * FONT_STRIDE;
+		assert_eq!(text_at(&commands, 1, (24, top)).as_deref(), Some(label));
+		assert_eq!(
+			text_at(&commands, 1, (COLUMNS[1], top)).as_deref(),
+			Some(value)
+		);
+	}
+	let rules: Vec<_> = rects(&commands)
+		.into_iter()
+		.filter(|(_, color)| *color == COLORS.rule)
+		.collect();
+	assert_eq!(rules.len(), 3, "{rules:?}");
+}
+
+#[test]
+fn a_fonts_page_without_fonts_says_so() {
+	let commands = draw(1, &sample(Drawing::Gpu, 0), Section::Fonts, "");
+	assert_eq!(
+		text_at(&commands, 1, (24, CONTENT_TOP)).as_deref(),
+		Some("No fonts loaded.")
+	);
+}
+
+#[test]
+fn a_long_font_name_is_cut_to_its_row() {
+	let diagnostics = Diagnostics {
+		fonts: fonts(&"m".repeat(400), &[], &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw_in(
+		1,
+		MIN_SIZE,
+		&diagnostics,
+		Section::Fonts,
+		"",
+		&|_, _, _, _| false,
+	);
+	let name = text_at(&commands, 1, (COLUMNS[1], CONTENT_TOP + HEADING_GAP)).unwrap();
+	assert!(name.ends_with('\u{2026}'), "{name:?}");
+	let width = bundled_width(name.chars().count(), BODY, 1);
+	assert!(
+		COLUMNS[1] as f32 + width <= (MIN_SIZE.0 - 24) as f32,
+		"{width}"
+	);
+}
+
+#[test]
+fn fonts_rows_show_none_for_empty_lists() {
+	let diagnostics = Diagnostics {
+		fonts: fonts("Terminal Mono", &[], &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Fonts, "");
+	let first = CONTENT_TOP + HEADING_GAP;
+	assert_eq!(
+		text_at(&commands, 1, (COLUMNS[1], first + FONT_STRIDE)).as_deref(),
+		Some("None")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (COLUMNS[1], first + 2 * FONT_STRIDE)).as_deref(),
+		Some("None")
+	);
+}
+
+#[test]
+fn a_long_list_of_fallbacks_is_cut_to_the_fonts_row() {
+	let fallbacks: Vec<String> = (0..40).map(|i| format!("Fallback {i}")).collect();
+	let diagnostics = Diagnostics {
+		fonts: fonts("Terminal Mono", &fallbacks, &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	for s in [1, 2] {
+		let commands = draw_in(
+			s,
+			(MIN_SIZE.0 * s, MIN_SIZE.1 * s),
+			&diagnostics,
+			Section::Fonts,
+			"",
+			&|_, _, _, _| false,
+		);
+		let value = text_at(
+			&commands,
+			s,
+			(COLUMNS[1], CONTENT_TOP + HEADING_GAP + FONT_STRIDE),
+		)
+		.unwrap();
+		assert!(value.ends_with('\u{2026}'), "x{s}: {value:?}");
+		let width = bundled_width(value.chars().count(), BODY, s);
+		assert!(
+			(COLUMNS[1] * s) as f32 + width <= (MIN_SIZE.0 - 24) as f32 * s as f32,
+			"x{s}: {width}"
+		);
+	}
+}
+
+#[test]
+fn fonts_labels_sit_at_the_value_column_at_every_scale() {
+	let diagnostics = Diagnostics {
+		fonts: fonts("Mono", &[], &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	for s in [1, 2] {
+		let commands = draw(s, &diagnostics, Section::Fonts, "");
+		let first = CONTENT_TOP + HEADING_GAP;
+		for (i, label) in ["Primary", "Fallbacks", "System loaded"]
+			.into_iter()
+			.enumerate()
+		{
+			let top = first + i * FONT_STRIDE;
+			let line = line_at(&commands, s, (24, top)).unwrap();
+			assert_eq!((line.text.as_str(), line.color), (label, COLORS.muted));
+			let value = line_at(&commands, s, (COLUMNS[1], top)).unwrap();
+			assert_eq!((value.color, value.px), (FG, px(BODY)));
+		}
+	}
+}
+
+#[test]
 fn a_processes_page_without_shells_still_says_what_the_platform_does() {
 	let diagnostics = sample(Drawing::Gpu, 0);
 	let commands = draw(1, &diagnostics, Section::Processes, "");
@@ -868,6 +1027,10 @@ fn the_footer_shows_the_sections_footnote_until_a_copy() {
 		for (section, footnote) in [
 			(Section::Graphics, "Updated each time the page opens."),
 			(Section::Processes, "Commands show the program only."),
+			(
+				Section::Fonts,
+				"System fallbacks load as characters need them.",
+			),
 			(Section::Log, "Environment variables appear by name only."),
 		] {
 			let commands = draw(s, &sample(Drawing::Gpu, 0), section, "");
@@ -927,6 +1090,7 @@ fn every_button_drawn_is_the_one_a_click_there_lands_on() {
 	let expected = [
 		SettingsTarget::Section(Section::Graphics),
 		SettingsTarget::Section(Section::Processes),
+		SettingsTarget::Section(Section::Fonts),
 		SettingsTarget::Section(Section::Log),
 		SettingsTarget::CopyReport,
 	];
@@ -1012,7 +1176,7 @@ fn hovering_copy_report_lights_it() {
 		&over_copy,
 	);
 	let lights: Vec<bool> = buttons(&commands).iter().map(|(_, on)| *on).collect();
-	assert_eq!(lights, [false, false, true, true]);
+	assert_eq!(lights, [false, false, false, true, true]);
 }
 
 /// How far `text` reaches from `x` in the bundled font at `size`, each
@@ -1173,6 +1337,7 @@ fn on_radeon() -> Diagnostics {
 		Some(&gpu),
 		(Vec::new(), 0),
 		None,
+		Default::default(),
 		Default::default(),
 	)
 }

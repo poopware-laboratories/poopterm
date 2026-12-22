@@ -91,6 +91,7 @@ pub(super) fn diagnostics(random: &mut Random) -> Diagnostics {
 		drawing: drawing(random),
 		limited: false,
 		processes: Default::default(),
+		fonts: Default::default(),
 		// None at all, a few, or a full ring split any way.
 		frames: match random.below(3) {
 			0 => FrameCounts::default(),
@@ -226,6 +227,7 @@ fn warnings_built_by_hand_report_as_given() {
 			drawing: Drawing::Gpu,
 			limited: false,
 			processes: Default::default(),
+			fonts: Default::default(),
 			frames: FrameCounts::default(),
 			facts: vec![],
 			warnings,
