@@ -247,7 +247,14 @@ pub(crate) fn spawn_session(
 		let master = OwnedFd::from(device.output.try_clone()?);
 		let reader: Box<dyn std::io::Read + Send> = Box::new(device.output);
 		let input: Box<dyn std::io::Write + Send> = Box::new(device.input);
-		(master, reader, input, None, false, "built-in shell".to_owned())
+		(
+			master,
+			reader,
+			input,
+			None,
+			false,
+			"built-in shell".to_owned(),
+		)
 	} else {
 		let pair = device::open(window)?;
 		let shell = login_shell::login_shell();
