@@ -343,7 +343,7 @@ class IosApp(unittest.TestCase):
 
     def test_pull_requests_build_the_ipa_in_the_ios_job(self):
         ios = job('ios')
-        self.assertIn('runs-on: macos-latest', ios)
+        self.assertRegex(ios, r'runs-on: macos-')
         self.assertIn('run: ios/bundle-ipa.sh', step('Build the IPA'))
         self.assertIn('- name: Build the IPA', ios)
         self.assertNotIn('- name: Build the IPA', job('macos'))

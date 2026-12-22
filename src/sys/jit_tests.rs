@@ -25,7 +25,12 @@ fn call(address: usize, argument: usize) -> usize {
 
 #[test]
 fn the_code_signing_flags_and_version_are_read() {
-	assert_ne!(code_signing_flags(), 0, "every Apple process has some");
+	let flags = code_signing_flags();
+	if cfg!(target_arch = "aarch64") {
+		// The arm64 test binary is signed with flags; an unsigned x86_64
+		// binary on an Intel runner has none.
+		assert_ne!(flags, 0, "every Apple arm64 process has some");
+	}
 	assert!(!debugged() || std::env::var_os("POOPTERM_UNDER_DEBUGGER").is_some());
 	let version = os_version().unwrap();
 	let major: u32 = version.split('.').next().unwrap().parse().unwrap();

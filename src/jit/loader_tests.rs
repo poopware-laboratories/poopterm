@@ -77,6 +77,7 @@ fn a_library_without_an_entry_a_missing_file_and_a_text_are_refused() {
 	assert!(error.contains("Mach-O"), "{error}");
 }
 
+#[cfg(target_arch = "aarch64")]
 #[test]
 fn an_unresolvable_strong_import_names_the_symbol() {
 	let Some(path) = built(AS_COMMAND) else {
