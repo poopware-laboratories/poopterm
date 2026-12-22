@@ -388,6 +388,24 @@ Log
 }
 
 #[test]
+fn the_report_orders_processes_fonts_and_the_log() {
+	let diagnostics = Diagnostics {
+		processes: with_processes(),
+		fonts: fonts("Terminal Mono", &[], &[]),
+		..sample()
+	};
+	let text = report(&diagnostics);
+	let processes = text.find("\nProcesses\n").unwrap();
+	let fonts = text.find("\nFonts\n").unwrap();
+	let log = text.find("\nLog\n").unwrap();
+	assert!(processes < fonts && fonts < log, "{text}");
+	assert!(
+		text.contains("  Primary          Terminal Mono\n"),
+		"{text}"
+	);
+}
+
+#[test]
 fn the_report_says_limited_when_vulkan_draws_on_a_cpu_device() {
 	let diagnostics = Diagnostics {
 		limited: true,

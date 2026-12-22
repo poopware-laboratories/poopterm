@@ -687,6 +687,77 @@ fn a_long_font_name_is_cut_to_its_row() {
 }
 
 #[test]
+fn fonts_rows_show_none_for_empty_lists() {
+	let diagnostics = Diagnostics {
+		fonts: fonts("Terminal Mono", &[], &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Fonts, "");
+	let first = CONTENT_TOP + HEADING_GAP;
+	assert_eq!(
+		text_at(&commands, 1, (COLUMNS[1], first + FONT_STRIDE)).as_deref(),
+		Some("None")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (COLUMNS[1], first + 2 * FONT_STRIDE)).as_deref(),
+		Some("None")
+	);
+}
+
+#[test]
+fn a_long_list_of_fallbacks_is_cut_to_the_fonts_row() {
+	let fallbacks: Vec<String> = (0..40).map(|i| format!("Fallback {i}")).collect();
+	let diagnostics = Diagnostics {
+		fonts: fonts("Terminal Mono", &fallbacks, &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	for s in [1, 2] {
+		let commands = draw_in(
+			s,
+			(MIN_SIZE.0 * s, MIN_SIZE.1 * s),
+			&diagnostics,
+			Section::Fonts,
+			"",
+			&|_, _, _, _| false,
+		);
+		let value = text_at(
+			&commands,
+			s,
+			(COLUMNS[1], CONTENT_TOP + HEADING_GAP + FONT_STRIDE),
+		)
+		.unwrap();
+		assert!(value.ends_with('\u{2026}'), "x{s}: {value:?}");
+		let width = bundled_width(value.chars().count(), BODY, s);
+		assert!(
+			(COLUMNS[1] * s) as f32 + width <= (MIN_SIZE.0 - 24) as f32 * s as f32,
+			"x{s}: {width}"
+		);
+	}
+}
+
+#[test]
+fn fonts_labels_sit_at_the_value_column_at_every_scale() {
+	let diagnostics = Diagnostics {
+		fonts: fonts("Mono", &[], &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	for s in [1, 2] {
+		let commands = draw(s, &diagnostics, Section::Fonts, "");
+		let first = CONTENT_TOP + HEADING_GAP;
+		for (i, label) in ["Primary", "Fallbacks", "System loaded"]
+			.into_iter()
+			.enumerate()
+		{
+			let top = first + i * FONT_STRIDE;
+			let line = line_at(&commands, s, (24, top)).unwrap();
+			assert_eq!((line.text.as_str(), line.color), (label, COLORS.muted));
+			let value = line_at(&commands, s, (COLUMNS[1], top)).unwrap();
+			assert_eq!((value.color, value.px), (FG, px(BODY)));
+		}
+	}
+}
+
+#[test]
 fn a_processes_page_without_shells_still_says_what_the_platform_does() {
 	let diagnostics = sample(Drawing::Gpu, 0);
 	let commands = draw(1, &diagnostics, Section::Processes, "");

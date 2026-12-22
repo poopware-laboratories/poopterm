@@ -317,6 +317,30 @@ mod tests {
 	}
 
 	#[test]
+	fn font_facts_split_the_configured_fallbacks_from_the_loaded_ones() {
+		let mut fonts = FontSet::new(
+			bundled().named("Primary"),
+			vec![bundled().named("Fallback 1"), bundled().named("Fallback 2")],
+		);
+		// What a system fallback appends when a character needs it.
+		fonts.fallbacks.push(bundled().named("Loaded 1"));
+		fonts.fallbacks.push(bundled().named("Loaded 2"));
+		let facts = fonts.font_facts();
+		assert_eq!(facts.primary, "Primary");
+		assert_eq!(facts.fallbacks, ["Fallback 1", "Fallback 2"]);
+		assert_eq!(facts.system, ["Loaded 1", "Loaded 2"]);
+	}
+
+	#[test]
+	fn font_facts_keep_the_order_each_font_was_loaded_in() {
+		let mut fonts = FontSet::new(bundled().named("P"), vec![]);
+		for name in ["Zed", "Alpha", "Middle"] {
+			fonts.fallbacks.push(bundled().named(name));
+		}
+		assert_eq!(fonts.font_facts().system, ["Zed", "Alpha", "Middle"]);
+	}
+
+	#[test]
 	fn a_font_with_no_known_name_is_called_unknown() {
 		let facts = FontSet::new(bundled(), Vec::new()).font_facts();
 		assert_eq!(facts.primary, "Unknown");

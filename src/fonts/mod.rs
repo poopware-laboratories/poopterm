@@ -423,3 +423,27 @@ mod tests {
 		assert!(has("/usr/share/fonts") && has("/h/.fonts"), "{roots:?}");
 	}
 }
+
+#[cfg(test)]
+mod naming_tests {
+	use super::*;
+
+	#[test]
+	fn a_configured_file_is_named_by_its_stem_and_a_family_by_its_name() {
+		let file = FontSource::File(PathBuf::from("/fonts/JetBrainsMono-Regular.ttf"));
+		assert_eq!(source_name(&file), "JetBrainsMono-Regular");
+		assert_eq!(
+			source_name(&FontSource::Family("Iosevka".into())),
+			"Iosevka"
+		);
+	}
+
+	#[test]
+	fn a_path_without_a_file_stem_is_its_own_name() {
+		assert_eq!(file_name(Path::new("/")), "/");
+		assert_eq!(file_name(Path::new(".")), ".");
+		assert_eq!(file_name(Path::new("/fonts/.hidden")), ".hidden");
+		assert_eq!(file_name(Path::new("font.ttf")), "font");
+		assert_eq!(file_name(Path::new("no-extension")), "no-extension");
+	}
+}
