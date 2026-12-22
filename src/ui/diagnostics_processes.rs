@@ -3,6 +3,8 @@
 //! facts, so the page and the report only format what they are given.
 use std::time::Duration;
 
+use crate::warnings::clean;
+
 /// How a shell's terminal is provided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Backend {
@@ -44,7 +46,7 @@ impl Delegation {
 	pub(crate) fn line(&self) -> Option<String> {
 		match self {
 			Self::Unsupported => None,
-			Self::Tree(path) => Some(format!("systemd scope {path}")),
+			Self::Tree(path) => Some(format!("systemd scope {}", clean(path))),
 			Self::FallingBack => Some("not delegated; each shell gets a systemd scope".into()),
 		}
 	}
@@ -127,10 +129,13 @@ pub(crate) fn processes(mut facts: Vec<Facts>, delegation: Delegation) -> Proces
 		.into_iter()
 		.map(|fact| Shell {
 			tab: fact.tab,
-			program: program(&fact.command),
+			program: clean(&program(&fact.command)),
 			pid: fact.pid,
 			backend: fact.backend,
-			cgroup: fact.cgroup,
+			cgroup: fact.cgroup.map(|cgroup| Cgroup {
+				path: clean(&cgroup.path),
+				..cgroup
+			}),
 		})
 		.collect();
 	Processes { delegation, shells }
@@ -159,6 +164,12 @@ pub(crate) fn memory(bytes: u64) -> String {
 	let mut value = bytes as f64;
 	let mut unit = 0;
 	while value >= 1024.0 && unit + 1 < UNITS.len() {
+		value /= 1024.0;
+		unit += 1;
+	}
+	// Rounding can carry into the next unit: 1 MiB - 1 B is 1024.0 KiB
+	// before it is 1.0 MiB.
+	if unit + 1 < UNITS.len() && format!("{value:.1}").parse::<f64>() == Ok(1024.0) {
 		value /= 1024.0;
 		unit += 1;
 	}
@@ -205,6 +216,9 @@ pub(crate) fn rows(processes: &Processes) -> Vec<(String, String)> {
 	rows
 }
 
+#[cfg(test)]
+#[path = "diagnostics_processes_property_tests.rs"]
+mod property_tests;
 #[cfg(test)]
 #[path = "diagnostics_processes_tests.rs"]
 mod tests;

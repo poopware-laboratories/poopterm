@@ -1,5 +1,5 @@
 //! Tests of reading a shell's cgroup and use from `/proc` and cgroupfs.
-use super::{cpu, memory, path};
+use super::{cpu, memory, of, path};
 use std::time::Duration;
 
 #[test]
@@ -25,6 +25,21 @@ fn memory_current_is_the_number_it_holds() {
 	assert_eq!(memory(""), None);
 	assert_eq!(memory("12 KiB"), None);
 	assert_eq!(memory("-1"), None);
+}
+
+#[test]
+fn our_own_process_has_a_unified_cgroup() {
+	// The kernel gives every Linux process a cgroup2 path, even the root.
+	let usage = of(std::process::id()).expect("our own cgroup");
+	assert!(usage.path.starts_with('/'), "{usage:?}");
+	// Whatever the mount grants, the numbers are absent or parsable.
+	let _ = (usage.memory, usage.cpu);
+}
+
+#[test]
+fn a_process_that_is_gone_has_no_cgroup() {
+	// A pid no process can have: u32::MAX is above pid_max.
+	assert_eq!(of(u32::MAX), None);
 }
 
 #[test]

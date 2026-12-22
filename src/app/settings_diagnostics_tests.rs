@@ -411,6 +411,194 @@ fn processes_lists_each_shell_with_its_pid_backend_and_cgroup() {
 }
 
 #[test]
+fn every_delegation_variant_says_where_the_shells_are() {
+	let cases = [
+		(
+			Delegation::Tree("/user.slice/scope".into()),
+			"Delegation: systemd scope /user.slice/scope",
+		),
+		(
+			Delegation::FallingBack,
+			"Delegation: not delegated; each shell gets a systemd scope",
+		),
+		(Delegation::Unsupported, "Cgroups are a Linux feature."),
+	];
+	for (delegation, said) in cases {
+		let diagnostics = Diagnostics {
+			processes: Processes {
+				delegation,
+				shells: Vec::new(),
+			},
+			..sample(Drawing::Gpu, 0)
+		};
+		let commands = draw(1, &diagnostics, Section::Processes, "");
+		assert_eq!(
+			text_at(&commands, 1, (24, CONTENT_TOP)).as_deref(),
+			Some(said)
+		);
+	}
+}
+
+#[test]
+fn a_long_program_and_cgroup_are_cut_to_their_columns() {
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::Unsupported,
+			shells: vec![Shell {
+				tab: 1,
+				program: "p".repeat(400),
+				pid: Some(10),
+				backend: Backend::Pty,
+				cgroup: Some(Cgroup {
+					path: "/c".repeat(300),
+					memory: None,
+					cpu: None,
+				}),
+			}],
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw_in(
+		1,
+		MIN_SIZE,
+		&diagnostics,
+		Section::Processes,
+		"",
+		&|_, _, _, _| false,
+	);
+	let [_, program_x, pid_x, _] = PROCESS_COLUMNS;
+	let program = text_at(&commands, 1, (program_x, PROCESS_TOP)).unwrap();
+	assert!(program.ends_with('\u{2026}'), "{program:?}");
+	let width = bundled_width(program.chars().count(), BODY, 1);
+	assert!(width <= (pid_x - program_x) as f32, "{width}");
+	let cgroup = text_at(&commands, 1, (program_x, PROCESS_TOP + 22)).unwrap();
+	assert!(cgroup.ends_with('\u{2026}'), "{cgroup:?}");
+	let width = bundled_width(cgroup.chars().count(), SMALL, 1);
+	assert!(width <= (MIN_SIZE.0 - 24 - program_x) as f32, "{width}");
+}
+
+#[test]
+fn every_shell_has_a_rule_under_its_cgroup_line_at_every_scale() {
+	let shells: Vec<Shell> = (1..=4)
+		.map(|tab| Shell {
+			tab,
+			program: "bash".into(),
+			pid: Some(10 + tab as u32),
+			backend: Backend::Pty,
+			cgroup: Some(Cgroup {
+				path: format!("/tab-{tab}"),
+				memory: None,
+				cpu: None,
+			}),
+		})
+		.collect();
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::Tree("/scope".into()),
+			shells,
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	for s in [1, 2] {
+		let commands = draw_in(
+			s,
+			(MIN_SIZE.0 * s, MIN_SIZE.1 * s),
+			&diagnostics,
+			Section::Processes,
+			"",
+			&|_, _, _, _| false,
+		);
+		let rules: Vec<_> = rects(&commands)
+			.into_iter()
+			.filter(|(_, color)| *color == COLORS.rule)
+			.collect();
+		let expected: Vec<_> = (0..4)
+			.map(|i| {
+				let top = PROCESS_TOP + (i + 1) * PROCESS_ROW - 1;
+				((24 * s, top * s, (MIN_SIZE.0 - 48) * s, s), COLORS.rule)
+			})
+			.collect();
+		assert_eq!(rules, expected, "x{s}");
+	}
+}
+
+#[test]
+fn a_shell_without_a_cgroup_draws_no_cgroup_line() {
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::FallingBack,
+			shells: vec![Shell {
+				tab: 1,
+				program: "bash".into(),
+				pid: Some(10),
+				backend: Backend::Pty,
+				cgroup: None,
+			}],
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Processes, "");
+	assert_eq!(
+		text_at(&commands, 1, (PROCESS_COLUMNS[1], PROCESS_TOP)).as_deref(),
+		Some("bash")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (PROCESS_COLUMNS[1], PROCESS_TOP + 22)),
+		None
+	);
+}
+
+#[test]
+fn the_processes_page_and_the_report_name_the_same_shells() {
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::Tree("/scope".into()),
+			shells: vec![
+				Shell {
+					tab: 1,
+					program: "bash".into(),
+					pid: Some(10),
+					backend: Backend::Pty,
+					cgroup: Some(Cgroup {
+						path: "/tab-1".into(),
+						memory: Some(1536),
+						cpu: None,
+					}),
+				},
+				Shell {
+					tab: 2,
+					program: "shell".into(),
+					pid: None,
+					backend: Backend::InProcess,
+					cgroup: None,
+				},
+			],
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Processes, "");
+	let [tab_x, program_x, pid_x, backend_x] = PROCESS_COLUMNS;
+	for (i, shell) in diagnostics.processes.shells.iter().enumerate() {
+		let top = PROCESS_TOP + i * PROCESS_ROW;
+		let line = [
+			text_at(&commands, 1, (tab_x, top)).unwrap(),
+			text_at(&commands, 1, (program_x, top)).unwrap(),
+			text_at(&commands, 1, (pid_x, top)).unwrap(),
+			text_at(&commands, 1, (backend_x, top)).unwrap(),
+		];
+		assert_eq!(line[0], shell.tab.to_string());
+		assert_eq!(line[1], shell.program);
+		assert_eq!(line[2], shell.pid_text());
+		assert_eq!(line[3], shell.backend.name());
+		let text = report(&diagnostics);
+		assert!(text.contains(&shell.line()), "{text}");
+		if let Some(cgroup) = &shell.cgroup {
+			assert!(text.contains(&cgroup.path), "{text}");
+		}
+	}
+}
+
+#[test]
 fn a_processes_page_without_shells_still_says_what_the_platform_does() {
 	let diagnostics = sample(Drawing::Gpu, 0);
 	let commands = draw(1, &diagnostics, Section::Processes, "");

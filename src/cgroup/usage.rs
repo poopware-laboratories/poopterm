@@ -59,5 +59,8 @@ pub(crate) fn cpu(text: &str) -> Option<Duration> {
 }
 
 #[cfg(test)]
+#[path = "usage_property_tests.rs"]
+mod property_tests;
+#[cfg(test)]
 #[path = "usage_tests.rs"]
 mod tests;

@@ -307,6 +307,59 @@ Log
 }
 
 #[test]
+fn the_report_leaves_processes_out_until_there_are_shells() {
+	assert!(!report(&sample()).contains("\nProcesses\n"));
+	let shells = with_processes().shells;
+	for (delegation, line) in [
+		(Delegation::Tree("/scope".into()), "systemd scope /scope"),
+		(
+			Delegation::FallingBack,
+			"not delegated; each shell gets a systemd scope",
+		),
+		(Delegation::Unsupported, ""),
+	] {
+		let diagnostics = Diagnostics {
+			processes: Processes {
+				delegation,
+				shells: shells.clone(),
+			},
+			..sample()
+		};
+		let text = report(&diagnostics);
+		assert!(text.contains("\nProcesses\n"), "{text}");
+		if line.is_empty() {
+			assert!(!text.contains("Delegation"), "{text}");
+		} else {
+			assert!(
+				text.contains(&format!("Delegation       {line}\n")),
+				"{text}"
+			);
+		}
+		for shell in &shells {
+			assert!(text.contains(&shell.line()), "{text}");
+		}
+	}
+}
+
+#[test]
+fn a_cgroup_row_without_use_lists_just_the_path() {
+	let mut process = with_processes();
+	process.shells[0].cgroup = Some(Cgroup {
+		path: "/user.slice/tab-1".into(),
+		memory: None,
+		cpu: None,
+	});
+	let text = report(&Diagnostics {
+		processes: process,
+		..sample()
+	});
+	assert!(
+		text.contains("cgroup           /user.slice/tab-1\n"),
+		"{text}"
+	);
+}
+
+#[test]
 fn the_report_says_limited_when_vulkan_draws_on_a_cpu_device() {
 	let diagnostics = Diagnostics {
 		limited: true,
