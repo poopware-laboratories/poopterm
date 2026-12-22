@@ -24,6 +24,9 @@ pub(crate) struct GpuFacts {
 	pub swapchain: Option<Swapchain>,
 	pub atlas: Option<Usage>,
 	pub presenter: String,
+	/// Whether the device draws on the CPU (llvmpipe, lavapipe), which
+	/// makes everything it draws accelerated but limited.
+	pub cpu: bool,
 }
 
 /// A packed Vulkan version as major.minor.patch.

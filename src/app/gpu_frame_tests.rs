@@ -387,7 +387,7 @@ fn a_lost_device_hands_the_window_to_software_saying_why() {
 	assert_eq!(drawing, Drawing::Software(Reason::Abandoned(reason.into())));
 	// What the Diagnostics page and its report say for each feature.
 	let said = format!("The GPU failed while drawing: {reason}");
-	let statuses = crate::ui::diagnostics::statuses(&drawing);
+	let statuses = crate::ui::diagnostics::statuses(&drawing, false);
 	assert!(
 		statuses.iter().all(|status| status.detail == said),
 		"{statuses:?}"
