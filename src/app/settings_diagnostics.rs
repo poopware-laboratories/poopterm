@@ -33,7 +33,7 @@ pub(super) const FOOTNOTE: f32 = 12.5 / 18.0;
 /// The log's monospace text, 12 px.
 const MONO: f32 = 12.0 / 18.0;
 /// From a heading's top to the first row under it.
-const HEADING_GAP: usize = 24;
+pub(super) const HEADING_GAP: usize = 24;
 /// The features' rows: their height, top and columns (name, status, detail).
 pub(super) const ROW: usize = 34;
 pub(super) const FEATURES_TOP: usize = CONTENT_TOP + HEADING_GAP;
@@ -44,6 +44,8 @@ pub(super) const COLUMNS: [usize; 3] = [24, 156, 384];
 /// the distance between its rows.
 pub(super) const DEVICE_TOP: usize = FEATURES_TOP + 5 * ROW + 48;
 pub(super) const FACT_STRIDE: usize = 25;
+/// The Fonts rows: the distance between them.
+pub(super) const FONT_STRIDE: usize = 34;
 /// The Processes table's columns (tab, program, PID, backend), its header
 /// under the delegation line, and the distance between its rows.
 pub(super) const PROCESS_COLUMNS: [usize; 4] = [24, 92, 330, 470];
@@ -113,6 +115,7 @@ pub(super) fn compose_diagnostics(
 	match section {
 		Section::Graphics => graphics(diagnostics, colors, p, pen),
 		Section::Processes => processes(diagnostics, colors, p, pen),
+		Section::Fonts => fonts(diagnostics, colors, p, pen),
 		Section::Log => log(diagnostics, colors, p, pen),
 	}
 	footer(section, status, colors, style, p, pen, hovered);
@@ -177,6 +180,38 @@ fn mark(p: &mut Scene, (x, y): (usize, usize), s: usize, full: bool, color: u32,
 	p.round_rect(x + stroke, y + stroke, inner, inner, ring, page);
 	if full {
 		p.round_rect(x + 3 * s, y + 3 * s, dot, dot, pill_radius(dot), color);
+	}
+}
+
+/// The fonts: the primary, the configured fallbacks and the installed
+/// fonts loaded since, each its own row.
+fn fonts(diagnostics: &Diagnostics, colors: &DiagnosticsColors, p: &mut Scene, pen: &mut Pen) {
+	let s = pen.scale;
+	let right = p.width.saturating_sub(24 * s);
+	let rows = crate::ui::diagnostics_fonts::rows(&diagnostics.fonts);
+	if rows.is_empty() {
+		pen.tinted(
+			p,
+			24 * s,
+			CONTENT_TOP,
+			"No fonts loaded.",
+			BODY,
+			colors.muted,
+		);
+		return;
+	}
+	for (i, (label, value)) in rows.iter().enumerate() {
+		let top = CONTENT_TOP + HEADING_GAP + i * FONT_STRIDE;
+		pen.tinted(p, 24 * s, top, label, BODY, colors.muted);
+		let value = pen.fit(value, right.saturating_sub(COLUMNS[1] * s), BODY);
+		pen.text(p, COLUMNS[1] * s, top, &value, BODY);
+		p.rect(
+			24 * s,
+			(top + FONT_STRIDE - 1) * s,
+			right.saturating_sub(24 * s),
+			s,
+			colors.rule,
+		);
 	}
 }
 

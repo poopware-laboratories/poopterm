@@ -2,6 +2,7 @@
 //! recent warnings, built from plain data, and the plain-text report that
 //! Copy report puts on the clipboard. Paths in it lose the home directory.
 use super::{
+	diagnostics_fonts::{self, Fonts},
 	diagnostics_processes::{self, Processes},
 	recent_frames::FrameCounts,
 };
@@ -137,6 +138,8 @@ pub(crate) struct Diagnostics {
 	pub(crate) limited: bool,
 	/// Each shell, its tab and its cgroup.
 	pub(crate) processes: Processes,
+	/// The terminal's fonts.
+	pub(crate) fonts: Fonts,
 	/// How the last frames were drawn.
 	pub(crate) frames: FrameCounts,
 	/// Graphics details after the features: device, presenter, frames.
@@ -203,6 +206,13 @@ pub(crate) fn report(diagnostics: &Diagnostics) -> String {
 		out.push_str("\nProcesses\n");
 		for (label, value) in processes {
 			row(&mut out, &label, &value);
+		}
+	}
+	let fonts = diagnostics_fonts::rows(&diagnostics.fonts);
+	if !fonts.is_empty() {
+		out.push_str("\nFonts\n");
+		for (label, value) in fonts {
+			row(&mut out, label, &value);
 		}
 	}
 	out.push_str("\nLog\n");

@@ -25,6 +25,12 @@ pub(super) fn processes(app: &App) -> Processes {
 	build(facts, delegation())
 }
 
+/// The terminal's fonts, as the page names them.
+pub(super) fn fonts(app: &App) -> crate::ui::diagnostics_fonts::Fonts {
+	let facts = app.fonts.font_facts();
+	crate::ui::diagnostics_fonts::fonts(&facts.primary, &facts.fallbacks, &facts.system)
+}
+
 #[cfg(target_os = "linux")]
 fn delegation() -> Delegation {
 	match crate::cgroup::delegated_path() {

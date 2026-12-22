@@ -87,6 +87,18 @@ impl Cache {
 			.map(|(found, _)| found)
 	}
 
+	/// The full name of the face at `path` and `index`, when the cache has
+	/// it and it is not empty.
+	pub(crate) fn name(&self, path: &Path, index: u32) -> Option<&str> {
+		self
+			.files
+			.iter()
+			.find(|file| file.path == path)
+			.and_then(|file| file.faces.iter().find(|face| face.index == index))
+			.map(|face| face.full_name.as_str())
+			.filter(|name| !name.is_empty())
+	}
+
 	/// Monospace family names, sorted and deduplicated ignoring case.
 	pub(crate) fn monospace_families(&self) -> Vec<String> {
 		let mut names: Vec<&str> = self

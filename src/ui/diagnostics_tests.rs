@@ -5,7 +5,10 @@ use super::diagnostics::{
 };
 use crate::ui::recent_frames::{FrameCounts, GpuTime};
 use crate::{
-	ui::diagnostics_processes::{Backend, Cgroup, Delegation, Processes, Shell},
+	ui::{
+		diagnostics_fonts::fonts,
+		diagnostics_processes::{Backend, Cgroup, Delegation, Processes, Shell},
+	},
 	warnings::{LONGEST, Warning},
 };
 use std::{
@@ -192,6 +195,7 @@ fn sample() -> Diagnostics {
 		drawing: Drawing::Gpu,
 		limited: false,
 		processes: Default::default(),
+		fonts: Default::default(),
 		frames: FrameCounts {
 			gpu: 571,
 			software: 29,
@@ -357,6 +361,30 @@ fn a_cgroup_row_without_use_lists_just_the_path() {
 		text.contains("cgroup           /user.slice/tab-1\n"),
 		"{text}"
 	);
+}
+
+#[test]
+fn the_report_lists_fonts_between_processes_and_the_log() {
+	let diagnostics = Diagnostics {
+		fonts: fonts(
+			"Terminal Mono",
+			&["Bundled".into(), "Noto Color Emoji".into()],
+			&["Noto Sans CJK JP".into()],
+		),
+		..sample()
+	};
+	let text = report(&diagnostics);
+	let expected = "\
+Fonts
+  Primary          Terminal Mono
+  Fallbacks        Bundled, Noto Color Emoji
+  System loaded    Noto Sans CJK JP
+
+Log
+";
+	assert!(text.contains(expected), "{text}");
+	// Empty fonts leave no section.
+	assert!(!report(&sample()).contains("\nFonts\n"));
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use super::diagnostics_page::{Section, copied, gather, log_rows, started};
 use super::{
 	diagnostics::{Diagnostics, Drawing, Reason, report},
+	diagnostics_fonts::fonts as font_facts,
 	diagnostics_processes::{Delegation, Processes, Shell},
 };
 use crate::gpu::{
@@ -28,6 +29,7 @@ fn logged(count: usize, dropped: usize) -> Diagnostics {
 		drawing: Drawing::Gpu,
 		limited: false,
 		processes: Default::default(),
+		fonts: Default::default(),
 		frames: FrameCounts::default(),
 		facts: Vec::new(),
 		warnings: (0..count)
@@ -42,11 +44,16 @@ fn logged(count: usize, dropped: usize) -> Diagnostics {
 fn the_page_switches_between_graphics_and_the_log_starting_on_graphics() {
 	assert_eq!(
 		Section::ALL,
-		[Section::Graphics, Section::Processes, Section::Log]
+		[
+			Section::Graphics,
+			Section::Processes,
+			Section::Fonts,
+			Section::Log
+		]
 	);
 	assert_eq!(Section::default(), Section::Graphics);
 	let labels: Vec<&str> = Section::ALL.iter().map(|section| section.label()).collect();
-	assert_eq!(labels, ["Graphics", "Processes", "Log"]);
+	assert_eq!(labels, ["Graphics", "Processes", "Fonts", "Log"]);
 }
 
 #[test]
@@ -237,6 +244,7 @@ fn gathered_diagnostics_name_the_release_setting_and_device() {
 		recent.clone(),
 		home.clone(),
 		Default::default(),
+		Default::default(),
 	);
 	let release = format!(
 		"{} \"{}\"",
@@ -255,6 +263,7 @@ fn gathered_diagnostics_name_the_release_setting_and_device() {
 			drawing: Drawing::Gpu,
 			limited: false,
 			processes: Default::default(),
+			fonts: Default::default(),
 			frames,
 			// The design's five rows, the GPU's own; no setting row.
 			facts: gpu.rows(),
@@ -285,8 +294,29 @@ fn gathered_diagnostics_carry_the_processes_it_was_given() {
 		(Vec::new(), 0),
 		None,
 		processes.clone(),
+		Default::default(),
 	);
 	assert_eq!(diagnostics.processes, processes);
+}
+
+#[test]
+fn gathered_diagnostics_carry_the_fonts_it_was_given() {
+	let fonts = font_facts(
+		"Terminal Mono",
+		&["Bundled".into()],
+		&["Noto Sans CJK JP".into()],
+	);
+	let diagnostics = gather(
+		Drawing::Software(Reason::Asked),
+		FrameCounts::default(),
+		RendererPreference::Software,
+		None,
+		(Vec::new(), 0),
+		None,
+		Default::default(),
+		fonts.clone(),
+	);
+	assert_eq!(diagnostics.fonts, fonts);
 }
 
 #[test]
@@ -310,6 +340,7 @@ fn only_a_gpu_that_draws_on_the_cpu_is_limited() {
 			(Vec::new(), 0),
 			None,
 			Default::default(),
+			Default::default(),
 		)
 		.limited
 	};
@@ -331,6 +362,7 @@ fn software_has_no_device_to_name() {
 		None,
 		(Vec::new(), 0),
 		None,
+		Default::default(),
 		Default::default(),
 	);
 	assert_eq!(diagnostics.drawing, drawing);

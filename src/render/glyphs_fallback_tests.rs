@@ -37,6 +37,19 @@ fn characters_no_font_has_are_drawn_from_an_installed_font() {
 }
 
 #[test]
+fn an_installed_font_loaded_on_demand_is_named_in_the_font_facts() {
+	let (system, _opened, _dir) = system_with('漢', "facts");
+	let mut fonts =
+		FontSet::new(bundled().named("Terminal Mono"), Vec::new()).with_system_fallback(system);
+	fonts.glyph('漢', 16.0);
+	let facts = fonts.font_facts();
+	assert_eq!(facts.primary, "Terminal Mono");
+	assert!(facts.fallbacks.is_empty());
+	assert_eq!(facts.system.len(), 1, "{facts:?}");
+	assert!(!facts.system[0].is_empty(), "{facts:?}");
+}
+
+#[test]
 fn the_installed_fonts_are_not_opened_for_characters_the_fonts_have() {
 	let (system, opened, _dir) = system_with('漢', "present");
 	let mut fonts = FontSet::new(bundled(), Vec::new()).with_system_fallback(system);
