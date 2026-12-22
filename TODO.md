@@ -293,8 +293,11 @@ least as fast.
     the same size, and the kernel sends `SIGWINCH` each time.
   - **Done: foreground process for closing** (`pty/running.rs`).
     `tcgetpgrp` on the master finds the foreground job; closing a pane or
-    tab where it is not the shell asks first, naming the program. Still to
-    do: tab titles and working-directory discovery from that job.
+    tab where it is not the shell asks first, naming the program. **Done:
+    tab titles and working-directory discovery from that job**
+    (`Session::job_group`, `app::job_cwd`, `pty::title`; the tab bar names
+    the job while the shell leaves the title at its default, and new tabs
+    start where the job is, both falling back to the shell).
   - **Flow control.** Packet mode (`TIOCPKT`) to notice `^S`/`^Q` (`IXON`)
     stops and starts, so the UI can show that output is paused instead of
     looking frozen.

@@ -1,10 +1,6 @@
 //! Opening, switching, closing and persisting tabs.
 use super::*;
 use crate::{pty::spawn_session, session_store::save_session_dirs};
-#[cfg(target_os = "linux")]
-use std::fs;
-#[cfg(target_os = "macos")]
-use std::process::Command;
 
 use crate::ui::frame::{tab_bar_top, traffic_lights_reserve};
 impl App {
@@ -210,29 +206,19 @@ impl App {
 	}
 
 	pub(super) fn refresh_directories(&mut self, only_active: bool) {
-		for (index, session) in self.sessions.iter().enumerate() {
+		for (index, _session) in self.sessions.iter().enumerate() {
 			if only_active && index != self.active {
 				continue;
 			}
-			if let Some(_pid) = session.pid() {
-				#[cfg(target_os = "linux")]
-				if let Ok(path) = fs::read_link(format!("/proc/{_pid}/cwd")) {
-					session.term().cwd = path;
-				}
-				#[cfg(target_os = "macos")]
-				if let Ok(output) = Command::new("/usr/sbin/lsof")
-					.args(["-a", "-p", &_pid.to_string(), "-d", "cwd", "-Fn"])
-					.output()
-					&& let Some(path) = String::from_utf8_lossy(&output.stdout)
-						.lines()
-						.find_map(|line| line.strip_prefix('n'))
-				{
-					session.term().cwd = PathBuf::from(path);
-				}
+			#[cfg(any(target_os = "linux", target_os = "macos"))]
+			if let Some(path) = super::job_cwd::session_cwd(_session) {
+				_session.term().cwd = path;
 			}
 		}
 	}
+}
 
+impl App {
 	pub(super) fn persist_sessions(&self) {
 		let dirs: Vec<_> = self
 			.sessions
