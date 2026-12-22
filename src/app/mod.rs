@@ -24,6 +24,8 @@ mod frame_stats;
 mod gpu;
 mod handler;
 mod hints;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod job_cwd;
 mod keyboard;
 mod mouse;
 mod mouse_tabs;

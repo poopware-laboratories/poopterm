@@ -147,8 +147,13 @@ impl Session {
 	/// The name of the program that has the terminal, when it is not the
 	/// shell: closing the session would end it.
 	pub(crate) fn running_program(&self) -> Option<String> {
-		let foreground = device::foreground(&self.master).ok();
-		running::running_program(self.pid(), foreground, crate::sys::process::name)
+		running::running_program(self.pid(), self.job_group(), crate::sys::process::name)
+	}
+
+	/// The process group that has the terminal: the shell's own at a prompt,
+	/// else the job's, whose directory a new tab should start in.
+	pub(crate) fn job_group(&self) -> Option<i32> {
+		device::foreground(&self.master).ok()
 	}
 
 	/// Sends input bytes to the shell.

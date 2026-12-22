@@ -210,29 +210,47 @@ impl App {
 	}
 
 	pub(super) fn refresh_directories(&mut self, only_active: bool) {
-		for (index, session) in self.sessions.iter().enumerate() {
+		for (index, _session) in self.sessions.iter().enumerate() {
 			if only_active && index != self.active {
 				continue;
 			}
-			if let Some(_pid) = session.pid() {
-				#[cfg(target_os = "linux")]
-				if let Ok(path) = fs::read_link(format!("/proc/{_pid}/cwd")) {
-					session.term().cwd = path;
-				}
-				#[cfg(target_os = "macos")]
-				if let Ok(output) = Command::new("/usr/sbin/lsof")
-					.args(["-a", "-p", &_pid.to_string(), "-d", "cwd", "-Fn"])
-					.output()
-					&& let Some(path) = String::from_utf8_lossy(&output.stdout)
-						.lines()
-						.find_map(|line| line.strip_prefix('n'))
-				{
-					session.term().cwd = PathBuf::from(path);
-				}
+			#[cfg(any(target_os = "linux", target_os = "macos"))]
+			if let Some(path) = session_cwd(_session) {
+				_session.term().cwd = path;
 			}
 		}
 	}
+}
 
+/// The directory to remember for `session`: the foreground job's when one
+/// has the terminal, the shell's own at a prompt, whichever can be read.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn session_cwd(session: &Session) -> Option<PathBuf> {
+	let shell = session.pid()?;
+	super::job_cwd::remembered(shell, session.job_group(), cwd_of)
+}
+
+/// The directory of the process (group leader) `pid`.
+#[cfg(target_os = "linux")]
+fn cwd_of(pid: u32) -> Option<PathBuf> {
+	fs::read_link(format!("/proc/{pid}/cwd")).ok()
+}
+
+/// The directory of the process (group leader) `pid`, through `lsof`; the
+/// macOS API for it needs a `proc_pidinfo` call we do not make yet.
+#[cfg(target_os = "macos")]
+fn cwd_of(pid: u32) -> Option<PathBuf> {
+	let output = Command::new("/usr/sbin/lsof")
+		.args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
+		.output()
+		.ok()?;
+	String::from_utf8_lossy(&output.stdout)
+		.lines()
+		.find_map(|line| line.strip_prefix('n'))
+		.map(PathBuf::from)
+}
+
+impl App {
 	pub(super) fn persist_sessions(&self) {
 		let dirs: Vec<_> = self
 			.sessions
