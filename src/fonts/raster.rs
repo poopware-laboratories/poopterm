@@ -378,3 +378,7 @@ fn prefix_sum(v: f32x8) -> f32x8 {
 fn to_bytes(sums: f32x8) -> std::simd::u8x8 {
 	(sums.abs().simd_min(f32x8::splat(1.0)) * f32x8::splat(255.0) + f32x8::splat(0.5)).cast()
 }
+
+#[cfg(test)]
+#[path = "raster_tests.rs"]
+mod tests;

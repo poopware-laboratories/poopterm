@@ -247,6 +247,27 @@ fn a_new_frame_takes_the_new_size_and_forgets_the_last() {
 }
 
 #[test]
+fn italic_coverage_quads_reach_the_lean_past_both_cell_edges() {
+	for px in [13.0, 26.0] {
+		let frame = frame(&format!("\x1b[3mH"));
+		let mut pen = pen();
+		let view = GridView { px, ..view(&frame) };
+		pen.begin_frame(SIZE);
+		draw_grid(&mut pen, &mut fonts(), &view, None);
+		let quad = (pen.quads.iter())
+			.find(|quad| matches!(quad.fill, Fill::Coverage(_)))
+			.expect("the H drew");
+		let cell = view.cell.0 as i32;
+		assert!(quad.clip.0 <= quad.at.0, "{quad:?}");
+		assert!(quad.clip.2 >= quad.at.0 + quad.size.0 as i32, "{quad:?}");
+		assert!(
+			quad.clip.2 > view.origin.0 as i32 + cell,
+			"no room past the cell: {quad:?}"
+		);
+	}
+}
+
+#[test]
 fn an_italic_letter_and_its_upright_form_never_share_a_slot() {
 	let mut pen = pen();
 	pen.begin_frame(SIZE);
