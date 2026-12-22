@@ -247,8 +247,17 @@ impl Pen<'_> {
 			p.button((x, row * s, 48 * s, ROW_HEIGHT * s), style, false);
 			self.text(p, x + 16 * s, row + 7, sign, 1.0);
 		}
-		let value_x = p.width.saturating_sub((from_right - 60) * s);
-		self.text(p, value_x, row + 8, value, 0.82);
+		// The value sits in the middle of the gap between the buttons, not
+		// against the minus button.
+		let left = p.width.saturating_sub((from_right - 48) * s);
+		let right = p.width.saturating_sub(72 * s);
+		self.label(
+			p,
+			(left, row * s, right.saturating_sub(left), ROW_HEIGHT * s),
+			value,
+			0.82,
+			self.color,
+		);
 	}
 
 	/// A switch at the right of `row`: a pill track and a round knob that

@@ -190,6 +190,14 @@ fn a_stepper_puts_its_value_between_minus_and_plus() {
 			minus.0 + minus.2 <= value_x && value_x < plus.0,
 			"x{s}: {texts:?}"
 		);
+		// The value is centered between the buttons, not just between them.
+		let width = texts[2].0.chars().count() * bundled_advance(18.0 * 0.82 * s as f32);
+		let gap = (minus.0 + minus.2 + plus.0) / 2;
+		assert!(
+			(value_x + width / 2).abs_diff(gap) <= s,
+			"x{s}: value at {value_x}..{} gap center {gap}",
+			value_x + width
+		);
 	}
 }
 
