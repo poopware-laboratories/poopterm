@@ -202,6 +202,37 @@ fn a_stepper_puts_its_value_between_minus_and_plus() {
 }
 
 #[test]
+fn stepper_values_center_at_every_width_scale_and_look() {
+	for width in [320, 560, 900] {
+		for scale in [1, 2] {
+			for look in [
+				crate::ui::bevel::Look::Flat,
+				crate::ui::bevel::Look::Bevel,
+				crate::ui::bevel::Look::Minimal,
+			] {
+				let commands = record_in((width, 600), scale, |pen, p, mut style| {
+					style.look = look;
+					pen.stepper(p, style, 200, "12 px");
+				});
+				let buttons = buttons(&commands);
+				assert_eq!(buttons.len(), 2, "{width} x{scale} {look:?}");
+				let value = texts(&commands)
+					.into_iter()
+					.find(|(text, _)| text == "12 px")
+					.unwrap();
+				let advance = bundled_advance(18.0 * 0.82 * scale as f32);
+				let text_center = value.1.0 + value.0.chars().count() * advance / 2;
+				let gap_center = (buttons[0].0.0 + buttons[0].0.2 + buttons[1].0.0) / 2;
+				assert!(
+					text_center.abs_diff(gap_center) <= scale,
+					"{width} x{scale} {look:?}: {text_center} vs {gap_center}"
+				);
+			}
+		}
+	}
+}
+
+#[test]
 fn a_wide_button_lights_when_active_or_hovered() {
 	let rect = (660, 120, 216, ROW_HEIGHT);
 	for (active, over, lit) in [
