@@ -377,6 +377,33 @@ mod tests {
 	}
 
 	#[test]
+	fn italic_rasters_are_trimmed_and_cached_like_upright_ones() {
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		for ch in (0..=MAX_CACHED_GLYPHS as u32 + 100).filter_map(char::from_u32) {
+			fonts.glyph_styled(ch, 10.0, true);
+		}
+		let total = fonts.cached();
+		assert!(total > MAX_CACHED_GLYPHS);
+		fonts.trim();
+		for ch in (0..100).filter_map(char::from_u32) {
+			fonts.glyph_styled(ch, 10.0, true);
+		}
+		fonts.trim();
+		assert_eq!(fonts.cached(), 100);
+	}
+
+	#[test]
+	fn a_styled_glyph_keeps_the_upright_advance() {
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		for ch in ['i', 'W', 'j', 'M'] {
+			let upright = fonts.advance(ch, 13.0);
+			let italic = fonts.glyph_styled(ch, 13.0, true).metrics.advance_width;
+			assert_eq!(italic, fonts.glyph(ch, 13.0).metrics.advance_width);
+			assert!(upright > 0);
+		}
+	}
+
+	#[test]
 	fn a_font_with_no_known_name_is_called_unknown() {
 		let facts = FontSet::new(bundled(), Vec::new()).font_facts();
 		assert_eq!(facts.primary, "Unknown");

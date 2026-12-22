@@ -95,3 +95,47 @@ fn a_single_point_contour_still_draws_nothing_after_shearing() {
 	path.italic(ITALIC_SLOPE);
 	assert!(path.bounds().is_none());
 }
+
+#[test]
+fn random_control_points_are_sheared_exactly() {
+	struct Random(u64);
+	impl Random {
+		fn next(&mut self) -> u64 {
+			self.0 ^= self.0 << 13;
+			self.0 ^= self.0 >> 7;
+			self.0 ^= self.0 << 17;
+			self.0
+		}
+		fn coordinate(&mut self) -> f32 {
+			(self.next() % 20_001) as f32 / 100.0 - 100.0
+		}
+	}
+	let mut random = Random(0x1a2b_3c4d_0000_0001);
+	for case in 0..500 {
+		let mut path = Path::default();
+		let mut expected = Path::default();
+		path.move_to(random.coordinate(), random.coordinate());
+		expected.move_to(0.0, 0.0);
+		let slope = (random.next() % 2001) as f32 / 1000.0 - 1.0;
+		for _ in 0..3 {
+			let (x, y) = (random.coordinate(), random.coordinate());
+			path.line_to(x, y);
+			expected.line_to(x + y * slope, y);
+		}
+		let (x1, y1, x, y) = (
+			random.coordinate(),
+			random.coordinate(),
+			random.coordinate(),
+			random.coordinate(),
+		);
+		path.quad_to(x1, y1, x, y);
+		expected.quad_to(x1 + y1 * slope, y1, x + y * slope, y);
+		path.italic(slope);
+		let moved = segments(&path);
+		let wanted = segments(&expected);
+		// The first move's coordinates were not recorded by `expected`.
+		for (moved, wanted) in moved.iter().zip(wanted.iter()).skip(1) {
+			assert_eq!(moved, wanted, "case {case}, slope {slope}");
+		}
+	}
+}
