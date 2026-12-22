@@ -248,6 +248,8 @@ pub(crate) struct App {
 	/// The blinking cursor's clock, and when it next shows or hides.
 	cursor_blink: crate::ui::cursor_blink::CursorBlink,
 	blink_deadline: Option<std::time::Instant>,
+	/// When the foreground jobs were last asked for their names.
+	job_poll: std::time::Instant,
 	/// How the main window draws, for the Diagnostics page: set when the
 	/// window opens, and when the GPU gives it up.
 	drawing: crate::ui::diagnostics::Drawing,
@@ -606,6 +608,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		drawing: crate::ui::diagnostics::Drawing::Gpu,
 		pacer: frame_pacer::FramePacer::new(std::time::Duration::from_micros(16_667)),
 		cursor_blink: crate::ui::cursor_blink::CursorBlink::new(std::time::Instant::now()),
+		job_poll: std::time::Instant::now(),
 		blink_deadline: None,
 		frame: Frame::default(),
 		pane_frames: Vec::new(),

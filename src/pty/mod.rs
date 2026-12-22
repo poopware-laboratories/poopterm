@@ -12,6 +12,7 @@ mod running_tests;
 mod size;
 #[cfg(test)]
 mod size_tests;
+mod title;
 mod writer;
 #[cfg(test)]
 mod writer_tests;
@@ -80,6 +81,8 @@ pub(crate) struct Session {
 	/// Tab-relevant state the UI last saw, to detect changes.
 	pub(crate) seen: Seen,
 	pub(crate) custom_title: Option<String>,
+	/// The foreground job's name, while the shell has no title of its own.
+	job_title: Option<String>,
 	master: OwnedFd,
 	/// The size `master` was last given.
 	size: size::SentSize,
@@ -181,13 +184,25 @@ impl Session {
 	/// The tab title: a user-chosen name, else one a program gave the tab
 	/// (ConEmu's OSC 9;3), else the title set by the shell (OSC 0/2).
 	pub(crate) fn title(&self) -> String {
-		match &self.custom_title {
-			Some(title) => title.clone(),
-			None => {
-				let term = self.term();
-				term.tab_title.clone().unwrap_or_else(|| term.title.clone())
-			}
+		let term = self.term();
+		title::title(
+			self.custom_title.as_deref(),
+			term.tab_title.as_deref(),
+			&term.title,
+			self.job_title.as_deref(),
+		)
+	}
+
+	/// Updates the title the foreground job gives the tab, and whether the
+	/// tab's title changed with it.
+	pub(crate) fn refresh_job_title(&mut self) -> bool {
+		let job = self.running_program();
+		if job == self.job_title {
+			return false;
 		}
+		let before = self.title();
+		self.job_title = job;
+		before != self.title()
 	}
 }
 
@@ -265,6 +280,7 @@ pub(crate) fn spawn_session(
 		flags,
 		seen: Seen::default(),
 		custom_title: None,
+		job_title: None,
 		master,
 		size: size::SentSize::new(window),
 		device_size,

@@ -1,10 +1,6 @@
 //! Opening, switching, closing and persisting tabs.
 use super::*;
 use crate::{pty::spawn_session, session_store::save_session_dirs};
-#[cfg(target_os = "linux")]
-use std::fs;
-#[cfg(target_os = "macos")]
-use std::process::Command;
 
 use crate::ui::frame::{tab_bar_top, traffic_lights_reserve};
 impl App {
@@ -215,39 +211,11 @@ impl App {
 				continue;
 			}
 			#[cfg(any(target_os = "linux", target_os = "macos"))]
-			if let Some(path) = session_cwd(_session) {
+			if let Some(path) = super::job_cwd::session_cwd(_session) {
 				_session.term().cwd = path;
 			}
 		}
 	}
-}
-
-/// The directory to remember for `session`: the foreground job's when one
-/// has the terminal, the shell's own at a prompt, whichever can be read.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn session_cwd(session: &Session) -> Option<PathBuf> {
-	let shell = session.pid()?;
-	super::job_cwd::remembered(shell, session.job_group(), cwd_of)
-}
-
-/// The directory of the process (group leader) `pid`.
-#[cfg(target_os = "linux")]
-fn cwd_of(pid: u32) -> Option<PathBuf> {
-	fs::read_link(format!("/proc/{pid}/cwd")).ok()
-}
-
-/// The directory of the process (group leader) `pid`, through `lsof`; the
-/// macOS API for it needs a `proc_pidinfo` call we do not make yet.
-#[cfg(target_os = "macos")]
-fn cwd_of(pid: u32) -> Option<PathBuf> {
-	let output = Command::new("/usr/sbin/lsof")
-		.args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
-		.output()
-		.ok()?;
-	String::from_utf8_lossy(&output.stdout)
-		.lines()
-		.find_map(|line| line.strip_prefix('n'))
-		.map(PathBuf::from)
 }
 
 impl App {
