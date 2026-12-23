@@ -19,6 +19,7 @@ fn wayland_surface_create_info_is_laid_out_as_vk_wayland_surface_create_info_khr
 		offset_of!(WaylandSurfaceCreateInfo, surface),
 	];
 	assert_eq!(offsets, [0, 8, 16, 24, 32]);
+	assert_eq!(STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO, 1_000_006_000);
 }
 
 #[test]
@@ -36,6 +37,7 @@ fn xlib_surface_create_info_is_laid_out_as_vk_xlib_surface_create_info_khr() {
 		offset_of!(XlibSurfaceCreateInfo, window),
 	];
 	assert_eq!(offsets, [0, 8, 16, 24, 32]);
+	assert_eq!(STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO, 1_000_004_000);
 }
 
 #[test]
@@ -84,6 +86,7 @@ fn headless_surface_create_info_is_laid_out_as_vk_headless_surface_create_info_e
 		offset_of!(HeadlessSurfaceCreateInfo, flags),
 	];
 	assert_eq!(offsets, [0, 8, 16]);
+	assert_eq!(STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO, 1_000_256_000);
 }
 
 #[test]

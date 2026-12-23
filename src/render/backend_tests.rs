@@ -1,5 +1,5 @@
 //! Exhaustive renderer-selection tests with a window-free fake backend.
-use super::backend::{Backend, Selection, candidates, preference, select};
+use super::backend::{Backend, Selection, VARIABLE, candidates, preference, select};
 use crate::config::{Preferences, RendererPreference};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -503,11 +503,31 @@ fn the_environment_overrides_the_configured_renderer_for_one_run() {
 
 #[test]
 fn an_environment_value_naming_no_renderer_leaves_the_configured_one() {
-	for value in ["", "vulkan", "GPU", " gpu", "software\n", "gpu,software"] {
-		assert_eq!(
-			preference(RendererPreference::Software, Some(value)),
-			RendererPreference::Software,
-			"{value:?}"
-		);
+	use RendererPreference::{Auto, Gpu, Software};
+	for configured in [Auto, Gpu, Software] {
+		for value in ["", "vulkan", "GPU", " gpu", "software\n", "gpu,software"] {
+			assert_eq!(
+				preference(configured, Some(value)),
+				configured,
+				"{configured:?} overridden by {value:?}"
+			);
+		}
 	}
+}
+
+#[test]
+fn the_renderer_variable_is_the_name_users_set() {
+	assert_eq!(VARIABLE, "POOPTERM_RENDERER");
+}
+
+#[test]
+fn auto_without_gpu_permission_reports_only_the_software_failure() {
+	let mut attempts = Vec::new();
+	let failures = select::<(), &'static str>(RendererPreference::Auto, false, |backend| {
+		attempts.push(backend);
+		Err(backend.name())
+	})
+	.unwrap_err();
+	assert_eq!(attempts, [Backend::Software]);
+	assert_eq!(failures, [(Backend::Software, "software")]);
 }

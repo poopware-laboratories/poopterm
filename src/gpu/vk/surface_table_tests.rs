@@ -1,11 +1,67 @@
-//! The surface's function table against the instance's lookups.
+//! The platform and window tables, and the surface's function table against
+//! the instance's lookups.
 use super::super::{
 	driver_tests::{install, with_devices},
 	surface::{Platform, Window},
 	surface_driver_tests::{surface, window_instance},
 };
 use crate::gpu::vk::types::VoidFunction;
-use std::ffi::CStr;
+use std::{
+	ffi::{CStr, c_void},
+	ptr::NonNull,
+};
+
+#[test]
+fn every_platform_asks_for_its_own_extension_and_names_its_presenter() {
+	let cases = [
+		(
+			Platform::Wayland,
+			c"VK_KHR_wayland_surface",
+			"Vulkan on Wayland",
+		),
+		(Platform::Xlib, c"VK_KHR_xlib_surface", "Vulkan on X11"),
+		(
+			Platform::Win32,
+			c"VK_KHR_win32_surface",
+			"Vulkan on Windows",
+		),
+		(
+			Platform::Headless,
+			c"VK_EXT_headless_surface",
+			"Vulkan, headless",
+		),
+	];
+	for (platform, own, presenter) in cases {
+		assert_eq!(platform.extensions(), [c"VK_KHR_surface", own]);
+		assert_eq!(platform.presenter(), presenter);
+	}
+}
+
+#[test]
+fn every_window_names_the_platform_its_handles_come_from() {
+	let display = NonNull::<c_void>::dangling();
+	let cases = [
+		(
+			Window::Wayland {
+				display,
+				surface: display,
+			},
+			Platform::Wayland,
+		),
+		(Window::Xlib { display, window: 7 }, Platform::Xlib),
+		(
+			Window::Win32 {
+				hinstance: 0x0040_0000,
+				hwnd: 0x0012_3456,
+			},
+			Platform::Win32,
+		),
+		(Window::Headless, Platform::Headless),
+	];
+	for (window, platform) in cases {
+		assert_eq!(window.platform(), platform, "{window:?}");
+	}
+}
 
 /// An address to compare functions by; 0 for none.
 fn address(function: Option<VoidFunction>) -> usize {

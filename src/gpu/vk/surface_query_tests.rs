@@ -11,7 +11,8 @@ use super::{
 	surface_driver_tests::{WAYLAND, XLIB, gpu, present, surface, window_instance},
 	surface_types::RawSurface,
 	swapchain_plan::{
-		Capabilities, FIFO, MAILBOX, OPAQUE, PRE_MULTIPLIED, Plan, SRGB_NONLINEAR, SurfaceFormat, Unfit,
+		Capabilities, FIFO, FIFO_LATEST_READY, MAILBOX, OPAQUE, PRE_MULTIPLIED, Plan, SRGB_NONLINEAR,
+		SurfaceFormat, Unfit,
 	},
 	types::RawPhysicalDevice,
 };
@@ -200,6 +201,34 @@ fn what_the_driver_reports_reaches_the_plan() {
 	};
 	assert_eq!(made, expected);
 	finish();
+}
+
+#[test]
+fn fifo_latest_ready_is_planned_only_when_the_device_was_made_able_to() {
+	// The surface lists the mode whether or not the device supports it;
+	// `plan` must not pick it without support, and must prefer it over
+	// plain FIFO when it has it.
+	let cases = [
+		(vec![FIFO_LATEST_READY], true, FIFO_LATEST_READY),
+		(vec![FIFO_LATEST_READY], false, FIFO),
+		(vec![FIFO_LATEST_READY, FIFO], false, FIFO),
+		(vec![FIFO_LATEST_READY, FIFO], true, FIFO_LATEST_READY),
+		(vec![FIFO_LATEST_READY, MAILBOX], true, MAILBOX),
+	];
+	for (modes, latest_ready, expected) in cases {
+		let mut driver = showing();
+		driver.present_modes = Some(modes.clone());
+		let instance = window_instance(install(driver), Platform::Wayland);
+		let made = surface(&instance, WAYLAND).unwrap();
+		let physical = instance.physical_devices().unwrap()[0];
+		let planned = made.plan(physical, [10, 10], latest_ready).unwrap();
+		assert_eq!(
+			planned.mode, expected,
+			"{modes:?}, latest_ready = {latest_ready}"
+		);
+		drop((made, instance));
+		finish();
+	}
 }
 
 #[test]
