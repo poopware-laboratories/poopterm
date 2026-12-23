@@ -579,6 +579,7 @@ mod style_tests {
 		assert_eq!(FontStyle::BOLD.bits(), 1);
 		assert_eq!(FontStyle::ITALIC.bits(), 2);
 		assert_eq!(FontStyle::BOLD_ITALIC.bits(), 3);
+		assert_eq!(FontStyle::default(), FontStyle::REGULAR);
 	}
 
 	#[test]
