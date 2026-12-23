@@ -15,6 +15,8 @@ unsafe extern "system" {
 	fn GetClipboardData(format: u32) -> Handle;
 	fn SetClipboardData(format: u32, memory: Handle) -> Handle;
 	fn IsClipboardFormatAvailable(format: u32) -> i32;
+	#[cfg(test)]
+	fn RegisterClipboardFormatW(name: *const u16) -> u32;
 }
 
 #[link(name = "kernel32")]
@@ -165,8 +167,12 @@ fn wide(text: &str) -> Vec<u16> {
 
 #[cfg(test)]
 mod tests {
-	use super::{bounded_len, read, wide, write};
-	use std::io;
+	use super::{
+		CF_UNICODETEXT, CloseClipboard, EmptyClipboard, GMEM_MOVEABLE, GlobalAlloc, GlobalFree,
+		GlobalLock, GlobalUnlock, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+		bounded_len, read, wide, write,
+	};
+	use std::{io, ptr};
 
 	#[test]
 	fn the_scan_stops_at_the_nul_or_the_end_of_the_block() {
@@ -201,8 +207,74 @@ mod tests {
 		})
 	}
 
+	/// The clipboard is one per session: tests that use it take turns.
+	fn clipboard_tests() -> std::sync::MutexGuard<'static, ()> {
+		static TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+		TESTS
+			.lock()
+			.unwrap_or_else(|poisoned| poisoned.into_inner())
+	}
+
+	/// Puts `text` back, as text, after a test changed the clipboard.
+	fn restore(text: &str) {
+		let _ = with_retries(|| write(text));
+	}
+
+	/// `units` as the bytes a clipboard block holds.
+	fn utf16_bytes(units: &[u16]) -> Vec<u8> {
+		units.iter().flat_map(|unit| unit.to_le_bytes()).collect()
+	}
+
+	/// Puts `bytes` on the clipboard as `format`, as another program would.
+	fn put_raw(format: u32, bytes: &[u8]) -> io::Result<()> {
+		// SAFETY: opens the clipboard for this thread; takes no memory.
+		if unsafe { OpenClipboard(ptr::null_mut()) } == 0 {
+			return Err(io::Error::last_os_error());
+		}
+		let result = put_raw_open(format, bytes);
+		// SAFETY: closes the clipboard opened just above.
+		unsafe { CloseClipboard() };
+		result
+	}
+
+	fn put_raw_open(format: u32, bytes: &[u8]) -> io::Result<()> {
+		// SAFETY: empties the clipboard we opened.
+		if unsafe { EmptyClipboard() } == 0 {
+			return Err(io::Error::last_os_error());
+		}
+		// SAFETY: allocates movable global memory of `bytes.len()`, ours.
+		let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) };
+		if memory.is_null() {
+			return Err(io::Error::last_os_error());
+		}
+		// SAFETY: locks the allocation just made.
+		let destination = unsafe { GlobalLock(memory) };
+		if destination.is_null() {
+			// SAFETY: frees the allocation we still own.
+			unsafe { GlobalFree(memory) };
+			return Err(io::Error::last_os_error());
+		}
+		// SAFETY: the block holds `bytes.len()` bytes and is ours.
+		unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), destination.cast::<u8>(), bytes.len()) };
+		// SAFETY: unlocks the block; the clipboard takes it on success below.
+		unsafe { GlobalUnlock(memory) };
+		// SAFETY: hands the block to the open clipboard.
+		if unsafe { SetClipboardData(format, memory) }.is_null() {
+			// SAFETY: the clipboard refused it, so we still own the block.
+			unsafe { GlobalFree(memory) };
+			return Err(io::Error::last_os_error());
+		}
+		Ok(())
+	}
+
+	/// [`put_raw`] once the clipboard is free; false when it stays busy.
+	fn put(format: u32, bytes: &[u8]) -> bool {
+		with_retries(|| put_raw(format, bytes)).is_some()
+	}
+
 	#[test]
 	fn text_written_to_the_clipboard_reads_back() {
+		let _clipboard = clipboard_tests();
 		// Reading first skips the test where no clipboard can be opened.
 		let Some(previous) = with_retries(read) else {
 			return;
@@ -218,5 +290,124 @@ mod tests {
 		}
 		// Put back what was there, as text.
 		let _ = with_retries(|| write(&previous));
+	}
+
+	#[test]
+	fn huge_text_round_trips() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		let unit = "poopterm: héllo ☃ 𝄞 南 ";
+		let text = unit.repeat((256 << 10) / unit.len());
+		assert!(text.len() >= 128 << 10);
+		if with_retries(|| write(&text)).is_none() {
+			return;
+		}
+		assert_eq!(with_retries(read).as_deref(), Some(text.as_str()));
+		restore(&previous);
+	}
+
+	#[test]
+	fn an_embedded_nul_ends_the_text_read_back() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		if with_retries(|| write("before\0after")).is_none() {
+			return;
+		}
+		// A clipboard block is NUL-terminated: what follows the first NUL is
+		// not part of the string, as for any other program's block.
+		assert_eq!(with_retries(read).as_deref(), Some("before"));
+		restore(&previous);
+	}
+
+	#[test]
+	fn a_multiline_selection_round_trips_exactly() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		// What copying a selection writes: the lines as they are on screen,
+		// endings and trailing blanks kept.
+		let selection = "first line\r\nsecond line\r\n\tindented  \r\n";
+		if with_retries(|| write(selection)).is_none() {
+			return;
+		}
+		assert_eq!(with_retries(read).as_deref(), Some(selection));
+		restore(&previous);
+	}
+
+	#[test]
+	fn reading_another_format_gives_empty_text() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		// A private format: unlike CF_TEXT, Windows has nothing to convert
+		// it to, so there is no CF_UNICODETEXT to read.
+		let name = wide("PooptermTestFormat");
+		// SAFETY: registers a name for this process; the name outlives the call.
+		let format = unsafe { RegisterClipboardFormatW(name.as_ptr()) };
+		assert_ne!(format, 0);
+		if put(format, b"not text") {
+			assert_eq!(read().unwrap(), "");
+		}
+		restore(&previous);
+	}
+
+	#[test]
+	fn invalid_utf16_from_another_program_is_replaced() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		// An unpaired high surrogate, then a character and the terminator.
+		let units = [0xD800u16, b'x' as u16, 0];
+		if put(CF_UNICODETEXT, &utf16_bytes(&units)) {
+			assert_eq!(read().unwrap(), "\u{FFFD}x");
+		}
+		restore(&previous);
+	}
+
+	/// Claims `CF_UNICODETEXT` with no data: Windows asks the owner to
+	/// render it when it is read.
+	fn claim_delayed_text() -> io::Result<()> {
+		// SAFETY: opens the clipboard for this thread; takes no memory.
+		if unsafe { OpenClipboard(ptr::null_mut()) } == 0 {
+			return Err(io::Error::last_os_error());
+		}
+		let result = claim_delayed_text_open();
+		// SAFETY: closes the clipboard opened just above.
+		unsafe { CloseClipboard() };
+		result
+	}
+
+	fn claim_delayed_text_open() -> io::Result<()> {
+		// SAFETY: empties the clipboard we opened.
+		if unsafe { EmptyClipboard() } == 0 {
+			return Err(io::Error::last_os_error());
+		}
+		// SAFETY: claims the format for delayed rendering; no memory changes
+		// hands.
+		let _ = unsafe { SetClipboardData(CF_UNICODETEXT, ptr::null_mut()) };
+		Ok(())
+	}
+
+	#[test]
+	fn a_delayed_block_that_cannot_render_is_an_error() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		if with_retries(claim_delayed_text).is_some() {
+			// Reading asks the owner to render the block; this owner has no
+			// window to answer, so the read fails instead of returning a
+			// block that is not there.
+			assert!(read().is_err());
+		}
+		// Emptying the clipboard for the text drops the unrendered claim.
+		restore(&previous);
 	}
 }

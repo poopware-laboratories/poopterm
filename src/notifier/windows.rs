@@ -419,6 +419,15 @@ unsafe extern "system" {
 	fn GetWindowLongPtrW(window: Handle, index: i32) -> isize;
 	fn SetTimer(window: Handle, id: usize, interval: u32, callback: *mut c_void) -> usize;
 	fn LoadIconW(instance: Handle, name: *const u16) -> Handle;
+	#[cfg(test)]
+	fn FindWindowExW(
+		parent: Handle,
+		after: Handle,
+		class_name: *const u16,
+		window_name: *const u16,
+	) -> Handle;
+	#[cfg(test)]
+	fn SendMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize;
 }
 
 #[link(name = "shell32")]
@@ -518,6 +527,7 @@ mod tests {
 
 	#[test]
 	fn showing_and_closing_do_not_panic() {
+		let _lock = one_at_a_time();
 		let (send, received) = mpsc::channel();
 		let notifier = Windows::new(Box::new(move |key, event| {
 			let _ = send.send((key, event));
@@ -535,6 +545,234 @@ mod tests {
 		drop(notifier);
 		// Whatever the desktop did with the balloon, it never reported a
 		// stale key after the close.
+		assert!(received.try_recv().is_err());
+	}
+
+	/// The window tests find the one hidden window by its class name, so
+	/// they take turns.
+	fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+		static TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+		TESTS
+			.lock()
+			.unwrap_or_else(|poisoned| poisoned.into_inner())
+	}
+
+	/// The hidden window of the running notifier, once its thread has
+	/// stored the state window messages use.
+	fn hidden_window() -> Handle {
+		let class = wide("PooptermNotification");
+		for _ in 0..400 {
+			// SAFETY: looks for a child of the message-only window by class
+			// name; the name outlives the call and nothing is written.
+			let window =
+				unsafe { FindWindowExW(MESSAGE_WINDOW, ptr::null_mut(), class.as_ptr(), ptr::null()) };
+			if !window.is_null() {
+				// SAFETY: reads the state pointer this window's own thread
+				// stored; it lives until the window is destroyed.
+				if unsafe { GetWindowLongPtrW(window, USER_DATA) } != 0 {
+					return window;
+				}
+			}
+			thread::sleep(std::time::Duration::from_millis(5));
+		}
+		panic!("the notification window never started");
+	}
+
+	/// A notifier whose hidden window the test can talk to directly.
+	struct Tester {
+		notifier: Windows,
+		events: mpsc::Receiver<(u64, Event)>,
+		window: Handle,
+	}
+
+	impl Tester {
+		fn new() -> Self {
+			let (send, events) = mpsc::channel();
+			let notifier = Windows::new(Box::new(move |key, event| {
+				let _ = send.send((key, event));
+			}));
+			let window = hidden_window();
+			Self {
+				notifier,
+				events,
+				window,
+			}
+		}
+
+		fn show(&self, key: u64) {
+			let notification = Notification {
+				title: format!("title {key}"),
+				body: format!("body {key}"),
+				..Notification::default()
+			};
+			self.notifier.show(key, None, &notification);
+		}
+
+		/// Takes the queued commands now, rather than at the next tick.
+		fn drain(&self) {
+			// SAFETY: sends the timer message to this notifier's own window;
+			// the arguments carry no pointers.
+			unsafe { SendMessageW(self.window, WM_TIMER, TIMER, 0) };
+		}
+
+		/// Delivers the shell's `event` for the balloon added as `id`.
+		fn balloon(&self, id: u32, event: u32) {
+			// SAFETY: as above; the two words carry the balloon's id and event.
+			unsafe { SendMessageW(self.window, CALLBACK, id as usize, event as isize) };
+		}
+
+		fn events(&self) -> Vec<(u64, Event)> {
+			self.events.try_iter().collect()
+		}
+	}
+
+	#[test]
+	fn a_clicked_balloon_reports_its_key_once() {
+		let _lock = one_at_a_time();
+		let tester = Tester::new();
+		tester.show(11);
+		tester.show(12);
+		tester.drain();
+		tester.balloon(1, BALLOON_CLICK);
+		assert_eq!(tester.events(), [(11, Event::Activated(None))]);
+		// A balloon already taken reports nothing again, whatever arrives.
+		tester.balloon(1, BALLOON_GONE[0]);
+		assert_eq!(tester.events(), []);
+		// The second balloon is still shown; either gone event closes it.
+		tester.balloon(2, BALLOON_GONE[1]);
+		assert_eq!(tester.events(), [(12, Event::Closed)]);
+	}
+
+	#[test]
+	fn closing_one_balloon_keeps_the_others_routable() {
+		let _lock = one_at_a_time();
+		let tester = Tester::new();
+		for key in [21, 22, 23] {
+			tester.show(key);
+		}
+		tester.drain();
+		tester.notifier.close(22);
+		tester.drain();
+		tester.balloon(2, BALLOON_CLICK);
+		assert_eq!(tester.events(), []);
+		tester.balloon(1, BALLOON_CLICK);
+		tester.balloon(3, BALLOON_CLICK);
+		assert_eq!(
+			tester.events(),
+			[(21, Event::Activated(None)), (23, Event::Activated(None))]
+		);
+		// Closing a key that is no longer shown is harmless.
+		tester.notifier.close(22);
+	}
+
+	#[test]
+	fn a_balloon_shown_to_replace_another_routes_only_its_new_key() {
+		let _lock = one_at_a_time();
+		let tester = Tester::new();
+		tester.show(31);
+		tester.drain();
+		// The app closes the replaced one and shows its replacement; the
+		// backend keeps the two balloons apart.
+		tester.notifier.close(31);
+		tester.show(32);
+		tester.drain();
+		tester.balloon(1, BALLOON_CLICK);
+		assert_eq!(tester.events(), []);
+		tester.balloon(2, BALLOON_CLICK);
+		assert_eq!(tester.events(), [(32, Event::Activated(None))]);
+	}
+
+	#[test]
+	fn only_clicks_and_dismissals_are_reported() {
+		let _lock = one_at_a_time();
+		let tester = Tester::new();
+		tester.show(41);
+		tester.drain();
+		// The shell's other notices are not events; the balloon stays shown
+		// for the click that follows.
+		for notice in [0x0400u32, 0x0402, 0x0406] {
+			tester.balloon(1, notice);
+		}
+		assert_eq!(tester.events(), []);
+		tester.balloon(1, BALLOON_CLICK);
+		assert_eq!(tester.events(), [(41, Event::Activated(None))]);
+	}
+
+	#[test]
+	fn commands_drain_when_the_notification_area_refuses_the_icons() {
+		let (send, queue) = mpsc::channel();
+		let mut state = State {
+			report: Box::new(|_, _| panic!("no balloon, no report")),
+			shown: Vec::new(),
+			commands: queue,
+			next_id: 1,
+			icon: ptr::null_mut(),
+		};
+		for key in [51, 52] {
+			send
+				.send(Command::Show {
+					key,
+					notification: Box::new(Notification::default()),
+				})
+				.unwrap();
+		}
+		send.send(Command::Close(51)).unwrap();
+		send.send(Command::Quit).unwrap();
+		send
+			.send(Command::Show {
+				key: 53,
+				notification: Box::new(Notification::default()),
+			})
+			.unwrap();
+		// A null window: the shell refuses every icon call and Quit destroys
+		// nothing. The commands are still taken, up to Quit.
+		handle_commands(&mut state, ptr::null_mut());
+		assert!(state.shown.is_empty());
+		assert!(matches!(
+			state.commands.try_recv(),
+			Ok(Command::Show { key: 53, .. })
+		));
+		assert!(state.commands.try_recv().is_err());
+	}
+
+	#[test]
+	fn icon_ids_wrap_back_to_one_instead_of_zero() {
+		let (send, queue) = mpsc::channel();
+		let mut state = State {
+			report: Box::new(|_, _| {}),
+			shown: Vec::new(),
+			commands: queue,
+			next_id: u32::MAX,
+			icon: ptr::null_mut(),
+		};
+		for key in [61, 62] {
+			send
+				.send(Command::Show {
+					key,
+					notification: Box::new(Notification::default()),
+				})
+				.unwrap();
+		}
+		handle_commands(&mut state, ptr::null_mut());
+		assert_eq!(state.shown, [(u32::MAX, 61), (1, 62)]);
+	}
+
+	#[test]
+	fn dropping_with_commands_queued_ends_the_thread() {
+		let _lock = one_at_a_time();
+		let (send, received) = mpsc::channel();
+		let notifier = Windows::new(Box::new(move |key, event| {
+			let _ = send.send((key, event));
+		}));
+		for key in 0..8 {
+			notifier.show(key, None, &Notification::default());
+		}
+		for key in 0..4 {
+			notifier.close(key);
+		}
+		// Drop queues Quit behind them and joins: it returns only once the
+		// thread has taken them all.
+		drop(notifier);
 		assert!(received.try_recv().is_err());
 	}
 }
