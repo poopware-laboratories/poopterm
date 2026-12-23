@@ -544,9 +544,28 @@ mod tests {
 	}
 
 	#[test]
+	fn a_nul_at_the_end_is_refused_like_any_other() {
+		// The terminator is appended after the check, so a trailing NUL in
+		// the text would otherwise leave two of them.
+		let trailing = OsString::from_wide(&[b'a' as u16, 0]);
+		assert_eq!(
+			wide(&trailing).unwrap_err().kind(),
+			io::ErrorKind::InvalidInput
+		);
+	}
+
+	#[test]
 	fn wide_keeps_units_that_are_not_unicode() {
 		let name = OsString::from_wide(&[0xD800, b'x' as u16]);
 		assert_eq!(wide(&name).unwrap(), [0xD800, b'x' as u16, 0]);
+	}
+
+	#[test]
+	fn wide_keeps_a_lone_surrogate_at_the_end() {
+		// A half pair at the end is a unit like any other and does not
+		// swallow the terminator.
+		let name = OsString::from_wide(&[b'x' as u16, 0xD800]);
+		assert_eq!(wide(&name).unwrap(), [b'x' as u16, 0xD800, 0]);
 	}
 
 	#[test]

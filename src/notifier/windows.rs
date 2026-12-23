@@ -478,6 +478,18 @@ mod tests {
 	}
 
 	#[test]
+	fn a_surrogate_pair_that_exactly_fits_keeps_room_for_the_nul() {
+		// The pair and the NUL are exactly the three units: the pair fits
+		// only because the check leaves one unit for the terminator.
+		let mut buffer = [0xFFFFu16; 3];
+		fill(&mut buffer, "😀");
+		assert_eq!(buffer, [0xD83D, 0xDE00, 0]);
+		let mut buffer = [0xFFFFu16; 4];
+		fill(&mut buffer, "a😀");
+		assert_eq!(buffer, [b'a' as u16, 0xD83D, 0xDE00, 0]);
+	}
+
+	#[test]
 	fn wide_strings_end_with_a_nul() {
 		assert_eq!(wide("ab"), [b'a' as u16, b'b' as u16, 0]);
 	}
@@ -523,6 +535,21 @@ mod tests {
 			NIIF_ERROR | NIIF_NOSOUND
 		);
 		assert_eq!(flags(Urgency::Low, Some("error")), NIIF_NONE);
+	}
+
+	#[test]
+	fn a_sound_that_is_not_silent_adds_no_flag() {
+		let flags = |urgency, sound: &str| {
+			info_flags(&Notification {
+				urgency,
+				sound: Some(sound.to_owned()),
+				..Notification::default()
+			})
+		};
+		// Only the exact word "silent" mutes the balloon; any other sound
+		// keeps the urgency flags.
+		assert_eq!(flags(Urgency::Normal, "error"), NIIF_INFO);
+		assert_eq!(flags(Urgency::Critical, "default"), NIIF_ERROR);
 	}
 
 	#[test]
@@ -747,6 +774,35 @@ mod tests {
 	}
 
 	#[test]
+	fn quitting_deletes_every_shown_balloon() {
+		let _lock = one_at_a_time();
+		let tester = Tester::new();
+		let window = tester.window;
+		let (send, queue) = mpsc::channel();
+		let mut state = State {
+			report: Box::new(|_, _| {}),
+			shown: Vec::new(),
+			commands: queue,
+			next_id: 1,
+			icon: ptr::null_mut(),
+		};
+		for key in [101, 102, 103] {
+			send
+				.send(Command::Show {
+					key,
+					notification: Box::new(Notification::default()),
+				})
+				.unwrap();
+		}
+		handle_commands(&mut state, window);
+		assert_eq!(state.shown.len(), 3);
+		send.send(Command::Quit).unwrap();
+		handle_commands(&mut state, window);
+		// Quit took every balloon down, not just the first.
+		assert!(state.shown.is_empty());
+	}
+
+	#[test]
 	fn icon_ids_wrap_back_to_one_instead_of_zero() {
 		let (send, queue) = mpsc::channel();
 		let mut state = State {
@@ -793,6 +849,26 @@ mod tests {
 		// The second balloon of the same key still reports it.
 		tester.balloon(2, BALLOON_CLICK);
 		assert_eq!(tester.events(), [(81, Event::Activated(None))]);
+	}
+
+	#[test]
+	fn closing_a_key_shown_three_times_removes_one_balloon_per_close() {
+		let _lock = one_at_a_time();
+		let tester = Tester::new();
+		for _ in 0..3 {
+			tester.show(91);
+		}
+		tester.drain();
+		tester.notifier.close(91);
+		tester.drain();
+		tester.notifier.close(91);
+		tester.drain();
+		// Two closes took the first two balloons; only the third reports.
+		tester.balloon(1, BALLOON_CLICK);
+		tester.balloon(2, BALLOON_CLICK);
+		assert_eq!(tester.events(), []);
+		tester.balloon(3, BALLOON_CLICK);
+		assert_eq!(tester.events(), [(91, Event::Activated(None))]);
 	}
 
 	#[test]
