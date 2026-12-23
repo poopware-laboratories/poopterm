@@ -121,4 +121,18 @@ mod tests {
 			assert!(!folder.to_string_lossy().contains('\0'), "{folder:?}");
 		}
 	}
+
+	#[test]
+	fn the_folders_exist_on_disk() {
+		// The shell answers where this user's files actually are, so both
+		// directories are real, not just well-formed paths.
+		assert!(super::roaming_app_data().expect("roaming folder").is_dir());
+		assert!(super::local_app_data().expect("local folder").is_dir());
+	}
+
+	#[test]
+	fn each_lookup_returns_the_same_folder() {
+		assert_eq!(super::roaming_app_data(), super::roaming_app_data());
+		assert_eq!(super::local_app_data(), super::local_app_data());
+	}
 }

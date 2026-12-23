@@ -109,3 +109,31 @@ fn a_directory_is_an_error_naming_it() {
 	};
 	assert!(message.contains(directory), "{message}");
 }
+
+#[test]
+fn symbol_names_are_case_sensitive() {
+	// The loader matches exports exactly, unlike the library names above.
+	let kernel = Library::open(KERNEL32).unwrap();
+	assert!(kernel.symbol(c"LoadLibraryW").is_some());
+	assert!(kernel.symbol(c"loadlibraryw").is_none());
+	assert!(kernel.symbol(c"LOADLIBRARYW").is_none());
+}
+
+#[test]
+fn a_full_path_opens_the_library() {
+	let system = std::env::var_os("SystemRoot").expect("Windows names its directory");
+	let path = std::path::PathBuf::from(system)
+		.join("System32")
+		.join("kernel32.dll");
+	let name = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+	let kernel = Library::open(&name).unwrap();
+	assert!(kernel.symbol(c"GetProcAddress").is_some());
+}
+
+#[test]
+fn an_empty_library_name_is_an_error() {
+	let Err(message) = Library::open(c"") else {
+		panic!("opened the empty name");
+	};
+	assert!(!message.is_empty(), "the error says why");
+}

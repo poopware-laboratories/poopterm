@@ -481,6 +481,190 @@ fn waiting_twice_reports_the_same_exit() {
 }
 
 #[test]
+fn a_program_ended_before_its_reader_is_taken_still_delivers_its_output() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo late-reader");
+	let mut child = spawn(&command, &pair).unwrap();
+	// The child is waited for before anyone reads: its output sits in the
+	// pipe, and the reader still drains it instead of seeing an empty end.
+	assert_eq!(child.wait().unwrap(), Exit::Code(0));
+	let mut reader = pair.reader().unwrap();
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	assert!(output.contains("late-reader"), "{output:?}");
+}
+
+#[test]
+fn hanging_up_lets_the_reader_finish() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/C")
+		.arg("ping")
+		.arg("-n")
+		.arg("30")
+		.arg("127.0.0.1");
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut reader = pair.reader().unwrap();
+	child.hang_up().unwrap();
+	// The console is closed under the reader: it reports end of file
+	// instead of waiting forever for a program that is gone.
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	child.wait().unwrap();
+}
+
+#[test]
+fn the_console_notices_the_child_ending_without_a_wait() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe").arg("/C").arg("exit 0");
+	let mut child = spawn(&command, &pair).unwrap();
+	let console = pair.master.console();
+	let started = std::time::Instant::now();
+	while !console.child_ended() {
+		assert!(
+			started.elapsed() < std::time::Duration::from_secs(30),
+			"the child never ended"
+		);
+		std::thread::sleep(std::time::Duration::from_millis(5));
+	}
+	// Waiting afterwards still reports the exit the child chose.
+	assert_eq!(child.wait().unwrap(), Exit::Code(0));
+}
+
+#[test]
+fn both_output_streams_share_the_console_pipe() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo to-stdout & echo to-stderr 1>&2");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert!(output.contains("to-stdout"), "{output:?}");
+	assert!(output.contains("to-stderr"), "{output:?}");
+}
+
+#[test]
+fn non_ascii_output_arrives_whole() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg("'unicode: h\u{e9}llo \u{2713} \u{1F4A9}'");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert!(output.contains("unicode: héllo ✓ 💩"), "{output:?}");
+}
+
+#[test]
+fn two_consoles_keep_their_outputs_apart() {
+	let mut first = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut second = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut one = spawn(
+		&Command::new("cmd.exe").arg("/C").arg("echo console-one"),
+		&first,
+	)
+	.unwrap();
+	let mut two = spawn(
+		&Command::new("cmd.exe").arg("/C").arg("echo console-two"),
+		&second,
+	)
+	.unwrap();
+	let mut one_out = String::new();
+	let mut two_out = String::new();
+	first
+		.reader()
+		.unwrap()
+		.read_to_string(&mut one_out)
+		.unwrap();
+	second
+		.reader()
+		.unwrap()
+		.read_to_string(&mut two_out)
+		.unwrap();
+	one.wait().unwrap();
+	two.wait().unwrap();
+	assert!(
+		one_out.contains("console-one") && !one_out.contains("console-two"),
+		"{one_out:?}"
+	);
+	assert!(
+		two_out.contains("console-two") && !two_out.contains("console-one"),
+		"{two_out:?}"
+	);
+}
+
+#[test]
+fn an_interactive_shell_answers_each_command_as_it_is_typed() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut child = spawn(&Command::new("cmd.exe"), &pair).unwrap();
+	let mut writer = pair.writer().unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut seen = String::new();
+	// Reads until the shell printed `needle`, failing if it ended first.
+	fn until(reader: &mut dyn Read, seen: &mut String, needle: &str) {
+		let mut buffer = [0u8; 1024];
+		while !seen.contains(needle) {
+			let read = reader.read(&mut buffer).unwrap();
+			assert!(read > 0, "the shell ended before printing {needle:?}");
+			seen.push_str(&String::from_utf8_lossy(&buffer[..read]));
+		}
+	}
+	until(&mut reader, &mut seen, ">");
+	// The answers differ from the typed lines, so an echoed prompt alone
+	// does not satisfy them: each command must really have run.
+	writer.write_all(b"set /a 6*7\r\n").unwrap();
+	until(&mut reader, &mut seen, "42");
+	writer.write_all(b"set /a 7*7\r\n").unwrap();
+	until(&mut reader, &mut seen, "49");
+	writer.write_all(b"exit\r\n").unwrap();
+	child.wait().unwrap();
+}
+
+#[test]
+fn an_empty_console_pipe_has_nothing_available_and_a_closed_one_is_gone() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let output = pair.master.output.take().unwrap();
+	let console = pair.master.console();
+	let reader = DrainReader {
+		inner: File::from(output),
+		console: console.clone(),
+	};
+	assert_eq!(reader.available(), Some(0));
+	console.close();
+	// ClosePseudoConsole releases the other end asynchronously: the pipe
+	// stays peekable for a moment, then it is gone.
+	let started = std::time::Instant::now();
+	while reader.available() == Some(0) {
+		assert!(
+			started.elapsed() < std::time::Duration::from_secs(10),
+			"the closed pipe stayed open"
+		);
+		std::thread::sleep(std::time::Duration::from_millis(10));
+	}
+	assert_eq!(reader.available(), None);
+}
+
+#[test]
+fn a_tiny_window_size_is_taken() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	set_size(&pair.master, WindowSize::of(4, 2, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg("'W=' + [Console]::WindowWidth; 'H=' + [Console]::WindowHeight");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert!(output.contains("W=4"), "{output:?}");
+	assert!(output.contains("H=2"), "{output:?}");
+}
+
+#[test]
 fn a_reader_taken_before_the_spawn_delivers_the_output() {
 	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
 	let mut reader = pair.reader().unwrap();

@@ -6,7 +6,10 @@ use crate::pty::{
 	device::{self, WindowSize},
 	spawn::{self, Command},
 };
-use std::time::{Duration, Instant};
+use std::{
+	io::Read,
+	time::{Duration, Instant},
+};
 
 /// Waits up to ten seconds for `pid` to stop existing: the process is
 /// gone and every handle to it, ours included, is closed.
@@ -103,4 +106,26 @@ fn reaping_one_child_after_another_leaves_nothing_behind() {
 		drop(pair);
 		assert!(gone(pid), "round {round}: process {pid} still exists");
 	}
+}
+
+#[test]
+fn a_reaped_child_lets_its_reader_finish() {
+	// The reaper's wait is what marks the console's child as ended, so the
+	// reader drains the last output and sees end of file on its own.
+	let (child, mut pair) = start("echo reaped-ok & exit 0");
+	let mut reader = pair.reader().unwrap();
+	reap_later(child);
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	assert!(output.contains("reaped-ok"), "{output:?}");
+}
+
+#[test]
+fn a_hung_up_child_is_reaped() {
+	let (child, pair) = start("ping -n 30 127.0.0.1");
+	let pid = child.id();
+	child.hang_up().unwrap();
+	reap_later(child);
+	drop(pair);
+	assert!(gone(pid), "process {pid} still exists");
 }

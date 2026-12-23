@@ -90,3 +90,30 @@ fn a_file_bigger_than_a_megabyte_maps_whole() {
 	drop(mapped);
 	std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn a_rename_over_a_mapped_file_keeps_the_old_view() {
+	// Package managers replace a font by renaming a new file over it: the
+	// mapping keeps reading the old bytes, and the path names the new ones.
+	let path = scratch("replaced.bin", b"old font bytes");
+	let mapped = Mapped::open(&path).unwrap();
+	let replacement = scratch("replacement.bin", b"new font bytes");
+	std::fs::rename(&replacement, &path).unwrap();
+	assert_eq!(&*mapped, b"old font bytes");
+	assert_eq!(std::fs::read(&path).unwrap(), b"new font bytes");
+	drop(mapped);
+	std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_write_through_the_file_is_seen_by_the_view() {
+	let path = scratch("shared-write.bin", b"locked bytes");
+	let mapped = Mapped::open(&path).unwrap();
+	// The mapping keeps no open handle on the file, so the file can still
+	// be written; the view shares the page cache and sees the new bytes.
+	let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+	std::io::Write::write_all(&mut file, b"changed now!").unwrap();
+	drop(file);
+	assert_eq!(&*mapped, b"changed now!");
+	std::fs::remove_file(path).unwrap();
+}

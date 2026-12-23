@@ -219,13 +219,14 @@ pub(crate) fn system_fonts() -> db::Cache {
 
 #[cfg(windows)]
 /// Windows font directories: the system Fonts folder and the per-user one,
-/// each only when its base directory is known.
+/// each only when its base directory is known and not empty (an empty
+/// variable would otherwise become a relative root).
 fn windows_font_roots(windir: Option<OsString>, local_app_data: Option<OsString>) -> Vec<PathBuf> {
 	let mut roots = Vec::new();
-	if let Some(windir) = windir {
+	if let Some(windir) = windir.filter(|dir| !dir.is_empty()) {
 		roots.push(PathBuf::from(windir).join("Fonts"));
 	}
-	if let Some(local) = local_app_data {
+	if let Some(local) = local_app_data.filter(|dir| !dir.is_empty()) {
 		roots.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
 	}
 	roots
@@ -415,6 +416,18 @@ mod tests {
 			[PathBuf::from(r"D:\Win\Fonts")]
 		);
 		assert!(windows_font_roots(None, None).is_empty());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_directories_ignore_empty_environment_values() {
+		// An empty variable reads as Some(""), which is no directory:
+		// joining to it would make a relative "Fonts" root.
+		assert!(windows_font_roots(Some("".into()), Some("".into())).is_empty());
+		assert_eq!(
+			windows_font_roots(Some(r"C:\Windows".into()), Some("".into())),
+			[PathBuf::from(r"C:\Windows\Fonts")]
+		);
 	}
 
 	#[cfg(windows)]

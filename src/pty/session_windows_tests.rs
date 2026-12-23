@@ -1,6 +1,7 @@
 //! Starting a shell on Windows: the terminal's variables reach it, it
-//! begins in the tab's directory, and the app notices each change the
-//! terminal generation counters report.
+//! begins in the tab's directory, a real console's output runs through the
+//! session's queue and parser into the terminal, and the app notices each
+//! change the terminal generation counters report.
 use super::*;
 use std::{
 	ffi::OsString,
@@ -100,4 +101,244 @@ fn seen_snapshots_every_generation_of_a_terminal() {
 			screen: 4,
 		}
 	);
+}
+
+/// Forwards a console reader's bytes into a queue, as the session's reader
+/// thread does, and closes the queue at end of file.
+fn forward(mut reader: Box<dyn Read + Send>, queue: Arc<OutputQueue>) -> thread::JoinHandle<()> {
+	thread::spawn(move || {
+		let mut buffer = [0u8; 512];
+		loop {
+			match reader.read(&mut buffer) {
+				Ok(0) | Err(_) => break,
+				Ok(read) => queue.push(&buffer[..read]),
+			}
+		}
+		queue.close();
+	})
+}
+
+/// A terminal of `cols` by `rows` in the temp directory.
+fn terminal(cols: usize, rows: usize) -> Arc<SharedTerm> {
+	use crate::theme::{Theme, ThemeKind};
+	Arc::new(SharedTerm::new(Term::new(
+		cols,
+		rows,
+		Theme::from_kind(ThemeKind::Poop),
+		std::env::temp_dir(),
+	)))
+}
+
+/// The terminal's visible text, one line per row.
+fn screen(term: &SharedTerm) -> String {
+	term_text(&term.lock())
+}
+
+fn term_text(term: &Term) -> String {
+	term
+		.grid
+		.iter()
+		.map(|row| row.iter().map(|cell| cell.ch).collect::<String>())
+		.collect::<Vec<_>>()
+		.join("\n")
+}
+
+#[test]
+fn a_spawned_session_parses_what_its_shell_prints() {
+	let session = session(80, 24);
+	session.write(b"cmd /d /c set /a 6*7\r\n");
+	let text = wait_for(&session, "42");
+	// The shell echoed the typed line before it ran it.
+	assert!(text.contains("cmd /d /c set /a 6*7"), "{text:?}");
+	// Dropping hangs up the shell, closes the queue and stops both threads.
+	drop(session);
+}
+
+/// A proxy for the process's one event loop, made on first use: winit
+/// refuses a second loop even after the first is dropped, so the loop is
+/// kept for its queue and never dispatched.
+fn session_proxy() -> winit::event_loop::EventLoopProxy<UserEvent> {
+	use winit::platform::windows::EventLoopBuilderExtWindows;
+	static PROXY: std::sync::Mutex<Option<winit::event_loop::EventLoopProxy<UserEvent>>> =
+		std::sync::Mutex::new(None);
+	let mut guard = PROXY
+		.lock()
+		.unwrap_or_else(|poisoned| poisoned.into_inner());
+	if let Some(proxy) = guard.as_ref() {
+		return proxy.clone();
+	}
+	let event_loop = winit::event_loop::EventLoop::<UserEvent>::with_user_event()
+		.with_any_thread(true)
+		.build()
+		.unwrap();
+	let proxy = event_loop.create_proxy();
+	std::mem::forget(event_loop);
+	*guard = Some(proxy.clone());
+	proxy
+}
+
+/// A session on the process's event loop, with nothing running the loop:
+/// events queue while the test reads the terminal itself.
+fn session(cols: usize, rows: usize) -> Session {
+	use crate::theme::{Theme, ThemeKind};
+	spawn_session(
+		1,
+		cols,
+		rows,
+		Theme::from_kind(ThemeKind::Poop),
+		session_proxy(),
+		std::env::temp_dir(),
+		&term_env("xterm", &[]),
+	)
+	.unwrap()
+}
+
+/// Waits up to thirty seconds for the session's screen to contain `needle`.
+fn wait_for(session: &Session, needle: &str) -> String {
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	loop {
+		let text = term_text(&session.term());
+		if text.contains(needle) {
+			return text;
+		}
+		assert!(
+			std::time::Instant::now() < deadline,
+			"never saw {needle:?}: {text:?}"
+		);
+		thread::sleep(std::time::Duration::from_millis(20));
+	}
+}
+
+/// The number `mode con` printed after `label`.
+fn mode_value(output: &str, label: &str) -> usize {
+	let at = output.find(label).expect("the label was printed") + label.len();
+	output[at..]
+		.trim_start()
+		.chars()
+		.take_while(char::is_ascii_digit)
+		.collect::<String>()
+		.parse()
+		.unwrap()
+}
+
+#[test]
+fn a_session_resizes_the_console_under_its_shell() {
+	let session = session(80, 24);
+	// The size is sent before this returns, so the next command sees it.
+	session.resize((100, 30), (9, 18));
+	session.write(b"cmd /d /c mode con\r\n");
+	let text = wait_for(&session, "Columns:");
+	assert_eq!(mode_value(&text, "Columns:"), 100, "{text:?}");
+	assert_eq!(mode_value(&text, "Lines:"), 30, "{text:?}");
+}
+
+#[test]
+fn a_session_names_the_program_in_the_foreground() {
+	let session = session(80, 24);
+	let shell = session.job_group().expect("the shell is in the foreground");
+	assert_eq!(Some(shell as u32), session.pid());
+	assert_eq!(session.running_program(), None, "a prompt runs no program");
+	session.write(b"ping -n 3 127.0.0.1\r\n");
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	loop {
+		if let Some(name) = session.running_program()
+			&& name.to_lowercase().contains("ping")
+		{
+			break;
+		}
+		assert!(
+			std::time::Instant::now() < deadline,
+			"never saw ping: {:?}",
+			session.running_program()
+		);
+		thread::sleep(std::time::Duration::from_millis(20));
+	}
+	// Once ping is gone the shell has the terminal again.
+	loop {
+		if session.running_program().is_none() {
+			break;
+		}
+		assert!(std::time::Instant::now() < deadline, "ping never ended");
+		thread::sleep(std::time::Duration::from_millis(20));
+	}
+	assert_eq!(session.job_group(), Some(shell));
+}
+
+#[test]
+fn dropping_a_session_ends_its_shell() {
+	let session = session(80, 24);
+	let pid = session.pid().expect("the shell has a pid");
+	drop(session);
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+	while crate::sys::process::name(pid as i32).is_some() {
+		assert!(
+			std::time::Instant::now() < deadline,
+			"the shell {pid} is still running"
+		);
+		thread::sleep(std::time::Duration::from_millis(50));
+	}
+}
+
+#[test]
+fn queued_console_output_reaches_the_terminal() {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo queued-ok");
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(256));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	assert_eq!(child.wait().unwrap(), spawn::Exit::Code(0));
+	let screen = screen(&term);
+	assert!(screen.contains("queued-ok"), "{screen:?}");
+}
+
+#[test]
+fn a_programs_colors_reach_the_terminals_cells() {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo \x1b[31mred\x1b[0m plain");
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 10));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	let term = term.lock();
+	let row: String = term.grid[0].iter().map(|cell| cell.ch).collect();
+	let red = row.find('r').expect("the red text is on the first row");
+	let plain = row.find('p').expect("the plain text follows it");
+	// The SGR 31 span really changed the cell's color, and SGR 0 reset it.
+	assert_ne!(term.grid[0][red].fg, term.grid[0][plain].fg, "{row:?}");
+}
+
+#[test]
+fn a_small_queue_keeps_a_floods_tail_without_deadlock() {
+	let mut pair = device::open(WindowSize::of(120, 40, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("for /L %i in (1,1,2000) do @echo line-%i");
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	// Far smaller than the flood: the reader blocks on push until the
+	// parser takes the next batch, and the tail must still arrive.
+	let queue = Arc::new(OutputQueue::new(64));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(120, 40);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	assert_eq!(child.wait().unwrap(), spawn::Exit::Code(0));
+	let screen = screen(&term);
+	assert!(screen.contains("line-2000"), "the flood's tail is lost");
+	assert!(screen.contains("line-1980"), "{screen:?}");
 }
