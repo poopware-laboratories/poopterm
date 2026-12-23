@@ -646,3 +646,195 @@ fn a_small_queue_keeps_a_floods_tail_without_deadlock() {
 	assert!(screen.contains("line-2000"), "the flood's tail is lost");
 	assert!(screen.contains("line-1980"), "{screen:?}");
 }
+
+/// Runs `line` in a fresh cmd.exe on a real console of 80 by 24 cells, and
+/// returns the terminal its output was parsed into once the shell exited.
+fn console_term(line: &str) -> Arc<SharedTerm> {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe").arg("/d").arg("/c").arg(line);
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 16));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	term
+}
+
+/// The text of `row` without its trailing blanks.
+fn trimmed(term: &Term, row: usize) -> String {
+	row_text(term, row).trim_end().to_owned()
+}
+
+#[test]
+fn erase_in_line_variants_edit_the_cursor_row() {
+	// EL 2 erases the whole row and keeps the cursor's column: the erased
+	// text is gone and what follows starts at the row's left edge.
+	let term = console_term("echo erase-me & echo \x1b[1A\x1b[2K erased");
+	let term = term.lock();
+	// The cursor stayed at column 0, so the printed leading space shows.
+	assert_eq!(trimmed(&term, 0), " erased");
+	assert_eq!(trimmed(&term, 1), "");
+	drop(term);
+	// EL 0 erases from the cursor to the end, so the text left of it stays.
+	let term = console_term("echo abcdefgh & echo \x1b[1A\x1b[5G\x1b[0K tail");
+	let term = term.lock();
+	assert_eq!(trimmed(&term, 0), "abcd tail");
+	drop(term);
+	// EL 1 erases up to and including the cursor, so the tail after it stays.
+	let term = console_term("echo abcdef & echo \x1b[1A\x1b[4G\x1b[1K");
+	let term = term.lock();
+	assert_eq!(trimmed(&term, 0), "    ef");
+}
+
+#[test]
+fn erase_in_display_variants_edit_the_screen() {
+	// ED 2 erases everything and leaves the cursor where it was, so the
+	// text printed afterwards lands on the cursor's row.
+	let term = console_term("echo before-marker & echo \x1b[2J after-marker");
+	let term = term.lock();
+	assert_eq!(trimmed(&term, 0), "");
+	assert_eq!(trimmed(&term, 1), " after-marker");
+	drop(term);
+	// ED 0 erases from the cursor down: the row above loses its tail, and
+	// the rows below are emptied.
+	let term = console_term("echo abcdef & echo second-line & echo \x1b[2A\x1b[4G\x1b[0J");
+	let term = term.lock();
+	assert_eq!(trimmed(&term, 0), "abc");
+	assert_eq!(trimmed(&term, 1), "");
+	drop(term);
+	// ED 1 erases up to the cursor: only the text after it survives.
+	let term = console_term("echo abcdefghij & echo \x1b[1A\x1b[4G\x1b[1J");
+	let term = term.lock();
+	assert_eq!(trimmed(&term, 0), "    efghij");
+}
+
+#[test]
+fn saving_and_restoring_the_cursor_returns_later_text_to_it() {
+	let term = console_term("echo home\x1b7\x1b[4;10Haway\x1b8back");
+	let term = term.lock();
+	// The text after DECRC continues right after "home", on the first row.
+	assert_eq!(trimmed(&term, 0), "homeback");
+	// The text printed while the cursor was moved is still where it was.
+	assert_eq!(&row_text(&term, 3)[9..13], "away");
+}
+
+#[test]
+fn inserting_a_line_pushes_the_lines_below_it_down() {
+	let term = console_term("echo A & echo B & echo C & echo \x1b[2A\x1b[L & echo X");
+	let term = term.lock();
+	assert_eq!(trimmed(&term, 0), "A");
+	assert_eq!(trimmed(&term, 1), "");
+	// C moved from row 2 to row 3, which only the inserted line explains;
+	// X was printed over the line pushed from row 1 to row 2.
+	assert_eq!(trimmed(&term, 2), "X");
+	assert_eq!(trimmed(&term, 3), "C");
+}
+
+#[test]
+fn deleting_a_line_empties_it_without_moving_the_lines_above() {
+	let term = console_term("echo A & echo B & echo \x1b[1A\x1b[M");
+	let term = term.lock();
+	assert_eq!(trimmed(&term, 0), "A");
+	assert_eq!(trimmed(&term, 1), "");
+}
+
+#[test]
+fn inserting_and_deleting_characters_shift_the_line() {
+	// ConPTY repaints an edited row as a diff and loses the cell right after
+	// the edit, so only the shifted tail is pinned, not the exact middle.
+	let term = console_term("echo ABCDEF & echo \x1b[1A\x1b[3G\x1b[2@xy");
+	let term = term.lock();
+	let row = trimmed(&term, 0);
+	assert!(row.starts_with("ABxy"), "{row:?}");
+	assert!(row.ends_with("DEF"), "{row:?}");
+	drop(term);
+	let term = console_term("echo ABCDEF & echo \x1b[1A\x1b[3G\x1b[2P");
+	let term = term.lock();
+	let row = trimmed(&term, 0);
+	assert!(row.starts_with("AB"), "{row:?}");
+	assert!(row.ends_with('F'), "{row:?}");
+	assert!(
+		!row.contains("CD"),
+		"the deleted characters are gone: {row:?}"
+	);
+}
+
+#[test]
+fn erasing_characters_blanks_only_their_cells() {
+	let term = console_term("echo ABCDEF & echo \x1b[1A\x1b[3G\x1b[2X");
+	let term = term.lock();
+	assert_eq!(trimmed(&term, 0), "AB  EF");
+}
+
+#[test]
+fn reverse_video_and_underline_reach_the_cells() {
+	let term = console_term("echo \x1b[7mreverse\x1b[0m plain \x1b[4munder\x1b[0m plain");
+	let term = term.lock();
+	let (row, reverse) = find_cell(&term, |cell| cell.ch == 'r').expect("the reverse text");
+	let (plain_row, plain) = find_cell(&term, |cell| cell.ch == 'p').expect("the plain text");
+	let reverse = term.grid[row][reverse];
+	let plain = term.grid[plain_row][plain];
+	// SGR 7 swapped the colors and marked the cell inverse, so DECCARA and
+	// DECRARA can swap them back.
+	assert_eq!((reverse.fg, reverse.bg), (plain.bg, plain.fg));
+	assert_eq!(
+		term.extras.style(reverse.extra),
+		crate::term::style::INVERSE
+	);
+	assert_eq!(term.extras.style(plain.extra), 0);
+	// SGR 4 set the underline bit the renderer reads.
+	let (row, under) = find_cell(&term, |cell| cell.ch == 'u').expect("the underlined text");
+	assert_ne!(
+		term.grid[row][under].attrs & crate::term::attr::UNDERLINE,
+		0
+	);
+	assert_eq!(plain.attrs, 0);
+}
+
+#[test]
+fn a_hyperlink_reaches_the_cells_it_covers() {
+	let term = console_term("echo \x1b]8;;https://example.com\x07link\x1b]8;;\x07 plain");
+	let term = term.lock();
+	let (row, col) = find_cell(&term, |cell| cell.ch == 'k').expect("the linked text");
+	assert_eq!(
+		term.hyperlink_uri(&term.grid[row][col]),
+		Some("https://example.com")
+	);
+	// The closing OSC 8 ends the link: the text after it is plain.
+	let (row, col) = find_cell(&term, |cell| cell.ch == 'p').expect("the plain text");
+	assert_eq!(term.hyperlink_uri(&term.grid[row][col]), None);
+}
+
+#[test]
+fn turning_autowrap_off_keeps_a_long_line_on_one_row() {
+	let long = format!("{}{}", "0123456789".repeat(9), "TAIL");
+	let term = console_term(&format!("echo \x1b[?7l{long}\x1b[?7h after-marker"));
+	let term = term.lock();
+	// With autowrap on the line would continue on the next row, as
+	// a_long_line_wraps_across_rows shows; off, the overflow is cut.
+	assert!(row_text(&term, 0).starts_with(&"0123456789".repeat(7)));
+	assert!(!term_text(&term).contains("TAIL"));
+	// The line feed after it still starts a new row.
+	assert_eq!(trimmed(&term, 1), "after-marker");
+}
+
+#[test]
+fn a_scroll_region_confines_scrolling_to_its_rows() {
+	// The marker starts with a space: ConPTY's repaint of a region puts a
+	// space in the screen's first cell, which must not eat a real one.
+	let term = console_term(
+		"echo  AAA & echo BBB & echo CCC & echo DDD & echo \x1b[2;4r & echo \x1b[4;1HXXX & echo YYY",
+	);
+	let term = term.lock();
+	// Two line feeds at the region's bottom row scrolled its three rows up,
+	// and nothing above it moved.
+	assert_eq!(trimmed(&term, 0), " AAA");
+	assert_eq!(trimmed(&term, 1), "XXX");
+	assert_eq!(trimmed(&term, 2), "YYY");
+	assert_eq!(trimmed(&term, 3), "");
+	assert!(!term_text(&term).contains("BBB"));
+	assert!(!term_text(&term).contains("CCC"));
+}
