@@ -74,7 +74,7 @@ fn a_finished_command_reports_its_exit_status() {
 }
 
 #[test]
-fn the_uri_encoder_leaves_unreserved_bytes_and_escapes_the_rest() {
+fn the_uri_encoder_escapes_unreserved_bytes_only() {
 	let Some(output) = run(&format!("{HOOKS}__poopterm_url_encode 'a b/c:d\\e~f-._'")) else {
 		return;
 	};
@@ -83,6 +83,42 @@ fn the_uri_encoder_leaves_unreserved_bytes_and_escapes_the_rest() {
 		return;
 	};
 	assert_eq!(output.trim_end(), "%C3%A9");
+	// Control characters are escaped too, so none can end the OSC early.
+	let Some(output) = run(&format!(
+		"{HOOKS}__poopterm_url_encode ([string][char]9 + 'a' + [char]10 + [char]27)"
+	)) else {
+		return;
+	};
+	assert_eq!(output.trim_end(), "%09a%0A%1B");
+}
+
+#[test]
+fn a_directory_with_spaces_is_reported_as_its_encoded_uri() {
+	let dir = std::env::temp_dir()
+		.join(format!("poopterm links test {}", std::process::id()))
+		.display()
+		.to_string();
+	std::fs::create_dir_all(&dir).unwrap();
+	let quoted = dir.replace('\'', "''");
+	let Some(output) = run(&format!("{HOOKS}Set-Location '{quoted}'; Prompt")) else {
+		return;
+	};
+	assert!(output.contains("%20"), "{output:?} has an encoded space");
+	let mut term = Term::new(80, 4, Theme::from_kind(ThemeKind::Poop), "/".into());
+	Parser::new().advance(&mut term, output.as_bytes());
+	assert_eq!(term.cwd, PathBuf::from(&dir));
+	let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn a_non_file_provider_reports_no_directory() {
+	let Some(output) = run(&format!("{HOOKS}Set-Location Env:; Prompt")) else {
+		return;
+	};
+	// The environment provider has no directory to report: only the prompt
+	// markers go out.
+	assert!(!output.contains("]7;"), "{output:?}");
+	assert!(output.contains("]133;A\x07"), "{output:?}");
 }
 
 #[test]
