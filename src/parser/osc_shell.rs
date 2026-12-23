@@ -11,6 +11,9 @@ use crate::{
 	},
 };
 
+#[cfg(test)]
+mod osc_shell_tests;
+
 /// Splits the part after `file://` into its host and path. A Windows drive
 /// starts the path, so `file://C:/dir` names no host.
 fn split_file_uri(rest: &str) -> Option<(&str, &str)> {
