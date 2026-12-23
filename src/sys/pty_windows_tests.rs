@@ -288,6 +288,99 @@ fn an_idle_shell_is_its_own_foreground() {
 	child.hang_up().unwrap();
 }
 
+/// Runs `command` on `pair` to the end, returning its exit and everything it
+/// wrote. The reader is taken before reading, so backpressure reaches the
+/// program as it would through the app's queue.
+fn run(pair: &mut Pair, command: &Command) -> (Exit, String) {
+	let mut child = spawn(command, pair).unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	(child.wait().unwrap(), output)
+}
+
+#[test]
+fn the_child_sees_the_size_the_console_was_resized_to() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	set_size(&pair.master, WindowSize::of(132, 43, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg("'W=' + [Console]::WindowWidth; 'H=' + [Console]::WindowHeight");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert!(output.contains("W=132"), "{output:?}");
+	assert!(output.contains("H=43"), "{output:?}");
+}
+
+#[test]
+fn a_program_that_does_not_exist_fails_to_start() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("poopterm-no-such-program.exe");
+	let error = match spawn(&command, &pair) {
+		Ok(_) => panic!("started a program that does not exist"),
+		Err(error) => error,
+	};
+	assert_eq!(error.kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_working_directory_that_does_not_exist_fails_to_start() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let missing = std::env::temp_dir().join("poopterm-conpty-no-such-directory");
+	let command = Command::new("cmd.exe").cwd(missing);
+	let error = match spawn(&command, &pair) {
+		Ok(_) => panic!("started in a directory that does not exist"),
+		Err(error) => error,
+	};
+	assert_eq!(error.kind(), io::ErrorKind::NotADirectory, "{error:?}");
+}
+
+#[test]
+fn a_program_path_with_spaces_is_quoted_on_the_command_line() {
+	use crate::scratch_tests::Scratch;
+	let dir = Scratch::new("conpty", "spaced path");
+	let spaced = dir.join("cmd copy.exe");
+	std::fs::copy(r"C:\Windows\System32\cmd.exe", &spaced).unwrap();
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new(&spaced).arg("/c").arg("echo spaced-ok");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert!(output.contains("spaced-ok"), "{output:?}");
+}
+
+#[test]
+fn a_flood_through_the_console_arrives_complete() {
+	use crate::scratch_tests::Scratch;
+	let dir = Scratch::new("conpty", "flood");
+	let path = dir.join("lines.txt");
+	let mut text = String::new();
+	for line in 1..=20_000 {
+		text.push_str(&format!("line-{line}\r\n"));
+	}
+	std::fs::write(&path, text).unwrap();
+	let mut pair = open(WindowSize::of(120, 40, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("type")
+		.arg(&path);
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert_eq!(output.matches("line-").count(), 20_000, "output lost lines");
+	assert!(output.contains("line-1\r\n"), "first line missing");
+	assert!(output.contains("line-20000"), "last line lost");
+}
+
+#[test]
+fn an_unregistered_console_has_no_child_yet() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let console = pair.master.console();
+	assert_eq!(console.process_id(), None);
+	assert!(!console.child_ended());
+}
+
 #[test]
 fn a_program_running_in_the_shell_becomes_the_foreground() {
 	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();

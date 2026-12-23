@@ -549,6 +549,14 @@ mod tests {
 		assert_eq!(wide(&name).unwrap(), [0xD800, b'x' as u16, 0]);
 	}
 
+	#[test]
+	fn wide_keeps_both_units_of_a_surrogate_pair() {
+		let crab = wide(OsStr::new("🦀")).unwrap();
+		assert_eq!(crab.len(), 3, "a surrogate pair plus the terminator");
+		assert_eq!(crab[2], 0);
+		assert_eq!(String::from_utf16(&crab[..2]).unwrap(), "🦀");
+	}
+
 	/// `CommandLineToArgvW`'s reading of a command line, argument by
 	/// argument: the documented algorithm, so quoting is checked as a round
 	/// trip rather than against our own writer.
