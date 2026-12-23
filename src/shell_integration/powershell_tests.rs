@@ -106,7 +106,10 @@ fn a_directory_with_spaces_is_reported_as_its_encoded_uri() {
 	assert!(output.contains("%20"), "{output:?} has an encoded space");
 	let mut term = Term::new(80, 4, Theme::from_kind(ThemeKind::Poop), "/".into());
 	Parser::new().advance(&mut term, output.as_bytes());
-	assert_eq!(term.cwd, PathBuf::from(&dir));
+	assert_eq!(
+		term.cwd.canonicalize().unwrap(),
+		PathBuf::from(&dir).canonicalize().unwrap()
+	);
 	let _ = std::fs::remove_dir(&dir);
 }
 

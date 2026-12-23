@@ -308,6 +308,7 @@ mod tests {
 		assert_eq!(read.last(), Some(&PathBuf::from("/tab11")));
 	}
 
+	#[cfg(windows)]
 	#[test]
 	fn the_windows_home_prefers_the_profile() {
 		let os = |text: &str| Some(std::ffi::OsString::from(text));
@@ -327,6 +328,7 @@ mod tests {
 		assert_eq!(windows_home(None, None, None), None);
 	}
 
+	#[cfg(windows)]
 	#[test]
 	fn an_empty_profile_falls_through_to_the_drive_and_path() {
 		let os = |text: &str| Some(std::ffi::OsString::from(text));

@@ -429,6 +429,7 @@ pub(super) mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn sequences_generated_from_the_entry_take_effect() {
 		if !full_tic() || !have("tput") {
@@ -476,6 +477,7 @@ pub(super) mod tests {
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn cursor_color_overline_and_single_insert_take_effect() {
 		if !full_tic() || !have("tput") {
@@ -516,6 +518,7 @@ pub(super) mod tests {
 		assert_eq!(&row[..4], " abc", "ich1 inserts one blank");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn memory_lock_and_title_capabilities_take_effect() {
 		if !full_tic() || !have("tput") {
@@ -553,6 +556,7 @@ pub(super) mod tests {
 		assert_eq!(term.title, "hello");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn cub1_in_the_first_column_wraps_as_bw_says() {
 		if !full_tic() || !have("tput") {
@@ -582,6 +586,7 @@ pub(super) mod tests {
 		assert_eq!((term.cx, term.cy), (9, 1));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn flash_reverses_the_screen_and_puts_it_back() {
 		if !full_tic() || !have("tput") {
@@ -613,6 +618,7 @@ pub(super) mod tests {
 		assert!(!term.reverse_screen, "and back");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn meta_mode_capabilities_switch_alt_between_the_eighth_bit_and_escape() {
 		if !full_tic() || !have("tput") {
@@ -658,6 +664,7 @@ pub(super) mod tests {
 		assert!(!term.keyboard.eight_bit_meta, "and clears the eighth bit");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn setulc_and_setal_set_the_underline_color() {
 		if !full_tic() || !have("tput") {

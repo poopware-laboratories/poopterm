@@ -641,6 +641,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(windows)]
 	#[test]
 	fn a_windows_directory_prefers_the_known_folder_and_joins_its_leaf() {
 		let known = || Some(PathBuf::from(r"C:\Users\me\AppData\Roaming"));
@@ -651,6 +652,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(windows)]
 	#[test]
 	fn the_environment_fills_in_when_the_known_folder_fails() {
 		let none = || None;
@@ -670,6 +672,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(windows)]
 	#[test]
 	fn an_empty_known_folder_falls_back_to_the_environment() {
 		let empty = || Some(PathBuf::new());
@@ -685,6 +688,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(windows)]
 	#[test]
 	fn a_trailing_separator_on_the_base_does_not_double() {
 		let known = || Some(PathBuf::from(r"C:\Users\me\AppData\Local\"));

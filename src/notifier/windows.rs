@@ -2,10 +2,7 @@
 //! hidden message-only window of a thread of its own. The shell reports
 //! clicks and dismissals as window messages, which become [`Event`]s; a
 //! timer takes the commands queued for the thread.
-#![allow(
-	unsafe_code,
-	reason = "Win32 window, notification-area and message calls"
-)]
+#![allow(unsafe_code, reason = "Win32 notification window and message calls")]
 
 use std::{ffi::c_void, mem, ptr, sync::mpsc, thread};
 

@@ -355,7 +355,12 @@ mod tests {
 		let spaced = dir.join("notes one.txt");
 		fs::write(&spaced, "hi").unwrap();
 		let plain = spaced.display().to_string().replace('\\', "/");
-		let uri = format!("file:///{}", plain.replace(' ', "%20"));
+		let prefix = if plain.starts_with('/') {
+			"file://"
+		} else {
+			"file:///"
+		};
+		let uri = format!("{prefix}{}", plain.replace(' ', "%20"));
 		assert_eq!(
 			link_action(&uri),
 			Some(LinkAction::OpenPath(spaced.canonicalize().unwrap()))
@@ -364,8 +369,13 @@ mod tests {
 		let unicode = dir.join("é.txt");
 		fs::write(&unicode, "hi").unwrap();
 		let plain = unicode.display().to_string().replace('\\', "/");
+		let prefix = if plain.starts_with('/') {
+			"file://"
+		} else {
+			"file:///"
+		};
 		assert_eq!(
-			link_action(&format!("file:///{}", plain.replace('é', "%c3%a9"))),
+			link_action(&format!("{prefix}{}", plain.replace('é', "%c3%a9"))),
 			Some(LinkAction::OpenPath(unicode.canonicalize().unwrap()))
 		);
 	}
