@@ -259,10 +259,16 @@ fn handle_commands(state: &mut State, window: Handle) {
 
 /// Removes `id`'s icon and returns the key it named, if it was shown.
 fn take_balloon(state: &mut State, window: Handle, id: u32) -> Option<u64> {
-	let index = state.shown.iter().position(|(shown, _)| *shown == id)?;
-	let (id, key) = state.shown.remove(index);
+	let key = take_shown(&mut state.shown, id)?;
 	delete_icon(window, id);
 	Some(key)
+}
+
+/// Removes `id` from the shown icons, returning the key it named and
+/// keeping the others in order.
+fn take_shown(shown: &mut Vec<(u32, u64)>, id: u32) -> Option<u64> {
+	let index = shown.iter().position(|(shown, _)| *shown == id)?;
+	Some(shown.remove(index).1)
 }
 
 /// The icon data every call starts from.
@@ -284,17 +290,20 @@ fn show_balloon(window: Handle, id: u32, notification: &Notification, icon: Hand
 	fill(&mut data.tip, "Poopterm");
 	fill(&mut data.info_title, &notification.title);
 	fill(&mut data.info, &notification.body);
-	data.info_flags = match notification.urgency {
+	data.info_flags = info_flags(notification);
+	// SAFETY: the data is filled for this call and the window is alive.
+	unsafe { Shell_NotifyIconW(NIM_ADD, &data) };
+}
+
+/// The balloon's flags: its urgency, and no sound when it asks for silence.
+fn info_flags(notification: &Notification) -> u32 {
+	let urgency = match notification.urgency {
 		Urgency::Low => NIIF_NONE,
 		Urgency::Normal => NIIF_INFO,
 		Urgency::Critical => NIIF_ERROR,
-	} | if notification.sound.as_deref() == Some("silent") {
-		NIIF_NOSOUND
-	} else {
-		0
 	};
-	// SAFETY: the data is filled for this call and the window is alive.
-	unsafe { Shell_NotifyIconW(NIM_ADD, &data) };
+	let silent = notification.sound.as_deref() == Some("silent");
+	urgency | if silent { NIIF_NOSOUND } else { 0 }
 }
 
 /// Removes `id`'s icon, balloon included.
@@ -451,6 +460,60 @@ mod tests {
 	#[test]
 	fn wide_strings_end_with_a_nul() {
 		assert_eq!(wide("ab"), [b'a' as u16, b'b' as u16, 0]);
+	}
+
+	#[test]
+	fn empty_text_is_just_a_nul() {
+		let mut buffer = [0xFFFFu16; 4];
+		fill(&mut buffer, "");
+		assert_eq!(buffer, [0, 0xFFFF, 0xFFFF, 0xFFFF]);
+	}
+
+	#[test]
+	fn the_icon_data_names_the_window_and_icon_and_starts_blank() {
+		let window = 0x1234 as Handle;
+		let data = icon_data(window, 7);
+		assert_eq!(data.size, mem::size_of::<NotifyIconDataW>() as u32);
+		assert_eq!(data.window, window);
+		assert_eq!(data.id, 7);
+		assert_eq!(data.flags, 0);
+		assert_eq!(data.callback, 0);
+		assert_eq!(data.tip[0], 0);
+		assert_eq!(data.info[0], 0);
+	}
+
+	#[test]
+	fn the_balloon_flags_follow_urgency_and_silence() {
+		let flags = |urgency, sound: Option<&str>| {
+			info_flags(&Notification {
+				urgency,
+				sound: sound.map(str::to_owned),
+				..Notification::default()
+			})
+		};
+		assert_eq!(flags(Urgency::Low, None), NIIF_NONE);
+		assert_eq!(flags(Urgency::Normal, None), NIIF_INFO);
+		assert_eq!(flags(Urgency::Critical, None), NIIF_ERROR);
+		assert_eq!(
+			flags(Urgency::Normal, Some("silent")),
+			NIIF_INFO | NIIF_NOSOUND
+		);
+		assert_eq!(
+			flags(Urgency::Critical, Some("silent")),
+			NIIF_ERROR | NIIF_NOSOUND
+		);
+		assert_eq!(flags(Urgency::Low, Some("error")), NIIF_NONE);
+	}
+
+	#[test]
+	fn taking_a_shown_icon_keeps_the_others_in_order() {
+		let mut shown = vec![(4, 40), (5, 50), (6, 60)];
+		assert_eq!(take_shown(&mut shown, 5), Some(50));
+		assert_eq!(shown, [(4, 40), (6, 60)]);
+		// A balloon already taken (or replaced) reports nothing again.
+		assert_eq!(take_shown(&mut shown, 5), None);
+		assert_eq!(shown, [(4, 40), (6, 60)]);
+		assert_eq!(take_shown(&mut shown, 16), None);
 	}
 
 	#[test]
