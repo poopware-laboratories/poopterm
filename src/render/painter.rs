@@ -174,6 +174,35 @@ mod tests {
 	}
 
 	#[test]
+	fn synthetic_bold_paints_more_pixels_than_regular_text() {
+		let font = crate::fonts::Font::from_bytes(crate::fonts::BUNDLED, 0).unwrap();
+		let glyph = font.lookup_glyph_index('H');
+		let (metrics, coverage) = font.rasterize_glyph_styled(glyph, 32.0, false, false);
+		let (bold_metrics, bold_coverage) = font.rasterize_glyph_styled(glyph, 32.0, false, true);
+		assert_eq!(metrics, bold_metrics);
+		let regular = Glyph {
+			metrics,
+			coverage,
+			color: None,
+		};
+		let bold = Glyph {
+			metrics: bold_metrics,
+			coverage: bold_coverage,
+			color: None,
+		};
+		let (w, h) = (metrics.width + 2, metrics.height + 2);
+		let mut a = vec![0; w * h];
+		let mut b = vec![0; w * h];
+		Painter::new(&mut a, w, h).glyph(&regular, (1, 1), (0, 0, w as i32, h as i32), 0xffffff);
+		Painter::new(&mut b, w, h).glyph(&bold, (1, 1), (0, 0, w as i32, h as i32), 0xffffff);
+		assert_ne!(a, b, "bold must change the painted pixels");
+		assert!(
+			b.iter().map(|&pixel| u32::from(pixel != 0)).sum::<u32>()
+				> a.iter().map(|&pixel| u32::from(pixel != 0)).sum::<u32>()
+		);
+	}
+
+	#[test]
 	fn text_is_clipped_to_its_tab_label_area() {
 		let font = crate::fonts::Font::from_bytes(crate::fonts::BUNDLED, 0).unwrap();
 		let mut fonts = FontSet::new(font, Vec::new());
