@@ -82,7 +82,7 @@ pub(crate) struct FontSet {
 	configured: usize,
 	/// Installed fonts, searched when no font above has a character.
 	system: Option<SystemFallback>,
-	cache: Generations<(char, u32, Presentation), Glyph>,
+	cache: Generations<(char, u32, Presentation, bool), Glyph>,
 	/// Clusters joined into one glyph, keyed by the pixel size's bits and
 	/// the characters; `None` for those no font joins.
 	clusters: Generations<Box<[u32]>, Option<Glyph>>,
@@ -169,23 +169,43 @@ impl FontSet {
 	/// with the first font that contains it, an installed one if none does
 	/// (the primary font otherwise).
 	#[inline]
-	pub(crate) fn glyph(&mut self, ch: char, px: f32) -> &Glyph {
-		self.presented(ch, px, Presentation::Default)
-	}
-
 	/// How far text drawing moves past `ch` at `px`, in whole pixels.
 	pub(crate) fn advance(&mut self, ch: char, px: f32) -> usize {
 		self.glyph(ch, px).metrics.advance_width.ceil() as usize
 	}
 
-	/// Returns the cached glyph for `ch` at `px` in `presentation`: from a
-	/// color font for an emoji, and from one without a color glyph for text,
-	/// when some font has one; otherwise as [`Self::glyph`] finds it.
+	/// The cached glyph for `ch` at `px`, upright.
+	pub(crate) fn glyph(&mut self, ch: char, px: f32) -> &Glyph {
+		self.glyph_styled(ch, px, false)
+	}
+
+	/// [`Self::glyph`], rasterized from a leaned outline when `italic`.
+	pub(crate) fn glyph_styled(&mut self, ch: char, px: f32, italic: bool) -> &Glyph {
+		self.presented_styled(ch, px, Presentation::Default, italic)
+	}
+
+	/// Returns the cached glyph for `ch` at `px` in `presentation`, upright.
+	#[cfg(test)]
 	#[inline]
 	pub(crate) fn presented(&mut self, ch: char, px: f32, presentation: Presentation) -> &Glyph {
+		self.presented_styled(ch, px, presentation, false)
+	}
+
+	/// [`Self::presented`], with the outline leaned when `italic`: from a
+	/// color font for an emoji, and from one without a color glyph for
+	/// text, when some font has one; otherwise as [`Self::glyph_styled`]
+	/// finds it.
+	#[inline]
+	pub(crate) fn presented_styled(
+		&mut self,
+		ch: char,
+		px: f32,
+		presentation: Presentation,
+		italic: bool,
+	) -> &Glyph {
 		self
 			.cache
-			.get_or_insert_with((ch, px.to_bits(), presentation), || {
+			.get_or_insert_with((ch, px.to_bits(), presentation, italic), || {
 				let emoji = match presentation {
 					Presentation::Default => emoji_presentation(ch),
 					Presentation::Emoji => true,
@@ -212,7 +232,7 @@ impl FontSet {
 				let color = font.rasterize_color(ch, px);
 				let (metrics, coverage) = match &color {
 					Some((metrics, _)) => (*metrics, Vec::new()),
-					None => font.rasterize(ch, px),
+					None => font.rasterize_glyph_styled(font.lookup_glyph_index(ch), px, italic),
 				};
 				let color = color.map(|(_, pixels)| pixels);
 				Glyph {
@@ -301,6 +321,22 @@ mod tests {
 	}
 
 	#[test]
+	fn an_italic_glyph_is_cached_apart_from_its_upright_one() {
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		let upright = fonts.glyph('H', 32.0).metrics;
+		let italic = fonts.glyph_styled('H', 32.0, true).metrics;
+		assert!(
+			italic.width > upright.width,
+			"{} is not wider than {}",
+			italic.width,
+			upright.width
+		);
+		assert_eq!(fonts.glyph('H', 32.0).metrics, upright);
+		assert_eq!(fonts.glyph_styled('H', 32.0, true).metrics, italic);
+		assert_eq!(fonts.cached(), 2);
+	}
+
+	#[test]
 	fn font_facts_name_the_primary_and_the_configured_fallbacks() {
 		let fonts = FontSet::new(
 			bundled().named("Terminal Mono"),
@@ -338,6 +374,33 @@ mod tests {
 			fonts.fallbacks.push(bundled().named(name));
 		}
 		assert_eq!(fonts.font_facts().system, ["Zed", "Alpha", "Middle"]);
+	}
+
+	#[test]
+	fn italic_rasters_are_trimmed_and_cached_like_upright_ones() {
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		for ch in (0..=MAX_CACHED_GLYPHS as u32 + 100).filter_map(char::from_u32) {
+			fonts.glyph_styled(ch, 10.0, true);
+		}
+		let total = fonts.cached();
+		assert!(total > MAX_CACHED_GLYPHS);
+		fonts.trim();
+		for ch in (0..100).filter_map(char::from_u32) {
+			fonts.glyph_styled(ch, 10.0, true);
+		}
+		fonts.trim();
+		assert_eq!(fonts.cached(), 100);
+	}
+
+	#[test]
+	fn a_styled_glyph_keeps_the_upright_advance() {
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		for ch in ['i', 'W', 'j', 'M'] {
+			let upright = fonts.advance(ch, 13.0);
+			let italic = fonts.glyph_styled(ch, 13.0, true).metrics.advance_width;
+			assert_eq!(italic, fonts.glyph(ch, 13.0).metrics.advance_width);
+			assert!(upright > 0);
+		}
 	}
 
 	#[test]

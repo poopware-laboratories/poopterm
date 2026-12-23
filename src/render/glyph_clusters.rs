@@ -33,18 +33,22 @@ pub(crate) enum Shape<'a> {
 }
 
 impl FontSet {
-	/// The glyph a font joins the cluster `chars` into at `px`, from a
-	/// fallback that has its first character (color fonts are found for
-	/// it first), else the primary font; `None` when no font joins them.
+	/// The glyph a font joins the cluster `chars` into at `px`, upright.
 	pub(crate) fn cluster(&mut self, chars: &[char], px: f32) -> Option<&Glyph> {
+		self.cluster_styled(chars, px, false)
+	}
+
+	/// [`Self::cluster`], with the outline leaned when `italic`.
+	pub(crate) fn cluster_styled(&mut self, chars: &[char], px: f32, italic: bool) -> Option<&Glyph> {
 		let mut key = std::mem::take(&mut self.cluster_key);
 		key.clear();
 		key.push(px.to_bits());
+		key.push(u32::from(italic));
 		key.extend(chars.iter().map(|&ch| u32::from(ch)));
 		if !self.clusters.promote(&key[..]) {
 			let glyph = self.ligature(chars).map(|(font, glyph)| {
 				let font = font.map_or(&self.primary, |index| &self.fallbacks[index]);
-				rasterize(font, glyph, px)
+				rasterize(font, glyph, px, italic)
 			});
 			self.clusters.insert(key.clone().into_boxed_slice(), glyph);
 		}
@@ -53,18 +57,24 @@ impl FontSet {
 		found?.as_ref()
 	}
 
-	/// The glyph for `shape` at `px`; a cluster no font joins draws its
-	/// first character as an emoji.
+	/// The glyph for `shape` at `px`, upright; a cluster no font joins
+	/// draws its first character as an emoji.
+	#[cfg(test)]
 	pub(crate) fn shaped(&mut self, shape: Shape, px: f32) -> &Glyph {
+		self.shaped_styled(shape, px, false)
+	}
+
+	/// [`Self::shaped`], leaning the outline when `italic`.
+	pub(crate) fn shaped_styled(&mut self, shape: Shape, px: f32, italic: bool) -> &Glyph {
 		match shape {
-			Shape::Char(ch, presentation) => self.presented(ch, px, presentation),
+			Shape::Char(ch, presentation) => self.presented_styled(ch, px, presentation, italic),
 			Shape::Cluster(chars) => {
-				if self.cluster(chars, px).is_none() {
+				if self.cluster_styled(chars, px, italic).is_none() {
 					let first = chars.first().copied().unwrap_or(' ');
-					return self.presented(first, px, Presentation::Emoji);
+					return self.presented_styled(first, px, Presentation::Emoji, italic);
 				}
 				// Cached by the call above.
-				self.cluster(chars, px).unwrap_or(&NO_GLYPH)
+				self.cluster_styled(chars, px, italic).unwrap_or(&NO_GLYPH)
 			}
 		}
 	}
@@ -97,7 +107,7 @@ impl FontSet {
 }
 
 /// `glyph` of `font` at `px`, in color when the font has it so.
-fn rasterize(font: &Font, glyph: u16, px: f32) -> Glyph {
+fn rasterize(font: &Font, glyph: u16, px: f32, italic: bool) -> Glyph {
 	match font.rasterize_color_glyph(glyph, px) {
 		Some((metrics, pixels)) => Glyph {
 			metrics,
@@ -105,7 +115,7 @@ fn rasterize(font: &Font, glyph: u16, px: f32) -> Glyph {
 			color: Some(pixels),
 		},
 		None => {
-			let (metrics, coverage) = font.rasterize_glyph(glyph, px);
+			let (metrics, coverage) = font.rasterize_glyph_styled(glyph, px, italic);
 			Glyph {
 				metrics,
 				coverage,

@@ -36,8 +36,6 @@ pub(crate) struct Quad {
 	pub size: (usize, usize),
 	pub clip: (i32, i32, i32, i32),
 	pub fill: Fill,
-	/// Shears coverage rows as [`crate::render::painter::Painter::glyph`] does.
-	pub italic: bool,
 	pub color: u32,
 }
 
@@ -124,11 +122,17 @@ impl QuadPen {
 	fn glyph_slot(&mut self, glyph: &Glyph, ink: Ink) -> Option<Slot> {
 		self.key.clear();
 		match ink {
-			Ink::Text(Shape::Char(ch, presentation), px) => {
-				(self.key).extend([0, px.to_bits(), presentation as u32, ch as u32]);
+			Ink::Text(Shape::Char(ch, presentation), px, italic) => {
+				(self.key).extend([
+					0,
+					px.to_bits(),
+					presentation as u32,
+					ch as u32,
+					u32::from(italic),
+				]);
 			}
-			Ink::Text(Shape::Cluster(chars), px) => {
-				self.key.extend([1, px.to_bits()]);
+			Ink::Text(Shape::Cluster(chars), px, italic) => {
+				self.key.extend([1, px.to_bits(), u32::from(italic)]);
 				self.key.extend(chars.iter().map(|&ch| ch as u32));
 			}
 			Ink::Drawn(ch, (w, h)) => self.key.extend([2, w as u32, h as u32, ch as u32]),
@@ -198,7 +202,6 @@ impl QuadPen {
 			size: (radius, radius),
 			clip: (x, y, x + side, y + side),
 			fill: Fill::Coverage(slot),
-			italic: false,
 			color,
 		});
 	}
@@ -229,7 +232,6 @@ impl Pen for QuadPen {
 			size: (w, h),
 			clip: (x, y, x + w as i32, y + h as i32),
 			fill: Fill::Solid,
-			italic: false,
 			color,
 		});
 	}
@@ -264,7 +266,6 @@ impl Pen for QuadPen {
 		ink: Ink,
 		origin: (i32, i32),
 		clip: (i32, i32, i32, i32),
-		italic: bool,
 		color: u32,
 	) {
 		if glyph.metrics.width == 0 || glyph.metrics.height == 0 {
@@ -282,7 +283,6 @@ impl Pen for QuadPen {
 			size: (slot.w, slot.h),
 			clip,
 			fill,
-			italic,
 			color,
 		});
 	}
@@ -313,7 +313,6 @@ impl Pen for QuadPen {
 			size: (width, height),
 			clip,
 			fill: Fill::Image(self.images.len(), source),
-			italic: false,
 			color: 0,
 		});
 		self.images.push(Image {

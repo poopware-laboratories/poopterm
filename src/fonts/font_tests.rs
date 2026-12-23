@@ -236,3 +236,134 @@ fn installed_fonts_match_fontdue() {
 	eprintln!("{checked} glyphs compared, {} disagree", failures.len());
 	assert!(checked > 0 && failures.len() * 10_000 <= checked);
 }
+
+/// The leftmost and rightmost pixels with coverage in `row`, in glyph
+/// coordinates from the pen.
+fn row_edges(metrics: &super::font::Metrics, coverage: &[u8], row: usize) -> Option<(i32, i32)> {
+	let base = row * metrics.width;
+	let first = (0..metrics.width).find(|&x| coverage[base + x] > 0)?;
+	let last = (0..metrics.width).rfind(|&x| coverage[base + x] > 0)?;
+	Some((metrics.xmin + first as i32, metrics.xmin + last as i32))
+}
+
+#[test]
+fn italic_shears_the_outline_before_rasterizing_it() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	let (upright_metrics, upright) = font.rasterize('H', 64.0);
+	let (italic_metrics, italic) = font.rasterize_italic('H', 64.0);
+	assert_eq!(italic_metrics.height, upright_metrics.height);
+	assert!(
+		italic_metrics.width > upright_metrics.width,
+		"{} is not wider than {}",
+		italic_metrics.width,
+		upright_metrics.width
+	);
+	// A whole sixth of the height is added to the ink box, rounded out.
+	assert!(
+		italic_metrics.width >= upright_metrics.width + upright_metrics.height / 12,
+		"{} vs {}",
+		italic_metrics.width,
+		upright_metrics.width
+	);
+	let rows: Vec<usize> = (0..upright_metrics.height)
+		.filter(|&row| row_edges(&upright_metrics, &upright, row).is_some())
+		.collect();
+	assert!(rows.len() > 10, "{rows:?}");
+	let top = rows[0];
+	let bottom = *rows.last().unwrap();
+	let (upright_top, _) = row_edges(&upright_metrics, &upright, top).unwrap();
+	let (upright_bottom, _) = row_edges(&upright_metrics, &upright, bottom).unwrap();
+	let (italic_top, _) = row_edges(&italic_metrics, &italic, top).unwrap();
+	let (italic_bottom, _) = row_edges(&italic_metrics, &italic, bottom).unwrap();
+	// The top leans right, and the baseline stays where it was (within a
+	// pixel of antialiasing).
+	assert!(
+		italic_top >= upright_top + 2,
+		"top {italic_top} vs {upright_top}"
+	);
+	assert!(
+		(italic_bottom - upright_bottom).abs() <= 1,
+		"bottom {italic_bottom} vs {upright_bottom}"
+	);
+	// Every row in between moves right by more than the one below it:
+	// a shear, not a whole-row jump at one edge.
+	let mut previous = i32::MAX;
+	for row in rows {
+		let (left, _) = row_edges(&italic_metrics, &italic, row).unwrap();
+		assert!(left <= previous, "row {row}: {left} then {previous}");
+		previous = left;
+	}
+}
+
+#[test]
+fn italic_rasters_stay_inside_their_metrics_at_any_size() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	for ch in ['H', 'f', 'g', 'j', 'M', 'W'] {
+		for px in SIZES {
+			let (metrics, coverage) = font.rasterize_italic(ch, px);
+			assert_eq!(coverage.len(), metrics.width * metrics.height);
+			assert!(
+				coverage.iter().any(|&coverage| coverage > 0),
+				"{ch:?} at {px}"
+			);
+			assert!(metrics.width <= 4096 && metrics.height <= 4096);
+		}
+	}
+}
+
+#[test]
+fn every_sample_glyph_survives_italic_rasterization() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	for px in SIZES {
+		for ch in sample() {
+			let (upright, _) = font.rasterize(ch, px);
+			let (italic, coverage) = font.rasterize_italic(ch, px);
+			assert_eq!(italic.height, upright.height, "{ch:?} at {px}");
+			assert_eq!(
+				italic.advance_width, upright.advance_width,
+				"{ch:?} at {px}"
+			);
+			assert!(
+				italic.width <= upright.width + upright.height / 6 + 2,
+				"{ch:?} at {px}: {} is more than a lean wider than {}",
+				italic.width,
+				upright.width
+			);
+			assert_eq!(coverage.len(), italic.width * italic.height);
+		}
+	}
+}
+
+#[test]
+fn italic_leans_by_a_sixth_of_its_height_at_every_size() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	for px in [12.5, 17.0, 24.0, 48.0] {
+		let (upright, upright_ink) = font.rasterize('H', px);
+		let (italic, ink) = font.rasterize_italic('H', px);
+		let rows: Vec<usize> = (0..upright.height)
+			.filter(|&row| row_edges(&upright, &upright_ink, row).is_some())
+			.collect();
+		let top = rows[0];
+		let bottom = *rows.last().unwrap();
+		let top_shift =
+			row_edges(&italic, &ink, top).unwrap().0 - row_edges(&upright, &upright_ink, top).unwrap().0;
+		let bottom_shift = row_edges(&italic, &ink, bottom).unwrap().0
+			- row_edges(&upright, &upright_ink, bottom).unwrap().0;
+		let lean = top_shift - bottom_shift;
+		let expected = (bottom - top + 1) as f32 / 6.0;
+		assert!(
+			(lean as f32 - expected).abs() <= 2.0,
+			"{px}: moved {lean}, expected about {expected}"
+		);
+	}
+}
+
+#[test]
+fn a_missing_italic_glyph_is_empty_and_has_its_advance() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	let (metrics, coverage) = font.rasterize_glyph_styled(u16::MAX, 16.0, true);
+	assert_eq!(coverage.len(), metrics.width * metrics.height);
+	assert_eq!((metrics.width, metrics.height), (0, 0));
+	let upright = font.rasterize_glyph(u16::MAX, 16.0).0;
+	assert_eq!(metrics.advance_width, upright.advance_width);
+}

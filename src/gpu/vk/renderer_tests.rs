@@ -73,7 +73,6 @@ pub(super) fn frame(pen: &mut QuadPen) {
 		Ink::Drawn('a', (3, 2)),
 		(1, 1),
 		whole,
-		false,
 		0xff_ffff,
 	);
 	pen.glyph(
@@ -81,7 +80,6 @@ pub(super) fn frame(pen: &mut QuadPen) {
 		Ink::Drawn('b', (2, 2)),
 		(5, 1),
 		whole,
-		false,
 		0,
 	);
 }
@@ -151,7 +149,6 @@ fn a_glyph_a_full_page_leaves_goes_to_the_next_page() {
 		Ink::Drawn('e', (64, 64)),
 		(0, 0),
 		whole,
-		false,
 		0,
 	);
 	pen.glyph(
@@ -159,7 +156,6 @@ fn a_glyph_a_full_page_leaves_goes_to_the_next_page() {
 		Ink::Drawn('f', (2, 3)),
 		(0, 0),
 		whole,
-		false,
 		0,
 	);
 	renderer.frame(&mut pen, &target).unwrap().submit().unwrap();
@@ -189,7 +185,6 @@ fn buffers_grow_to_the_next_power_of_two_quads_or_bytes_a_frame_needs() {
 		Ink::Drawn('c', (5, 4)),
 		(0, 0),
 		(0, 0, 40, 30),
-		false,
 		0,
 	);
 	renderer.frame(&mut pen, &target).unwrap().submit().unwrap();
@@ -233,7 +228,6 @@ fn frames_with_images_out_of_room_or_missing_glyphs_are_refused_for_software_to_
 		Ink::Drawn('d', (65, 1)),
 		(0, 0),
 		(0, 0, 40, 30),
-		false,
 		0,
 	);
 	assert!(!pen.complete);
@@ -276,7 +270,6 @@ fn a_frame_that_fails_uploads_its_glyphs_again_on_the_next() {
 		Ink::Drawn('g', (1, 1)),
 		(9, 9),
 		(0, 0, 40, 30),
-		false,
 		0,
 	);
 	assert_eq!(renderer.frame(&mut pen, &target).err(), Some(Error::Draw));
@@ -286,7 +279,6 @@ fn a_frame_that_fails_uploads_its_glyphs_again_on_the_next() {
 		Ink::Drawn('g', (1, 1)),
 		(9, 9),
 		(0, 0, 40, 30),
-		false,
 		0,
 	);
 	renderer.frame(&mut pen, &target).unwrap().submit().unwrap();

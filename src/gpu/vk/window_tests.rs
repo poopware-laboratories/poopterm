@@ -336,7 +336,7 @@ fn a_glyph_is_uploaded_once_and_again_after_a_failed_frame() {
 	let mut frame = |window: &mut GpuWindow| {
 		pen.begin_frame((40, 30));
 		let ink = Ink::Drawn('a', (3, 2));
-		pen.glyph(&glyph(3, 2, false), ink, (1, 1), (0, 0, 40, 30), false, 0);
+		pen.glyph(&glyph(3, 2, false), ink, (1, 1), (0, 0, 40, 30), 0);
 		window.draw(&mut pen, SIZE)
 	};
 	assert_eq!(frame(&mut window), Ok(Drawn::Shown));

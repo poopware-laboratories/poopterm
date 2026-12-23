@@ -34,7 +34,7 @@ fn three_glyphs(window: &mut GpuWindow) -> Result<Drawn, Error> {
 	pen.begin_frame((40, 30));
 	for ch in "abc".chars() {
 		let ink = Ink::Drawn(ch, (40, 40));
-		pen.glyph(&glyph(40, 40, false), ink, (0, 0), (0, 0, 40, 30), false, 0);
+		pen.glyph(&glyph(40, 40, false), ink, (0, 0), (0, 0, 40, 30), 0);
 	}
 	window.draw(&mut pen, SIZE)
 }

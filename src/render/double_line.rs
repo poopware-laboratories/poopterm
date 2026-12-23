@@ -71,7 +71,7 @@ pub(super) fn draw_drawn_half(
 		}) => {
 			let at = ((x0 + left) as i32, top + *dy as i32);
 			let clip = (x0 as i32, clip_top, (x0 + span) as i32, clip_bottom);
-			p.glyph(glyph, Ink::Drawn(c, (span, 2 * ch)), at, clip, false, fg);
+			p.glyph(glyph, Ink::Drawn(c, (span, 2 * ch)), at, clip, fg);
 		}
 		None => {}
 	}

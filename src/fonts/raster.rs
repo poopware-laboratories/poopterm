@@ -7,6 +7,9 @@ use super::face::{Bounds, Sink};
 
 /// Flattening tolerance in pixels: far below what coverage can show.
 const TOLERANCE: f32 = 0.02;
+/// Synthetic italic leans each glyph right by this share of its height
+/// above the baseline, a little under ten degrees.
+pub(crate) const ITALIC_SLOPE: f32 = 1.0 / 6.0;
 /// Line segments per curve, at most.
 const MAX_STEPS: f32 = 64.0;
 
@@ -24,6 +27,27 @@ enum Segment {
 }
 
 impl Path {
+	/// Leans the outline right as a synthetic italic: `x += y · slope`,
+	/// with `y` up from the baseline, before it is measured or drawn.
+	pub(crate) fn italic(&mut self, slope: f32) {
+		let lean = |x: &mut f32, y: f32| *x += y * slope;
+		for segment in &mut self.0 {
+			match segment {
+				Segment::Move(x, y) | Segment::Line(x, y) => lean(x, *y),
+				Segment::Quad(x1, y1, x, y) => {
+					lean(x1, *y1);
+					lean(x, *y);
+				}
+				Segment::Curve(x1, y1, x2, y2, x, y) => {
+					lean(x1, *y1);
+					lean(x2, *y2);
+					lean(x, *y);
+				}
+				Segment::Close => {}
+			}
+		}
+	}
+
 	/// The bounds of the outline itself, which control points may stick
 	/// out of: curves add their extremes, where the derivative is zero.
 	/// Segments that stay on one point draw nothing and add nothing, so
@@ -354,3 +378,7 @@ fn prefix_sum(v: f32x8) -> f32x8 {
 fn to_bytes(sums: f32x8) -> std::simd::u8x8 {
 	(sums.abs().simd_min(f32x8::splat(1.0)) * f32x8::splat(255.0) + f32x8::splat(0.5)).cast()
 }
+
+#[cfg(test)]
+#[path = "raster_tests.rs"]
+mod tests;
