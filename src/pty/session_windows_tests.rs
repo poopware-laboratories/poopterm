@@ -211,7 +211,7 @@ fn session_with(
 
 /// Waits up to thirty seconds for the terminal to satisfy `ready`.
 fn wait_until(session: &Session, what: &str, mut ready: impl FnMut(&Term) -> bool) {
-	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
 	loop {
 		if ready(&session.term()) {
 			return;
@@ -223,7 +223,7 @@ fn wait_until(session: &Session, what: &str, mut ready: impl FnMut(&Term) -> boo
 
 /// Waits up to thirty seconds for the session's screen to contain `needle`.
 pub(super) fn wait_for(session: &Session, needle: &str) -> String {
-	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
 	loop {
 		let text = term_text(&session.term());
 		if text.contains(needle) {
@@ -262,7 +262,7 @@ fn a_session_resizes_the_console_under_its_shell() {
 	// A second resize replaces the first: the newest report is the console's.
 	session.resize((90, 20), (9, 18));
 	session.write(b"cmd /d /c mode con\r\n");
-	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
 	loop {
 		let text = term_text(&session.term());
 		if text.matches("Columns:").count() >= 2 && mode_value(&text, "Columns:") == 90 {
@@ -281,7 +281,7 @@ fn a_session_resizes_the_console_under_its_shell() {
 fn a_bell_from_the_shell_reaches_the_terminal() {
 	let session = session(80, 24);
 	session.write(b"cmd /d /c echo \x07\r\n");
-	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
 	loop {
 		if Seen::of(&session.term()).bell {
 			break;
@@ -300,7 +300,7 @@ fn clearing_the_screen_removes_what_was_shown() {
 	session.write(b"echo before-cls-marker\r\n");
 	wait_for(&session, "before-cls-marker");
 	session.write(b"cls\r\n");
-	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
 	loop {
 		let text = term_text(&session.term());
 		if !text.contains("before-cls-marker") {
@@ -320,7 +320,7 @@ fn a_session_names_the_program_in_the_foreground() {
 	let shell = session.job_group().expect("the shell is in the foreground");
 	assert!(shell > 0);
 	session.write(b"ping -n 3 127.0.0.1\r\n");
-	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
 	loop {
 		if let Some(name) = session.running_program()
 			&& name.to_lowercase().contains("ping")

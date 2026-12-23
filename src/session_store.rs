@@ -95,7 +95,7 @@ pub(crate) fn default_cwd() -> PathBuf {
 
 /// The Windows home directory: the profile when known, else the drive and
 /// path Windows splits it into, else none.
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn windows_home(
 	profile: Option<std::ffi::OsString>,
 	drive: Option<std::ffi::OsString>,
