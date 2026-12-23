@@ -503,6 +503,18 @@ mod tests {
 		}
 	}
 
+	#[cfg(windows)]
+	#[test]
+	fn a_file_uri_with_a_trailing_separator_opens_the_directory() {
+		let guard = TempDir(temp_dir("trailing"));
+		let dir = guard.0.clone();
+		let uri = format!("file:///{}/", dir.display().to_string().replace('\\', "/"));
+		assert_eq!(
+			link_action(&uri),
+			Some(LinkAction::OpenPath(dir.canonicalize().unwrap()))
+		);
+	}
+
 	#[test]
 	fn pathext_entries_may_lack_their_dots_and_be_empty() {
 		assert!(pathext_contains("COM;EXE;BAT", "bat"));

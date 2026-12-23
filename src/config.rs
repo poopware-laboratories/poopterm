@@ -702,6 +702,17 @@ mod tests {
 		assert!(all[3].ends_with("poopterm-cache"), "{:?}", all[3]);
 	}
 
+	#[cfg(windows)]
+	#[test]
+	fn the_config_file_is_config_toml_under_the_config_directory() {
+		if std::env::var_os("POOPTERM_CONFIG").is_some() {
+			return; // the environment names the file itself
+		}
+		let path = config_path();
+		assert_eq!(path.file_name().unwrap(), "config.toml");
+		assert_eq!(path.parent(), config_dir().as_deref());
+	}
+
 	#[test]
 	fn save_replaces_the_file_and_preserves_unknown_settings() {
 		let scratch = crate::scratch_tests::Scratch::new("config", "save");

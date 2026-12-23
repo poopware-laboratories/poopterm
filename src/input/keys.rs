@@ -295,6 +295,21 @@ mod tests {
 	}
 
 	#[test]
+	fn a_second_alt_tab_arms_the_switch_again() {
+		let mut guard = SwitchTab::default();
+		guard.focus_lost(true);
+		assert!(guard.take(&named(NamedKey::Tab)));
+		// Coming back without Alt leaves the next Tab alone.
+		guard.focus_lost(true);
+		guard.focus_lost(false);
+		assert!(!guard.take(&named(NamedKey::Tab)));
+		// Only the named Tab is the switcher's key, not a typed tab.
+		guard.focus_lost(true);
+		assert!(!guard.take(&Key::Character("\t".into())));
+		assert!(guard.take(&named(NamedKey::Tab)));
+	}
+
+	#[test]
 	fn alt_prefixes_characters_with_escape() {
 		assert_eq!(legacy(Key::Character("b".into()), ALT), b"\x1bb");
 		assert_eq!(legacy(named(NamedKey::Backspace), ALT), b"\x1b\x7f");

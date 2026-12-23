@@ -326,6 +326,22 @@ fn a_session_names_the_program_in_the_foreground() {
 }
 
 #[test]
+fn a_session_write_returns_while_the_shell_is_busy() {
+	let session = session(80, 24);
+	// A program that reads nothing keeps the console's input full, so the
+	// writer thread is the one that waits - never the caller.
+	session.write(b"ping -n 30 127.0.0.1\r\n");
+	let started = std::time::Instant::now();
+	for _ in 0..256 {
+		session.write(&[b'a'; 4096]);
+	}
+	assert!(
+		started.elapsed() < std::time::Duration::from_secs(5),
+		"writing waited for the shell"
+	);
+}
+
+#[test]
 fn dropping_a_session_ends_its_shell() {
 	let session = session(80, 24);
 	let pid = session.pid().expect("the shell has a pid");
