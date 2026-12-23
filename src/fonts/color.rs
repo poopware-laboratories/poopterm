@@ -30,6 +30,9 @@ pub(crate) fn resample(
 	(width, height): (usize, usize),
 	to: (usize, usize),
 ) -> Vec<u32> {
+	if to.0 >= width && to.1 >= height {
+		return grow(pixels, (width, height), to);
+	}
 	// The source pixels behind output pixel `i` of `n`: at least one.
 	let span =
 		|i: usize, from: usize, n: usize| (i * from / n, ((i + 1) * from / n).max(i * from / n + 1));
@@ -56,6 +59,54 @@ pub(crate) fn resample(
 					.fold(0, |rgb, &c| rgb << 8 | ((c + alpha / 2) / alpha) as u32),
 			};
 			out.push((((alpha + count / 2) / count) as u32) << 24 | rgb);
+		}
+	}
+	out
+}
+
+/// Bilinear upscaling, weighting colors by alpha so transparent pixels do
+/// not darken the edges it creates.
+fn grow(pixels: &[u32], (width, height): (usize, usize), to: (usize, usize)) -> Vec<u32> {
+	let sample = |x: usize, y: usize| pixels[y * width + x];
+	let axis = |i: usize, from: usize, n: usize| {
+		let at = ((i as f32 + 0.5) * from as f32 / n as f32 - 0.5).max(0.0);
+		let low = at.floor() as usize;
+		let low = low.min(from - 1);
+		(
+			low,
+			(low + 1).min(from - 1),
+			(at - low as f32).clamp(0.0, 1.0),
+		)
+	};
+	let mut out = Vec::with_capacity(to.0 * to.1);
+	for y in 0..to.1 {
+		let (top, bottom, fy) = axis(y, height, to.1);
+		for x in 0..to.0 {
+			let (left, right, fx) = axis(x, width, to.0);
+			let corners = [
+				(sample(left, top), (1.0 - fx) * (1.0 - fy)),
+				(sample(right, top), fx * (1.0 - fy)),
+				(sample(left, bottom), (1.0 - fx) * fy),
+				(sample(right, bottom), fx * fy),
+			];
+			let mut alpha = 0.0;
+			let mut rgb = [0.0; 3];
+			for (pixel, weight) in corners {
+				let a = f32::from((pixel >> 24) as u8) * weight;
+				alpha += a;
+				for (channel, shift) in rgb.iter_mut().zip([16, 8, 0]) {
+					*channel += f32::from((pixel >> shift & 0xff) as u8) * a;
+				}
+			}
+			let a = (alpha.round() as u32).min(255);
+			let rgb = if alpha == 0.0 {
+				0
+			} else {
+				rgb
+					.iter()
+					.fold(0, |rgb, &c| rgb << 8 | (c / alpha).round() as u32)
+			};
+			out.push(a << 24 | rgb);
 		}
 	}
 	out
@@ -102,11 +153,32 @@ mod tests {
 	}
 
 	#[test]
-	fn growing_repeats_pixels() {
+	fn growing_interpolates_between_source_pixels() {
 		assert_eq!(
-			resample(&[RED, BLUE], (2, 1), (4, 2)),
-			[RED, RED, BLUE, BLUE, RED, RED, BLUE, BLUE]
+			resample(&[RED, BLUE], (2, 1), (4, 1)),
+			[RED, 0xffbf_0040, 0xff40_00bf, BLUE]
 		);
+		let rows = resample(&[RED, BLUE], (2, 1), (4, 2));
+		assert_eq!(rows[..4], [RED, 0xffbf_0040, 0xff40_00bf, BLUE]);
+		assert_eq!(rows[4..], rows[..4]);
+	}
+
+	#[test]
+	fn growing_a_transparent_edge_does_not_darken_it() {
+		let out = resample(&[RED, CLEAR], (2, 1), (4, 1));
+		assert_eq!(out[0], RED);
+		assert!(out[3] == CLEAR);
+		// The red fades out without gaining a dark fringe.
+		assert_eq!(out[1], 0xbf_ff_00_00);
+		assert_eq!(out[2], 0x40_ff_00_00);
+	}
+
+	#[test]
+	fn growing_one_pixel_keeps_its_color() {
+		for color in [RED, BLUE, 0x80_12_34_56, 0x01_ff_ff_ff] {
+			let out = resample(&[color], (1, 1), (5, 4));
+			assert!(out.iter().all(|&pixel| pixel == color));
+		}
 	}
 
 	#[test]
@@ -119,5 +191,59 @@ mod tests {
 		// Seven into three.
 		let out = resample(&[RED; 7], (7, 1), (3, 1));
 		assert_eq!(out, [RED; 3]);
+	}
+}
+
+#[cfg(test)]
+mod more_tests {
+	use super::*;
+
+	const RED: u32 = 0xffff_0000;
+	const BLUE: u32 = 0xff00_00ff;
+	const CLEAR: u32 = 0x0000_0000;
+
+	#[test]
+	fn bilinear_upscaling_stays_between_its_source_pixels() {
+		let pixels = [
+			0xff10_2030,
+			0x8040_5060,
+			0x20a0_b0c0,
+			0xffd0_e0f0,
+			0x00ff_ffff,
+			0x80ff_ffff,
+		];
+		let out = resample(&pixels, (3, 2), (7, 5));
+		assert_eq!(out.len(), 35);
+		assert_eq!(out[0], pixels[0]);
+		assert_eq!(out[34], pixels[5]);
+		for pixel in &out {
+			let alpha = pixel >> 24;
+			assert!((0x00..=0xff).contains(&alpha));
+		}
+	}
+
+	#[test]
+	fn a_two_by_two_grows_smoothly_in_both_axes() {
+		let out = resample(&[RED, BLUE, BLUE, RED], (2, 2), (3, 3));
+		assert_eq!(out.len(), 9);
+		assert_eq!(out[0], RED);
+		assert_eq!(out[2], BLUE);
+		assert_eq!(out[6], BLUE);
+		assert_eq!(out[8], RED);
+		// The middle mixes all four corners equally.
+		assert_eq!(out[4], 0xff80_0080);
+	}
+
+	#[test]
+	fn growing_a_fully_transparent_image_stays_clear() {
+		assert_eq!(resample(&[CLEAR; 4], (2, 2), (5, 5)), [CLEAR; 25]);
+	}
+
+	#[test]
+	fn mixed_axis_resizes_keep_the_box_filter() {
+		// Two columns become one, two rows become four: the same averaged
+		// column repeats on every row.
+		let out = resample(&[RED, BLUE, BLUE, RED], (2, 2), (1, 4));
+		assert_eq!(out, [0xff80_0080; 4]);
 	}
 }
