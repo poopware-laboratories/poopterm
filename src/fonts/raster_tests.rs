@@ -206,3 +206,11 @@ fn darkening_twice_never_lightens_and_settles() {
 	assert_eq!(twice[0], 0);
 	assert_eq!(twice[7], 255);
 }
+
+#[test]
+fn small_text_contrast_leaves_the_outermost_values_exact() {
+	use super::contrast;
+	for value in [0, 1, 2, 253, 254, 255] {
+		assert_eq!(contrast(value), value);
+	}
+}
