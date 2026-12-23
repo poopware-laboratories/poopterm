@@ -217,6 +217,20 @@ pub(crate) fn system_fonts() -> db::Cache {
 	}
 }
 
+#[cfg(windows)]
+/// Windows font directories: the system Fonts folder and the per-user one,
+/// each only when its base directory is known.
+fn windows_font_roots(windir: Option<OsString>, local_app_data: Option<OsString>) -> Vec<PathBuf> {
+	let mut roots = Vec::new();
+	if let Some(windir) = windir {
+		roots.push(PathBuf::from(windir).join("Fonts"));
+	}
+	if let Some(local) = local_app_data {
+		roots.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
+	}
+	roots
+}
+
 /// Font directories: `fonts` in each XDG data directory, then those
 /// fontconfig's configuration names, then the macOS and legacy (`~/.fonts`)
 /// locations; on Windows, `%WINDIR%\Fonts` and the per-user Fonts folder.
@@ -231,14 +245,7 @@ fn font_roots(
 	#[cfg(windows)]
 	{
 		let _ = (home, data_home, data_dirs, fontconfig);
-		let mut roots = Vec::new();
-		if let Some(windir) = env::var_os("WINDIR") {
-			roots.push(PathBuf::from(windir).join("Fonts"));
-		}
-		if let Some(local) = env::var_os("LOCALAPPDATA") {
-			roots.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
-		}
-		roots
+		windows_font_roots(env::var_os("WINDIR"), env::var_os("LOCALAPPDATA"))
 	}
 	#[cfg(not(windows))]
 	{
@@ -350,6 +357,36 @@ mod tests {
 		assert_eq!(
 			ui_font_file(&db, None, &["Inter"]),
 			Some(("/Inter:500.ttf".into(), 0))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_directories_are_the_system_and_user_fonts() {
+		assert_eq!(
+			windows_font_roots(
+				Some(r"C:\Windows".into()),
+				Some(r"C:\Users\me\AppData\Local".into())
+			),
+			[
+				PathBuf::from(r"C:\Windows\Fonts"),
+				PathBuf::from(r"C:\Users\me\AppData\Local\Microsoft\Windows\Fonts"),
+			]
+		);
+		assert_eq!(
+			windows_font_roots(Some(r"D:\Win".into()), None),
+			[PathBuf::from(r"D:\Win\Fonts")]
+		);
+		assert!(windows_font_roots(None, None).is_empty());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_real_system_fonts_are_found() {
+		let roots = font_roots(None, None, None, Vec::new());
+		assert!(
+			roots.iter().any(|dir| dir.is_dir()),
+			"none of {roots:?} exists"
 		);
 	}
 

@@ -306,6 +306,7 @@ fn config_dir() -> Option<PathBuf> {
 			"APPDATA",
 			"poopterm",
 			crate::sys::known_folder::roaming_app_data,
+			|name| env::var_os(name),
 		)
 	}
 	#[cfg(not(windows))]
@@ -322,6 +323,7 @@ pub fn data_dir() -> Option<PathBuf> {
 			"LOCALAPPDATA",
 			"poopterm",
 			crate::sys::known_folder::local_app_data,
+			|name| env::var_os(name),
 		)
 	}
 	#[cfg(not(windows))]
@@ -336,6 +338,7 @@ pub fn state_dir() -> Option<PathBuf> {
 			"LOCALAPPDATA",
 			"poopterm-state",
 			crate::sys::known_folder::local_app_data,
+			|name| env::var_os(name),
 		)
 	}
 	#[cfg(not(windows))]
@@ -350,6 +353,7 @@ pub fn cache_dir() -> Option<PathBuf> {
 			"LOCALAPPDATA",
 			"poopterm-cache",
 			crate::sys::known_folder::local_app_data,
+			|name| env::var_os(name),
 		)
 	}
 	#[cfg(not(windows))]
@@ -413,9 +417,14 @@ pub(crate) fn preferred_home(
 /// `poopterm-state`, `poopterm-cache`): one shared directory would let
 /// clearing the cache wipe the session state with it.
 #[cfg(windows)]
-fn windows_dir(variable: &str, leaf: &str, known: fn() -> Option<PathBuf>) -> Option<PathBuf> {
+fn windows_dir(
+	variable: &str,
+	leaf: &str,
+	known: fn() -> Option<PathBuf>,
+	lookup: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
 	let base = known().or_else(|| {
-		env::var_os(variable)
+		lookup(variable)
 			.map(PathBuf::from)
 			.filter(|base| !base.as_os_str().is_empty())
 	})?;
@@ -614,6 +623,35 @@ mod tests {
 			error
 				.to_string()
 				.contains("/container/Library/Application Support/Poopterm/config.toml")
+		);
+	}
+
+	#[test]
+	fn a_windows_directory_prefers_the_known_folder_and_joins_its_leaf() {
+		let known = || Some(PathBuf::from(r"C:\Users\me\AppData\Roaming"));
+		let env = |name: &str| (name == "APPDATA").then(|| OsString::from(r"C:\stale"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", known, env),
+			Some(PathBuf::from(r"C:\Users\me\AppData\Roaming\poopterm"))
+		);
+	}
+
+	#[test]
+	fn the_environment_fills_in_when_the_known_folder_fails() {
+		let none = || None;
+		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from(r"C:\Local"));
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm-cache", none, env),
+			Some(PathBuf::from(r"C:\Local\poopterm-cache"))
+		);
+		// An empty variable names nothing, and no source at all gives none.
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm", none, |_| Some(OsString::new())),
+			None
+		);
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm", none, |_| None),
+			None
 		);
 	}
 
