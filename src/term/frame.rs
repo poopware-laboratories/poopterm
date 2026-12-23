@@ -381,6 +381,40 @@ mod tests {
 	}
 
 	#[test]
+	fn a_bold_cells_combining_mark_keeps_the_bold_style() {
+		let bold = term(4, 1, "\x1b[1me\u{301}");
+		let mut frame = Frame::default();
+		bold.snapshot(&mut frame);
+		let row = frame.row(0);
+		assert!(frame.bold(&row[0]));
+		assert_eq!(frame.marks(&row[0]), ['\u{301}']);
+	}
+
+	#[test]
+	fn a_bold_row_does_not_match_its_regular_self() {
+		let snapshot = |input| {
+			let mut frame = Frame::default();
+			term(4, 1, input).snapshot(&mut frame);
+			frame
+		};
+		let bold = snapshot("\x1b[1mB");
+		let regular = snapshot("B");
+		assert!(!bold.row_matches(0, &regular, 0));
+		assert!(!regular.row_matches(0, &bold, 0));
+	}
+
+	#[test]
+	fn bold_and_italic_are_separate_extra_ids() {
+		let term = term(4, 1, "\x1b[1mB\x1b[0m\x1b[3mI");
+		let mut frame = Frame::default();
+		term.snapshot(&mut frame);
+		let row = frame.row(0);
+		assert!(frame.bold(&row[0]));
+		assert!(!frame.bold(&row[1]));
+		assert_ne!(row[0].extra, row[1].extra);
+	}
+
+	#[test]
 	fn rows_with_different_scaled_text_differ() {
 		let snapshot = |text| {
 			let mut frame = Frame::default();

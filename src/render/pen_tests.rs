@@ -288,6 +288,33 @@ fn glyphs_are_keyed_by_character_presentation_and_size() {
 }
 
 #[test]
+fn bold_scaled_text_keeps_its_style_and_scaled_size() {
+	let input = "\x1b[1;3m\x1b]66;s=2;B\x07";
+	let (_, inks) = inks(input);
+	let key = InkKey::Char('B', Presentation::Default, 26.0, FontStyle::BOLD_ITALIC);
+	assert_eq!(inks, [key.clone(), key]);
+}
+
+#[test]
+fn a_joined_cluster_keeps_its_bold_style() {
+	let (_, inks) = inks("\x1b[1m1\u{fe0f}\u{20e3}");
+	assert!(
+		matches!(
+			inks.as_slice(),
+			[InkKey::Cluster(
+				_,
+				13.0,
+				FontStyle {
+					bold: true,
+					italic: false
+				}
+			)]
+		),
+		"{inks:?}"
+	);
+}
+
+#[test]
 fn joined_clusters_keep_their_characters_beside_the_strokes() {
 	let (record, inks) = inks("1\u{fe0f}\u{20e3} ❤\u{fe0f}\u{200d}🔥 ok");
 	let clusters: Vec<_> = (inks.iter())

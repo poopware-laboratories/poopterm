@@ -567,6 +567,11 @@ mod tests {
 		Font::from_bytes(crate::fonts::fallback_tests::font_with_only(ch), 0).unwrap()
 	}
 
+	/// A font whose `ch` draws the bundled glyph of `like`.
+	fn mapped(ch: char, like: char) -> Font {
+		Font::from_bytes(crate::fonts::fallback_tests::font_mapping(&[(ch, like)]), 0).unwrap()
+	}
+
 	#[test]
 	fn emoji_presentation_covers_wide_symbols_but_not_text_or_cjk() {
 		for ch in ['😀', '👍', '🦀', '⚡', '⌚', '☕', '♈', '⬛', '🀄'] {
@@ -678,6 +683,104 @@ mod tests {
 		let (_, expected) =
 			outline('H').rasterize_glyph_styled(outline('H').lookup_glyph_index('H'), 16.0, true, true);
 		assert_eq!(glyph.coverage, expected);
+	}
+
+	#[test]
+	fn every_style_is_cached_apart() {
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		let styles = [
+			FontStyle::REGULAR,
+			FontStyle::BOLD,
+			FontStyle::ITALIC,
+			FontStyle::BOLD_ITALIC,
+		];
+		let mut coverages = Vec::new();
+		for style in styles {
+			coverages.push(fonts.glyph_style('H', 16.0, style).coverage.clone());
+		}
+		assert_eq!(fonts.cached(), 4);
+		for (i, a) in coverages.iter().enumerate() {
+			for b in &coverages[i + 1..] {
+				assert_ne!(a, b, "two styles shared a bitmap");
+			}
+		}
+	}
+
+	#[test]
+	fn a_bold_face_without_the_glyph_falls_back_to_a_synthetic_bold() {
+		let mut fonts = FontSet::new(bundled(), Vec::new()).with_styles(Styles {
+			bold: Some(outline('x')),
+			..Styles::default()
+		});
+		let glyph = fonts.glyph_style('H', 16.0, FontStyle::BOLD);
+		let (_, expected) =
+			bundled().rasterize_glyph_styled(bundled().lookup_glyph_index('H'), 16.0, false, true);
+		assert_eq!(glyph.coverage, expected);
+	}
+
+	#[test]
+	fn an_italic_face_without_the_glyph_falls_back_to_a_synthetic_italic() {
+		let mut fonts = FontSet::new(bundled(), Vec::new()).with_styles(Styles {
+			italic: Some(outline('x')),
+			..Styles::default()
+		});
+		let glyph = fonts.glyph_style('H', 16.0, FontStyle::ITALIC);
+		let (_, expected) =
+			bundled().rasterize_glyph_styled(bundled().lookup_glyph_index('H'), 16.0, true, false);
+		assert_eq!(glyph.coverage, expected);
+	}
+
+	#[test]
+	fn a_bold_face_with_only_a_bold_cut_gets_synthetic_italic() {
+		let mut fonts = FontSet::new(bundled(), Vec::new()).with_styles(Styles {
+			bold: Some(outline('H')),
+			..Styles::default()
+		});
+		let glyph = fonts.glyph_style('H', 16.0, FontStyle::BOLD_ITALIC);
+		let (_, expected) =
+			outline('H').rasterize_glyph_styled(outline('H').lookup_glyph_index('H'), 16.0, true, false);
+		assert_eq!(glyph.coverage, expected);
+	}
+
+	#[test]
+	fn bold_italic_prefers_a_real_italic_face_over_a_real_bold_face() {
+		let mut fonts = FontSet::new(bundled(), Vec::new()).with_styles(Styles {
+			bold: Some(outline('H')),
+			italic: Some(outline('H')),
+			..Styles::default()
+		});
+		// Both cuts draw the same outline here, but the italic cut is the
+		// one chosen, so only the synthetic bold is added.
+		let glyph = fonts.glyph_style('H', 16.0, FontStyle::BOLD_ITALIC);
+		let (_, expected) =
+			outline('H').rasterize_glyph_styled(outline('H').lookup_glyph_index('H'), 16.0, false, true);
+		assert_eq!(glyph.coverage, expected);
+	}
+
+	#[test]
+	fn color_glyphs_ignore_bold_and_italic() {
+		let mut fonts = FontSet::new(bundled(), vec![color(&['😀'])]);
+		let regular = fonts.glyph('😀', 16.0).color.clone();
+		let styled = fonts
+			.glyph_style('😀', 16.0, FontStyle::BOLD_ITALIC)
+			.color
+			.clone();
+		assert_eq!(styled, regular);
+	}
+
+	#[test]
+	fn every_style_keeps_the_upright_advance() {
+		for ch in ['a', 'W', ' ', '漢'] {
+			let upright = bundled().metrics(ch, 13.0).advance_width;
+			for style in [FontStyle::BOLD, FontStyle::ITALIC, FontStyle::BOLD_ITALIC] {
+				let mut fonts = FontSet::new(bundled(), Vec::new());
+				assert_eq!(
+					fonts.glyph_style(ch, 13.0, style).metrics.advance_width,
+					upright,
+					"{ch:?} {style:?}"
+				);
+			}
+		}
 	}
 
 	#[test]

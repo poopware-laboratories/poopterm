@@ -406,3 +406,76 @@ fn synthetic_bold_leaves_empty_glyphs_alone() {
 	assert_eq!(metrics.width * metrics.height, bold.len());
 	assert!(bold.iter().all(|&c| c == 0));
 }
+
+#[test]
+fn synthetic_bold_never_lightens_a_pixel() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	for ch in ['H', 'g', 'W', 'i', '─', '█'] {
+		let glyph = font.lookup_glyph_index(ch);
+		let (regular_metrics, regular) = font.rasterize_glyph_styled(glyph, 18.0, false, false);
+		let (bold_metrics, bold) = font.rasterize_glyph_styled(glyph, 18.0, false, true);
+		assert_eq!(bold_metrics, regular_metrics, "{ch:?}");
+		for (old, new) in regular.iter().zip(&bold) {
+			assert!(new >= old, "{ch:?} lost coverage: {old} -> {new}");
+		}
+	}
+}
+
+#[test]
+fn synthetic_bold_is_deterministic() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	let glyph = font.lookup_glyph_index('&');
+	let first = font.rasterize_glyph_styled(glyph, 21.0, false, true);
+	let second = font.rasterize_glyph_styled(glyph, 21.0, false, true);
+	assert_eq!(first, second);
+}
+
+#[test]
+fn synthetic_bold_holds_at_small_and_large_sizes() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	for px in [8.0, 11.0, 12.5, 24.0, 48.0] {
+		for ch in ['m', 'M', '1', '?'] {
+			let glyph = font.lookup_glyph_index(ch);
+			let (regular_metrics, regular) = font.rasterize_glyph_styled(glyph, px, false, false);
+			let (bold_metrics, bold) = font.rasterize_glyph_styled(glyph, px, false, true);
+			assert_eq!(bold_metrics, regular_metrics, "{ch:?} at {px}px");
+			let ink = |coverage: &[u8]| coverage.iter().map(|&c| u32::from(c)).sum::<u32>();
+			assert!(ink(&bold) >= ink(&regular), "{ch:?} at {px}px");
+		}
+	}
+}
+
+#[test]
+fn synthetic_bold_keeps_an_italics_lean_and_height() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	let glyph = font.lookup_glyph_index('f');
+	let italic = font.rasterize_glyph_styled(glyph, 28.0, true, false);
+	let bold = font.rasterize_glyph_styled(glyph, 28.0, true, true);
+	assert_eq!(bold.0, italic.0, "the box and baseline must not move");
+	assert_eq!(bold.1.len(), italic.1.len());
+	assert!(
+		bold.1.iter().map(|&c| u32::from(c)).sum::<u32>()
+			> italic.1.iter().map(|&c| u32::from(c)).sum::<u32>()
+	);
+}
+
+#[test]
+fn synthetic_bold_darkens_each_pixel_from_its_left_neighbor() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	let glyph = font.lookup_glyph_index('L');
+	let (metrics, regular) = font.rasterize_glyph_styled(glyph, 24.0, false, false);
+	let (_, bold) = font.rasterize_glyph_styled(glyph, 24.0, false, true);
+	for (old_row, new_row) in regular
+		.chunks(metrics.width)
+		.zip(bold.chunks(metrics.width))
+	{
+		assert_eq!(new_row[0], old_row[0], "the left edge stays put");
+		for x in 1..metrics.width {
+			assert_eq!(
+				new_row[x],
+				old_row[x].max(old_row[x - 1]),
+				"pixel {x} must take its left neighbor"
+			);
+		}
+	}
+}

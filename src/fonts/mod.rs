@@ -601,6 +601,98 @@ mod style_tests {
 	}
 
 	#[test]
+	fn a_bold_italic_cut_is_loaded_when_the_family_has_one() {
+		let dir = scratch("bold-italic");
+		let regular = dir.join("regular.ttf");
+		let bold_italic = dir.join("bold-italic.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				file(&bold_italic, vec![face(0, "Mono Bold Italic", 700, true)]),
+			],
+		};
+		let styles = load_styles("Mono", &cache, &regular, 0);
+		assert_eq!(styles.bold_italic.unwrap().name(), Some("Mono Bold Italic"));
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn a_family_with_only_bold_or_only_italic_stays_partial() {
+		let dir = scratch("partial");
+		let regular = dir.join("regular.ttf");
+		let bold = dir.join("bold.ttf");
+		let italic = dir.join("italic.ttf");
+		let bold_cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				file(&bold, vec![face(0, "Mono Bold", 700, false)]),
+			],
+		};
+		let styles = load_styles("Mono", &bold_cache, &regular, 0);
+		assert!(styles.bold.is_some() && styles.italic.is_none() && styles.bold_italic.is_none());
+		let italic_cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				file(&italic, vec![face(0, "Mono Italic", 400, true)]),
+			],
+		};
+		let styles = load_styles("Mono", &italic_cache, &regular, 0);
+		assert!(styles.bold.is_none() && styles.italic.is_some() && styles.bold_italic.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn an_unreadable_style_face_is_left_to_the_synth() {
+		let dir = scratch("unreadable");
+		let regular = dir.join("regular.ttf");
+		let bold = dir.join("bold.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				FontFile {
+					path: bold.clone(),
+					stamp: Stamp::default(),
+					faces: vec![face(0, "Mono Bold", 700, false)],
+				},
+			],
+		};
+		fs::write(&bold, b"not a font").unwrap();
+		let styles = load_styles("Mono", &cache, &regular, 0);
+		assert!(styles.bold.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn a_style_face_in_another_collection_index_is_loaded() {
+		let dir = scratch("collection");
+		let collection = dir.join("family.ttc");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![FontFile {
+				path: collection.clone(),
+				stamp: Stamp::default(),
+				faces: vec![
+					face(0, "Mono Regular", 400, false),
+					face(2, "Mono Bold", 700, false),
+				],
+			}],
+		};
+		fs::write(&collection, BUNDLED).unwrap();
+		let styles = load_styles("Mono", &cache, &collection, 0);
+		assert_eq!(styles.bold.unwrap().name(), Some("Mono Bold"));
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
 	fn a_style_face_that_is_the_regular_face_is_not_loaded_again() {
 		let dir = scratch("same");
 		let regular = dir.join("regular.ttf");
