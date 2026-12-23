@@ -169,8 +169,8 @@ fn wide(text: &str) -> Vec<u16> {
 mod tests {
 	use super::{
 		CF_UNICODETEXT, CloseClipboard, EmptyClipboard, GMEM_MOVEABLE, GlobalAlloc, GlobalFree,
-		GlobalLock, GlobalUnlock, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
-		bounded_len, read, wide, write,
+		GlobalLock, GlobalUnlock, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
+		SetClipboardData, bounded_len, read, wide, write,
 	};
 	use std::{io, ptr};
 
@@ -434,6 +434,49 @@ mod tests {
 		};
 		if with_retries(|| write("first")).is_some() && with_retries(|| write("second")).is_some() {
 			assert_eq!(with_retries(read).as_deref(), Some("second"));
+		}
+		restore(&previous);
+	}
+
+	#[test]
+	fn a_written_text_is_offered_as_unicode_text() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		if with_retries(|| write("offered")).is_some() {
+			// SAFETY: asks whether a format is present; takes no memory.
+			assert_ne!(unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT) }, 0);
+		}
+		restore(&previous);
+	}
+
+	#[test]
+	fn an_empty_write_still_offers_unicode_text() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		if with_retries(|| write("")).is_some() {
+			// The terminator alone is a text block, not an empty clipboard.
+			// SAFETY: asks whether a format is present; takes no memory.
+			assert_ne!(unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT) }, 0);
+			assert_eq!(with_retries(read).as_deref(), Some(""));
+		}
+		restore(&previous);
+	}
+
+	#[test]
+	fn text_after_the_terminator_in_another_block_is_ignored() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		// Another program's block can hold more than its string: only the
+		// units before the first terminator are text.
+		let units = [b'a' as u16, b'b' as u16, 0, b'c' as u16, 0];
+		if put(CF_UNICODETEXT, &utf16_bytes(&units)) {
+			assert_eq!(read().unwrap(), "ab");
 		}
 		restore(&previous);
 	}

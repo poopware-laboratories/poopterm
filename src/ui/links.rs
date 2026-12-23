@@ -560,4 +560,69 @@ mod tests {
 		assert_eq!(link_action("word"), None);
 		assert_eq!(link_action("javascript:alert(1)"), None);
 	}
+
+	#[test]
+	fn an_encoded_space_does_not_hide_a_launcher() {
+		let guard = TempDir(temp_dir("space-launch"));
+		let path = guard.0.join("my tool.cmd");
+		fs::write(&path, "x").unwrap();
+		let uri = format!("file://{}", path.display().to_string().replace(' ', "%20"));
+		assert_eq!(
+			link_action(&uri),
+			Some(LinkAction::CopyPath(path.display().to_string()))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_device_name_in_the_middle_of_a_path_is_copied() {
+		// A device is a device in any segment, not only in the file name.
+		for target in [
+			r"C:\dir\CON\file.txt",
+			r"C:\dir\NUL\notes.txt",
+			"C:/dir/COM1/file.txt",
+		] {
+			assert_eq!(
+				link_action(target),
+				Some(LinkAction::CopyPath(target.into())),
+				"{target}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_launcher_directory_with_a_trailing_separator_is_copied() {
+		let guard = TempDir(temp_dir("trailing-launch"));
+		let dir = guard.0.join("Tool.app");
+		fs::create_dir(&dir).unwrap();
+		let uri = format!("file://{}/", dir.display());
+		assert_eq!(
+			link_action(&uri),
+			Some(LinkAction::CopyPath(format!("{}/", dir.display())))
+		);
+	}
+
+	#[test]
+	fn a_forward_slash_share_path_is_copied() {
+		// A share spelled with forward slashes, as a URI prints it, is never
+		// resolved: that would contact the server.
+		for target in ["//server/share", "//server/share/doc.txt"] {
+			assert_eq!(
+				link_action(target),
+				Some(LinkAction::CopyPath(target.into())),
+				"{target}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_file_uri_to_a_missing_launcher_is_copied() {
+		let guard = TempDir(temp_dir("missing-launch"));
+		let path = guard.0.join("gone.exe");
+		let uri = format!("file://{}", path.display());
+		assert_eq!(
+			link_action(&uri),
+			Some(LinkAction::CopyPath(path.display().to_string()))
+		);
+	}
 }
