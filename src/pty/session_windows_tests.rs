@@ -838,3 +838,120 @@ fn a_scroll_region_confines_scrolling_to_its_rows() {
 	assert!(!term_text(&term).contains("BBB"));
 	assert!(!term_text(&term).contains("CCC"));
 }
+
+/// Runs `line` in a fresh cmd.exe like `console_term`, and also returns the
+/// bytes the pump sent back for the terminal's replies.
+fn console_term_and_replies(line: &str) -> (Arc<SharedTerm>, Vec<u8>) {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe").arg("/d").arg("/c").arg(line);
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 16));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	let mut replies = Vec::new();
+	pump::pump(
+		&queue,
+		&term,
+		&flags,
+		|reply| replies.extend_from_slice(reply),
+		|| {},
+	);
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	(term, replies)
+}
+
+#[test]
+fn a_keyboard_flag_query_is_answered_through_the_pumps_reply() {
+	// Setting flags and asking for them again round-trips through the
+	// parser into the reply closure, which a session writes to the shell.
+	let (_, replies) = console_term_and_replies("echo \x1b[=1u\x1b[?u");
+	assert_eq!(replies, b"\x1b[?1u");
+	// The alternate screen has its own flags: it answers while it is shown,
+	// and the main screen answers with its own again once it is back.
+	let (_, replies) = console_term_and_replies("echo \x1b[?1049h\x1b[=5u\x1b[?u\x1b[?1049l\x1b[?u");
+	assert_eq!(replies, b"\x1b[?5u\x1b[?0u");
+}
+
+#[test]
+fn text_after_an_oversized_osc_string_still_arrives() {
+	// Past the tokenizer's 4 MiB OSC bound the string is dropped, and the
+	// parser must still be back in the ground state when it ends.
+	let script = format!(
+		"[Console]::Out.Write([string][char]27 + ']0;' + ('x' * {}) + [string][char]7 + 'after-long-osc')",
+		(4 << 20) + 10
+	);
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg(script);
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 16));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	let screen = screen(&term);
+	assert!(screen.contains("after-long-osc"), "{screen:?}");
+}
+
+#[test]
+fn a_program_hides_and_shows_the_cursor() {
+	let term = console_term("echo \x1b[?25l");
+	assert!(!term.lock().cursor_visible);
+	let term = console_term("echo \x1b[?25l & echo \x1b[?25h");
+	assert!(term.lock().cursor_visible);
+}
+
+#[test]
+fn a_program_chooses_the_cursor_shape() {
+	use crate::term::CursorShape;
+	let term = console_term("echo \x1b[4 q");
+	let term = term.lock();
+	assert_eq!(term.cursor_shape, CursorShape::Underline);
+	assert!(!term.cursor_blink);
+	drop(term);
+	// Style 5 is a blinking bar, so both fields change.
+	let term = console_term("echo \x1b[5 q");
+	let term = term.lock();
+	assert_eq!(term.cursor_shape, CursorShape::Bar);
+	assert!(term.cursor_blink);
+}
+
+#[test]
+fn an_osc_4_override_reaches_the_palette() {
+	let term = console_term("echo \x1b]4;1;rgb:ff/00/00\x07");
+	assert_eq!(term.lock().color_overrides[1], Some(0xff0000));
+	// OSC 104 drops the override and the theme's color is back.
+	let term = console_term("echo \x1b]4;1;rgb:ff/00/00\x07 & echo \x1b]104;1\x07");
+	assert_eq!(term.lock().color_overrides[1], None);
+}
+
+#[test]
+fn a_program_sets_and_clears_bracketed_paste() {
+	let term = console_term("echo \x1b[?2004h");
+	assert!(term.lock().bracketed_paste);
+	let term = console_term("echo \x1b[?2004h & echo \x1b[?2004l");
+	assert!(!term.lock().bracketed_paste);
+}
+
+#[test]
+fn an_osc_52_write_is_queued_for_the_clipboard() {
+	let term = console_term("echo \x1b]52;c;SGVsbG8=\x07");
+	let term = term.lock();
+	// The write waits for the UI thread: the test never touches the real
+	// clipboard, only the queue a session's app would drain.
+	assert_eq!(term.clipboard_writes.len(), 1);
+	let write = &term.clipboard_writes[0];
+	assert_eq!(
+		write.selection,
+		crate::term::clipboard::Selection::Clipboard
+	);
+	assert_eq!(write.items[0].0, "text/plain");
+	assert_eq!(&*write.items[0].1, b"Hello");
+}
