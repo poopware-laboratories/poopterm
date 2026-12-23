@@ -184,7 +184,7 @@ fn session(cols: usize, rows: usize) -> Session {
 }
 
 /// A session whose shell starts in `cwd`.
-fn session_in(cwd: impl Into<std::path::PathBuf>, cols: usize, rows: usize) -> Session {
+pub(super) fn session_in(cwd: impl Into<std::path::PathBuf>, cols: usize, rows: usize) -> Session {
 	use crate::theme::{Theme, ThemeKind};
 	spawn_session(
 		1,
@@ -199,7 +199,7 @@ fn session_in(cwd: impl Into<std::path::PathBuf>, cols: usize, rows: usize) -> S
 }
 
 /// Waits up to thirty seconds for the session's screen to contain `needle`.
-fn wait_for(session: &Session, needle: &str) -> String {
+pub(super) fn wait_for(session: &Session, needle: &str) -> String {
 	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
 	loop {
 		let text = term_text(&session.term());

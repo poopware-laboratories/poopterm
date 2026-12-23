@@ -404,3 +404,7 @@ mod tests;
 #[cfg(all(test, windows))]
 #[path = "session_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(all(test, windows))]
+#[path = "session_windows_work_tests.rs"]
+mod windows_work_tests;
