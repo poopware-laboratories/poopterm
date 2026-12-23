@@ -891,3 +891,175 @@ fn the_shell_is_the_foreground_again_after_the_program_ends() {
 	assert_eq!(found, shell, "the shell takes the foreground back");
 	child.hang_up().unwrap();
 }
+
+#[test]
+fn reading_after_the_end_returns_zero_again_and_again() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut reader = pair.reader().unwrap();
+	pair.master.console().close();
+	// End of file is not one-shot: every later read still reports it at
+	// once, instead of waiting for data that can never arrive.
+	let mut buffer = [0u8; 16];
+	for round in 0..3 {
+		assert_eq!(
+			reader.read(&mut buffer).unwrap(),
+			0,
+			"read {round} after the end"
+		);
+	}
+}
+
+#[test]
+fn a_marked_end_still_lets_buffered_output_out_first() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo buffered-before-end");
+	let mut child = spawn(&command, &pair).unwrap();
+	child.wait().unwrap();
+	let output_end = pair.master.output.take().unwrap();
+	let console = pair.master.console();
+	let mut reader = DrainReader {
+		inner: File::from(output_end),
+		console: console.clone(),
+	};
+	// The end is already known (the program is gone), but the pipe still
+	// holds what it wrote: the reader hands that out before the end.
+	console.mark_exited();
+	assert!(matches!(reader.available(), Some(ready) if ready > 0));
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	assert!(output.contains("buffered-before-end"), "{output:?}");
+	// The peek agrees with the drained pipe, and the next read ends.
+	assert_eq!(reader.available(), Some(0));
+	let mut buffer = [0u8; 8];
+	assert_eq!(reader.read(&mut buffer).unwrap(), 0);
+}
+
+#[test]
+fn a_resize_after_the_program_ended_is_still_taken() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut child = spawn(&Command::new("cmd.exe").arg("/C").arg("exit 0"), &pair).unwrap();
+	child.wait().unwrap();
+	// The console outlives the program while the reader drains it: a
+	// resize on the still-open console is accepted, not refused.
+	set_size(&pair.master, WindowSize::of(90, 30, (0, 0))).unwrap();
+}
+
+#[test]
+fn a_size_beyond_a_coord_is_saturated_by_the_console() {
+	// 40,000 cells do not fit a COORD's SHORT: the console is made at the
+	// largest size it can carry, and the program reads that back.
+	let mut pair = open(WindowSize::of(40_000, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg("'W=' + [Console]::WindowWidth; 'H=' + [Console]::WindowHeight");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert!(output.contains("W=32767"), "{output:?}");
+	assert!(output.contains("H=24"), "{output:?}");
+}
+
+#[test]
+fn two_pairs_keep_their_own_sizes() {
+	let mut first = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut second = open(WindowSize::of(132, 43, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg("'W=' + [Console]::WindowWidth; 'H=' + [Console]::WindowHeight");
+	let (first_exit, first_output) = run(&mut first, &command);
+	let (second_exit, second_output) = run(&mut second, &command);
+	assert_eq!(first_exit, Exit::Code(0));
+	assert!(first_output.contains("W=80"), "{first_output:?}");
+	assert!(first_output.contains("H=24"), "{first_output:?}");
+	assert_eq!(second_exit, Exit::Code(0));
+	assert!(second_output.contains("W=132"), "{second_output:?}");
+	assert!(second_output.contains("H=43"), "{second_output:?}");
+}
+
+#[test]
+fn input_written_in_small_pieces_arrives_in_order() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg("$line = [Console]::In.ReadLine(); Write-Output ('got-' + $line)");
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut writer = pair.writer().unwrap();
+	// One byte per write: the pipe must join them back into the line.
+	for byte in b"piece-by-piece" {
+		writer.write_all(&[*byte]).unwrap();
+	}
+	writer.write_all(b"\r\n").unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	drop(writer);
+	child.wait().unwrap();
+	assert!(output.contains("got-piece-by-piece"), "{output:?}");
+}
+
+#[test]
+fn a_flood_on_stderr_alone_arrives_complete() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("for /L %i in (1,1,300) do @echo err-%i 1>&2");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert_eq!(output.matches("err-").count(), 300, "stderr lost lines");
+	assert!(output.contains("err-300"), "{output:?}");
+}
+
+#[test]
+fn the_foreground_is_the_exited_shell_while_its_handle_is_held() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut child = spawn(&Command::new("cmd.exe").arg("/C").arg("exit 0"), &pair).unwrap();
+	let shell = child.id() as i32;
+	child.wait().unwrap();
+	// The console keeps a duplicate of the child's handle, so the exited
+	// shell is still answerable as the foreground.
+	assert_eq!(foreground(&pair.master).unwrap(), shell);
+}
+
+#[test]
+fn registering_another_handle_replaces_the_child() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let console = pair.master.console();
+	let child = spawn(&Command::new("cmd.exe"), &pair).unwrap();
+	assert_eq!(console.process_id(), Some(child.id()));
+	// The console holds one handle, not a list: registering a handle that
+	// is not a process replaces the child's, so no process is reported.
+	let file = File::open(std::env::current_exe().unwrap()).unwrap();
+	let not_a_process: OwnedHandle = file.into();
+	console.register_process(&not_a_process);
+	assert_eq!(console.process_id(), None);
+	child.hang_up().unwrap();
+}
+
+#[test]
+fn closing_one_console_leaves_the_other_readable() {
+	let first = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut second = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut child = spawn(
+		&Command::new("cmd.exe").arg("/C").arg("echo still-here"),
+		&second,
+	)
+	.unwrap();
+	first.master.console().close();
+	let mut output = String::new();
+	second
+		.reader()
+		.unwrap()
+		.read_to_string(&mut output)
+		.unwrap();
+	child.wait().unwrap();
+	assert!(output.contains("still-here"), "{output:?}");
+}
