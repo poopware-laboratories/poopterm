@@ -185,6 +185,17 @@ fn session(cols: usize, rows: usize) -> Session {
 
 /// A session whose shell starts in `cwd`.
 pub(super) fn session_in(cwd: impl Into<std::path::PathBuf>, cols: usize, rows: usize) -> Session {
+	let env = term_env("xterm", &[]);
+	session_with(&env, cwd, cols, rows)
+}
+
+/// A session whose shell gets `env` and starts in `cwd`.
+fn session_with(
+	env: &TermEnv,
+	cwd: impl Into<std::path::PathBuf>,
+	cols: usize,
+	rows: usize,
+) -> Session {
 	use crate::theme::{Theme, ThemeKind};
 	spawn_session(
 		1,
@@ -193,9 +204,21 @@ pub(super) fn session_in(cwd: impl Into<std::path::PathBuf>, cols: usize, rows: 
 		Theme::from_kind(ThemeKind::Poop),
 		session_proxy(),
 		cwd.into(),
-		&term_env("xterm", &[]),
+		env,
 	)
 	.unwrap()
+}
+
+/// Waits up to thirty seconds for the terminal to satisfy `ready`.
+fn wait_until(session: &Session, what: &str, mut ready: impl FnMut(&Term) -> bool) {
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	loop {
+		if ready(&session.term()) {
+			return;
+		}
+		assert!(std::time::Instant::now() < deadline, "never saw {what}");
+		thread::sleep(std::time::Duration::from_millis(20));
+	}
 }
 
 /// Waits up to thirty seconds for the session's screen to contain `needle`.
@@ -387,6 +410,46 @@ fn a_session_in_a_missing_directory_starts_at_the_default_one() {
 	let expected = crate::session_store::default_cwd();
 	let text = wait_for(&session, &expected.display().to_string());
 	assert!(text.contains(&expected.display().to_string()), "{text:?}");
+}
+
+#[test]
+fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
+	use crate::shell_integration::{Phase, inject};
+	let scripts = crate::scratch_tests::Scratch::new("session", "hooks");
+	inject::install_scripts(&scripts).unwrap();
+	let env = TermEnv {
+		term: "xterm".into(),
+		extra: vec![(
+			"POOPTERM_POWERSHELL_SCRIPT".to_owned(),
+			scripts.join("powershell/poopterm.ps1").into_os_string(),
+		)],
+	};
+	let dir = crate::scratch_tests::Scratch::new("session", "hooks-cwd");
+	let session = session_with(&env, &*dir, 80, 24);
+	// The hooked prompt marks itself, so the phase is a prompt.
+	wait_until(&session, "the hooked prompt", |term| {
+		term.shell.phase == Phase::Prompt
+	});
+	let marks = session.term().shell.markers.len();
+	// A command is marked as it starts and finishes, with its exit code.
+	session.write(b"cmd /d /c exit 3\r\n");
+	wait_until(&session, "the exit code", |term| {
+		term.shell.last_exit_code == Some(3)
+	});
+	// The next prompt is marked too, after the finished command.
+	wait_until(&session, "the next prompt", |term| {
+		term.shell.phase == Phase::Prompt && term.shell.markers.len() > marks
+	});
+	// Changing directory is reported back: OSC 7 names the new one.
+	session.write(b"cd C:\\Windows\r\n");
+	wait_until(&session, "the new cwd", |term| {
+		term.cwd_generation > 0
+			&& term
+				.cwd
+				.to_string_lossy()
+				.to_lowercase()
+				.ends_with("windows")
+	});
 }
 
 #[test]

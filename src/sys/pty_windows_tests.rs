@@ -798,6 +798,52 @@ fn a_working_directory_with_a_nul_fails_to_start() {
 }
 
 #[test]
+fn a_zero_length_read_returns_at_once() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut reader = pair.reader().unwrap();
+	// An idle console has no data and no child that could end it: a
+	// zero-length read that polls for data would wait forever.
+	let (send, received) = std::sync::mpsc::channel();
+	let reading = std::thread::spawn(move || {
+		let _ = send.send(reader.read(&mut []).unwrap());
+	});
+	// The Read contract: a zero-length buffer returns 0 without waiting.
+	assert_eq!(
+		received.recv_timeout(std::time::Duration::from_secs(2)),
+		Ok(0),
+		"a zero-length read waited for data"
+	);
+	reading.join().unwrap();
+}
+
+#[test]
+fn a_small_buffer_reads_the_console_in_pieces() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo pieces-are-whole");
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut all = Vec::new();
+	let mut buffer = [0u8; 7];
+	loop {
+		let read = reader.read(&mut buffer).unwrap();
+		if read == 0 {
+			break;
+		}
+		assert!(read <= buffer.len(), "read {read} into {}", buffer.len());
+		all.extend_from_slice(&buffer[..read]);
+	}
+	assert!(
+		String::from_utf8_lossy(&all).contains("pieces-are-whole"),
+		"{:?}",
+		String::from_utf8_lossy(&all)
+	);
+	child.wait().unwrap();
+}
+
+#[test]
 fn a_reader_taken_before_the_spawn_delivers_the_output() {
 	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
 	let mut reader = pair.reader().unwrap();

@@ -253,6 +253,10 @@ impl DrainReader {
 
 impl Read for DrainReader {
 	fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+		// The Read contract: nothing to read into returns at once.
+		if buffer.is_empty() {
+			return Ok(0);
+		}
 		let mut empty_polls = 0;
 		loop {
 			match self.available() {
