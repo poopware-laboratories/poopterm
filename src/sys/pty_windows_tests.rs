@@ -386,7 +386,11 @@ fn the_program_runs_in_the_given_directory() {
 	use crate::scratch_tests::Scratch;
 	let dir = Scratch::new("conpty", "cwd");
 	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
-	let command = Command::new("cmd.exe").arg("/d").arg("/c").arg("cd").cwd(&dir);
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("cd")
+		.cwd(&dir);
 	let (exit, output) = run(&mut pair, &command);
 	assert_eq!(exit, Exit::Code(0));
 	assert!(
