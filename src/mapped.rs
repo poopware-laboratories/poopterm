@@ -201,41 +201,5 @@ impl Deref for Mapped {
 mod tests;
 
 #[cfg(all(test, windows))]
-mod tests {
-	use super::Mapped;
-	use std::io;
-
-	fn scratch(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-		let path = std::env::temp_dir().join(format!("poopterm-mapped-{}-{name}", std::process::id()));
-		std::fs::write(&path, bytes).unwrap();
-		path
-	}
-
-	#[test]
-	fn a_mapped_file_reads_back_its_bytes() {
-		let path = scratch("font.bin", b"a mapped font file");
-		let mapped = Mapped::open(&path).unwrap();
-		assert_eq!(&*mapped, b"a mapped font file");
-		drop(mapped);
-		std::fs::remove_file(path).unwrap();
-	}
-
-	#[test]
-	fn empty_missing_and_directory_paths_are_refused() {
-		let empty = scratch("empty.bin", b"");
-		assert_eq!(
-			Mapped::open(&empty).err().expect("empty refused").kind(),
-			io::ErrorKind::InvalidInput
-		);
-		let missing = std::env::temp_dir().join("poopterm-mapped-no-such-file.bin");
-		assert!(Mapped::open(&missing).is_err());
-		assert_eq!(
-			Mapped::open(&std::env::temp_dir())
-				.err()
-				.expect("directory refused")
-				.kind(),
-			io::ErrorKind::InvalidInput
-		);
-		std::fs::remove_file(empty).unwrap();
-	}
-}
+#[path = "mapped_windows_tests.rs"]
+mod windows_tests;

@@ -492,4 +492,188 @@ mod tests {
 		let name = OsString::from_wide(&[b'a' as u16, 0, b'b' as u16]);
 		assert!(wide(&name).is_err());
 	}
+
+	#[test]
+	fn wide_strings_end_with_a_nul() {
+		let wide = wide(OsStr::new("café")).unwrap();
+		assert_eq!(wide, [b'c' as u16, b'a' as u16, b'f' as u16, 0xE9, 0]);
+	}
+
+	/// `CommandLineToArgvW`'s reading of a command line, argument by
+	/// argument: the documented algorithm, so quoting is checked as a round
+	/// trip rather than against our own writer.
+	fn split(line: &str) -> Vec<String> {
+		let chars: Vec<char> = line.chars().collect();
+		let mut args = Vec::new();
+		let mut at = 0;
+		loop {
+			while at < chars.len() && matches!(chars[at], ' ' | '\t') {
+				at += 1;
+			}
+			if at == chars.len() {
+				return args;
+			}
+			let mut arg = String::new();
+			let mut quoted = false;
+			loop {
+				let mut slashes = 0;
+				while at < chars.len() && chars[at] == '\\' {
+					slashes += 1;
+					at += 1;
+				}
+				if at == chars.len() {
+					arg.extend(std::iter::repeat_n('\\', slashes));
+					break;
+				}
+				match chars[at] {
+					'"' => {
+						arg.extend(std::iter::repeat_n('\\', slashes / 2));
+						if slashes % 2 == 0 {
+							quoted = !quoted;
+						} else {
+							arg.push('"');
+						}
+						at += 1;
+					}
+					space @ (' ' | '\t') if !quoted => {
+						arg.extend(std::iter::repeat_n('\\', slashes));
+						let _ = space;
+						break;
+					}
+					other => {
+						arg.extend(std::iter::repeat_n('\\', slashes));
+						arg.push(other);
+						at += 1;
+					}
+				}
+			}
+			args.push(arg);
+		}
+	}
+
+	fn quoted(arg: &str) -> String {
+		let mut line = Vec::new();
+		push_arg(&mut line, OsStr::new(arg));
+		text(&line)
+	}
+
+	#[test]
+	fn quoting_round_trips_every_awkward_argument() {
+		for arg in [
+			"",
+			"plain",
+			"a b",
+			"a\tb",
+			"a\"b",
+			"a\\",
+			"a\\\"b",
+			"a b\\",
+			r"\\server\share\file name",
+			"one two three",
+			"\\\\\\\"",
+			"\"",
+			"\\",
+			"café ☕",
+		] {
+			let line = quoted(arg);
+			assert_eq!(split(&line), [arg], "{arg:?} quoted as {line:?}");
+		}
+	}
+
+	#[test]
+	fn several_arguments_keep_their_boundaries() {
+		let args = ["cmd.exe", "/d", "/c", "echo hi", "a\\", "\"quoted\""];
+		let mut line = Vec::new();
+		for arg in args {
+			push_arg(&mut line, OsStr::new(arg));
+		}
+		assert_eq!(split(&text(&line)), args);
+	}
+
+	#[test]
+	fn an_argument_without_spaces_or_quotes_is_not_quoted() {
+		assert_eq!(quoted("plain"), "plain ");
+		assert_eq!(quoted(r"C:\Windows"), "C:\\Windows ");
+	}
+
+	#[test]
+	fn a_command_keeps_its_program_arguments_environment_and_directory() {
+		let command = Command::new("cmd.exe")
+			.arg("/d")
+			.arg("/c")
+			.env("A", "1")
+			.env("B", "2")
+			.cwd(r"C:\work");
+		assert_eq!(command.program, OsString::from("cmd.exe"));
+		assert_eq!(command.args, [OsString::from("/d"), OsString::from("/c")]);
+		assert_eq!(command.env, pairs(&[("A", "1"), ("B", "2")]));
+		assert_eq!(command.cwd.as_deref(), Some(Path::new(r"C:\work")));
+	}
+
+	#[test]
+	fn later_overrides_replace_earlier_ones_and_keep_their_order() {
+		let merged = merge_environment(
+			pairs(&[("One", "1"), ("Two", "2"), ("THREE", "3")]),
+			&pairs(&[("one", "a"), ("two", "b"), ("three", "c")]),
+		);
+		assert_eq!(merged, pairs(&[("one", "a"), ("two", "b"), ("three", "c")]));
+	}
+
+	#[test]
+	fn names_that_are_not_unicode_compare_exactly() {
+		let lone = OsString::from_wide(&[0xD800]);
+		let other = OsString::from_wide(&[0xDC00]);
+		assert!(same_name(&lone, &lone.clone()));
+		assert!(!same_name(&lone, &other));
+	}
+
+	#[test]
+	fn sorting_by_name_keeps_the_order_of_names_that_differ_only_in_case() {
+		let vars = pairs(&[("Path", "first"), ("PATH", "second")]);
+		let entries = block_entries(&vars);
+		assert_eq!(entries[0].1, "first");
+		assert_eq!(entries[1].1, "second");
+	}
+
+	#[test]
+	fn the_environment_block_holds_each_entry_once_in_sorted_order() {
+		let command = Command::new("cmd.exe")
+			.env("b", "2")
+			.env("A", "1")
+			.env("=C:", r"C:\work");
+		let block = environment_block(&command);
+		assert_eq!(block.last(), Some(&0));
+		assert_eq!(block[block.len() - 2], 0);
+		// No entry is empty: only the final terminator is a double nul.
+		assert!(
+			!block[..block.len() - 1]
+				.windows(2)
+				.any(|pair| pair == [0, 0])
+		);
+		let text = String::from_utf16(&block[..block.len() - 2]).unwrap();
+		let entries: Vec<&str> = text.split('\0').collect();
+		// The name of an entry, with a per-drive `=C:` variable kept whole.
+		fn name(entry: &str) -> String {
+			match entry.strip_prefix('=') {
+				Some(rest) => entry[..rest.find('=').map_or(entry.len(), |at| at + 1)].to_owned(),
+				None => entry.split('=').next().unwrap().to_owned(),
+			}
+		}
+		let names: Vec<String> = entries.iter().map(|entry| name(entry)).collect();
+		let expected: Vec<String> = block_entries(&command.environment())
+			.iter()
+			.map(|(name, _)| name.to_string_lossy().into_owned())
+			.collect();
+		assert_eq!(names, expected);
+		assert!(entries.contains(&r"=C:=C:\work"));
+		assert!(entries.contains(&"A=1"));
+		assert!(entries.contains(&"b=2"));
+	}
+
+	#[test]
+	fn fatal_status_codes_are_signals_even_at_the_boundary() {
+		assert_eq!(exit_of(0x8000_0000), Exit::Signal(6));
+		assert_eq!(exit_of(0xC000_0006), Exit::Signal(6));
+		assert_eq!(exit_of(0x4000_0000), Exit::Code(0x4000_0000u32 as i32));
+	}
 }

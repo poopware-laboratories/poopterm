@@ -1,0 +1,52 @@
+//! Windows mappings: a real read-only section view of the file, with the
+//! same surface as the Unix one.
+use super::Mapped;
+use std::io;
+
+fn scratch(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+	let path = std::env::temp_dir().join(format!("poopterm-mapped-{}-{name}", std::process::id()));
+	std::fs::write(&path, bytes).unwrap();
+	path
+}
+
+#[test]
+fn a_mapped_file_reads_back_its_bytes() {
+	let path = scratch("font.bin", b"a mapped font file");
+	let mapped = Mapped::open(&path).unwrap();
+	assert_eq!(&*mapped, b"a mapped font file");
+	drop(mapped);
+	std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn empty_missing_and_directory_paths_are_refused() {
+	let empty = scratch("empty.bin", b"");
+	assert_eq!(
+		Mapped::open(&empty).err().expect("empty refused").kind(),
+		io::ErrorKind::InvalidInput
+	);
+	let missing = std::env::temp_dir().join("poopterm-mapped-no-such-file.bin");
+	assert!(Mapped::open(&missing).is_err());
+	assert_eq!(
+		Mapped::open(&std::env::temp_dir())
+			.err()
+			.expect("directory refused")
+			.kind(),
+		io::ErrorKind::InvalidInput
+	);
+	std::fs::remove_file(empty).unwrap();
+}
+
+#[test]
+fn the_view_is_shared_and_keeps_the_file_alive() {
+	let path = scratch("shared.bin", b"shared bytes");
+	let mapped = Mapped::open(&path).unwrap();
+	// A second view of the same file, and the file gone from the directory:
+	// the section keeps the bytes alive for both.
+	let second = Mapped::open(&path).unwrap();
+	std::fs::remove_file(&path).unwrap();
+	assert_eq!(&*mapped, b"shared bytes");
+	assert_eq!(&*second, b"shared bytes");
+	let thread = std::thread::spawn(move || second.len());
+	assert_eq!(thread.join().unwrap(), 12);
+}
