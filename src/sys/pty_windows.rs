@@ -326,7 +326,7 @@ pub(crate) fn open(size: WindowSize) -> io::Result<Pair> {
 	drop(input_read);
 	drop(output_write);
 	if made != 0 {
-		return Err(io::Error::last_os_error());
+		return Err(console_error(made));
 	}
 	Ok(Pair {
 		master: Master {
@@ -368,10 +368,23 @@ fn coord(size: WindowSize) -> Coord {
 /// Sets the size of the terminal `master` is a side of.
 pub(crate) fn set_size(master: &Master, size: WindowSize) -> io::Result<()> {
 	// SAFETY: `master` owns the console; takes only a value.
-	if unsafe { ResizePseudoConsole(master.console.handle(), coord(size)) } != 0 {
-		return Err(io::Error::last_os_error());
+	let resized = unsafe { ResizePseudoConsole(master.console.handle(), coord(size)) };
+	if resized != 0 {
+		return Err(console_error(resized));
 	}
 	Ok(())
+}
+
+/// An HRESULT the console calls returned as an error: the Win32 code it
+/// wraps (`0x8007xxxx`), else the HRESULT itself. `GetLastError` knows
+/// nothing about them; reading it reported success for a refused size.
+fn console_error(hresult: i32) -> io::Error {
+	let code = hresult as u32;
+	if code & 0xFFFF_0000 == 0x8007_0000 {
+		io::Error::from_raw_os_error((code & 0xFFFF) as i32)
+	} else {
+		io::Error::other(format!("the console call failed: {hresult:#010x}"))
+	}
 }
 
 /// One entry of the system's process list, laid out as `PROCESSENTRY32W`.

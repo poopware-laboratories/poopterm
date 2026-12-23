@@ -292,6 +292,35 @@ fn install_scripts_leaves_matching_files_alone() {
 }
 
 #[test]
+fn install_scripts_reports_a_directory_it_cannot_make() {
+	let scripts = scratch("blocked");
+	// A file where the loader's directory must go: the write fails.
+	std::fs::write(scripts.0.join("zsh"), "not a directory").unwrap();
+	assert!(install_scripts(&scripts.0).is_err());
+}
+
+#[test]
+fn powershell_finds_its_script_anywhere_in_the_environment() {
+	let env = [
+		("ANY".to_owned(), OsString::from("1")),
+		(
+			"POOPTERM_POWERSHELL_SCRIPT".to_owned(),
+			OsString::from(r"C:\data\poopterm.ps1"),
+		),
+	];
+	assert_eq!(
+		shell_args(Shell::PowerShell, &env),
+		[
+			OsString::from("-NoExit"),
+			OsString::from("-Command"),
+			OsString::from(". $env:POOPTERM_POWERSHELL_SCRIPT"),
+		]
+	);
+	// Without the script there is nothing to load: it starts bare.
+	assert!(shell_args(Shell::PowerShell, &[]).is_empty());
+}
+
+#[test]
 fn each_printed_hook_is_the_one_the_loader_sources() {
 	let scripts = scratch("printed");
 	install_scripts(&scripts.0).unwrap();

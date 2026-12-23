@@ -697,6 +697,77 @@ fn a_command_without_a_directory_runs_where_this_process_does() {
 }
 
 #[test]
+fn a_floods_lines_stay_in_order() {
+	let lines: Vec<String> = (1..=500).map(|line| format!("line-{line}")).collect();
+	let script = format!("for /L %i in (1,1,{}) do @echo line-%i", lines.len());
+	let mut pair = open(WindowSize::of(120, 40, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe").arg("/d").arg("/c").arg(script);
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	let mut at = 0;
+	for line in &lines {
+		let next = output[at..]
+			.find(line.as_str())
+			.unwrap_or_else(|| panic!("{line} missing or out of order: {output:?}"));
+		at += next + line.len();
+	}
+}
+
+#[test]
+fn a_slow_reader_still_gets_every_line() {
+	let mut pair = open(WindowSize::of(120, 40, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("for /L %i in (1,1,300) do @echo slow-%i");
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut seen = Vec::new();
+	let mut buffer = [0u8; 128];
+	loop {
+		let read = reader.read(&mut buffer).unwrap();
+		if read == 0 {
+			break;
+		}
+		seen.extend_from_slice(&buffer[..read]);
+		// A slow terminal: the console's buffer fills and the program waits.
+		std::thread::sleep(std::time::Duration::from_millis(1));
+	}
+	let output = String::from_utf8_lossy(&seen);
+	assert_eq!(output.matches("slow-").count(), 300, "output lost lines");
+	child.wait().unwrap();
+}
+
+#[test]
+fn a_zero_size_is_refused() {
+	let error = match open(WindowSize::of(0, 0, (0, 0))) {
+		Ok(_) => panic!("opened a console with no cells"),
+		Err(error) => error,
+	};
+	assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error:?}");
+}
+
+#[test]
+fn an_hresult_error_names_the_win32_code_it_wraps() {
+	let error = console_error(0x8007_0057u32 as i32);
+	assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error:?}");
+	let error = console_error(0x8000_4005u32 as i32);
+	assert_eq!(error.kind(), io::ErrorKind::Other);
+	assert!(error.to_string().contains("0x80004005"), "{error}");
+}
+
+#[test]
+fn a_working_directory_with_a_nul_fails_to_start() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe").cwd("bad\0dir");
+	let error = match spawn(&command, &pair) {
+		Ok(_) => panic!("started in a directory that cannot be named"),
+		Err(error) => error,
+	};
+	assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error:?}");
+}
+
+#[test]
 fn a_reader_taken_before_the_spawn_delivers_the_output() {
 	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
 	let mut reader = pair.reader().unwrap();
