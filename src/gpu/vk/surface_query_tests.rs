@@ -361,3 +361,23 @@ fn the_fake_driver_reports_queries_on_surfaces_not_live() {
 	drop((made, instance));
 	finish();
 }
+
+#[test]
+fn a_win32_surface_plans_fifo_latest_ready_only_when_the_device_was_made_able_to() {
+	// The surface lists the mode whether or not the device supports it.
+	let mut driver = showing();
+	driver.instance_extensions = Some(vec!["VK_KHR_surface", "VK_KHR_win32_surface"]);
+	driver.present_modes = Some(vec![FIFO_LATEST_READY]);
+	let instance = window_instance(install(driver), Platform::Win32);
+	let window = Window::Win32 {
+		hinstance: 0x0040_0000,
+		hwnd: 0x0012_3456,
+	};
+	let made = surface(&instance, window).unwrap();
+	let physical = instance.physical_devices().unwrap()[0];
+	assert_eq!(made.plan(physical, [10, 10], false).unwrap().mode, FIFO);
+	let latest = made.plan(physical, [10, 10], true).unwrap();
+	assert_eq!(latest.mode, FIFO_LATEST_READY);
+	drop((made, instance));
+	finish();
+}
