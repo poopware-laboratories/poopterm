@@ -194,3 +194,61 @@ fn write_selection(write: &ClipboardWrite) -> std::io::Result<()> {
 	}
 	windows::write(&String::from_utf8_lossy(data))
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::term::clipboard::Selection;
+	use std::sync::Arc;
+
+	fn sample(items: &[(&str, &[u8])]) -> ClipboardWrite {
+		ClipboardWrite {
+			selection: Selection::Clipboard,
+			items: items
+				.iter()
+				.map(|(mime, data)| (mime.to_string(), Arc::from(*data)))
+				.collect(),
+		}
+	}
+
+	#[test]
+	fn a_plain_text_item_is_preferred_over_earlier_types() {
+		let write = sample(&[("image/png", b"png"), ("text/plain", b"plain")]);
+		assert_eq!(preferred(&write), Some(("text/plain", &b"plain"[..])));
+	}
+
+	#[test]
+	fn a_text_type_with_parameters_counts_as_plain_text() {
+		let write = sample(&[
+			("application/octet-stream", b"raw"),
+			("text/plain;charset=utf-8", b"text"),
+		]);
+		assert_eq!(
+			preferred(&write),
+			Some(("text/plain;charset=utf-8", &b"text"[..]))
+		);
+	}
+
+	#[test]
+	fn the_first_text_item_wins_among_several() {
+		let write = sample(&[("text/plain", b"one"), ("text/plain;charset=utf-8", b"two")]);
+		assert_eq!(preferred(&write), Some(("text/plain", &b"one"[..])));
+	}
+
+	#[test]
+	fn without_text_the_first_item_is_taken_and_none_for_nothing() {
+		let write = sample(&[("image/png", b"png"), ("image/jpeg", b"jpg")]);
+		assert_eq!(preferred(&write), Some(("image/png", &b"png"[..])));
+		assert_eq!(preferred(&sample(&[])), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_program_write_offers_only_text_to_the_windows_clipboard() {
+		// Nothing to write succeeds; a non-text type is refused before the
+		// clipboard is touched.
+		assert!(write_selection(&sample(&[])).is_ok());
+		let error = write_selection(&sample(&[("image/png", b"png")])).unwrap_err();
+		assert!(error.to_string().contains("only plain text"), "{error}");
+	}
+}

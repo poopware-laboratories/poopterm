@@ -99,10 +99,21 @@ pub(crate) fn is_unc_or_device_path(text: &str) -> bool {
 	{
 		let is_device = |part: &str| {
 			let name = part.split('.').next().unwrap_or_default();
-			if !name.is_ascii() {
+			// Windows counts the superscript digits as digits too: COM¹ is
+			// the same device as COM1, as its naming rules say.
+			let normal: String = name
+				.chars()
+				.map(|c| match c {
+					'¹' => '1',
+					'²' => '2',
+					'³' => '3',
+					other => other,
+				})
+				.collect();
+			if !normal.is_ascii() {
 				return false;
 			}
-			let upper = name.to_ascii_uppercase();
+			let upper = normal.to_ascii_uppercase();
 			matches!(
 				upper.as_str(),
 				"CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"

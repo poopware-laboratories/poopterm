@@ -467,6 +467,17 @@ mod tests {
 	}
 
 	#[test]
+	fn text_that_exactly_fills_the_buffer_keeps_its_nul() {
+		let mut buffer = [0xFFFFu16; 3];
+		fill(&mut buffer, "ab");
+		assert_eq!(buffer, [b'a' as u16, b'b' as u16, 0]);
+		// One more character no longer fits beside the NUL.
+		let mut buffer = [0xFFFFu16; 3];
+		fill(&mut buffer, "abc");
+		assert_eq!(buffer, [b'a' as u16, b'b' as u16, 0]);
+	}
+
+	#[test]
 	fn wide_strings_end_with_a_nul() {
 		assert_eq!(wide("ab"), [b'a' as u16, b'b' as u16, 0]);
 	}

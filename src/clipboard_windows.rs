@@ -410,4 +410,19 @@ mod tests {
 		// Emptying the clipboard for the text drops the unrendered claim.
 		restore(&previous);
 	}
+
+	#[test]
+	fn another_programs_ansi_text_is_converted() {
+		// CF_TEXT is converted to CF_UNICODETEXT by Windows itself, in the
+		// system code page; plain ASCII means the same in all of them.
+		const CF_TEXT: u32 = 1;
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		if put(CF_TEXT, b"ansi text\0") {
+			assert_eq!(read().unwrap(), "ansi text");
+		}
+		restore(&previous);
+	}
 }

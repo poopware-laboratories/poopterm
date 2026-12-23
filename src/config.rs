@@ -423,11 +423,13 @@ fn windows_dir(
 	known: fn() -> Option<PathBuf>,
 	lookup: impl Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
-	let base = known().or_else(|| {
-		lookup(variable)
-			.map(PathBuf::from)
-			.filter(|base| !base.as_os_str().is_empty())
-	})?;
+	let base = known()
+		.filter(|base| !base.as_os_str().is_empty())
+		.or_else(|| {
+			lookup(variable)
+				.map(PathBuf::from)
+				.filter(|base| !base.as_os_str().is_empty())
+		})?;
 	Some(base.join(leaf))
 }
 
@@ -653,6 +655,51 @@ mod tests {
 			windows_dir("LOCALAPPDATA", "poopterm", none, |_| None),
 			None
 		);
+	}
+
+	#[test]
+	fn an_empty_known_folder_falls_back_to_the_environment() {
+		let empty = || Some(PathBuf::new());
+		let env = |name: &str| (name == "APPDATA").then(|| OsString::from(r"C:\Roaming"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", empty, env),
+			Some(PathBuf::from(r"C:\Roaming\poopterm"))
+		);
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", empty, |_| None),
+			None,
+			"an empty folder is no directory"
+		);
+	}
+
+	#[test]
+	fn a_trailing_separator_on_the_base_does_not_double() {
+		let known = || Some(PathBuf::from(r"C:\Users\me\AppData\Local\"));
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm-state", known, |_| None),
+			Some(PathBuf::from(r"C:\Users\me\AppData\Local\poopterm-state"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_real_windows_directories_are_absolute_distinct_and_named_for_their_use() {
+		// The system's own folders: every use gets its own directory, so
+		// clearing the cache can never wipe the config or the session state.
+		let config = config_dir().expect("a config directory");
+		let data = data_dir().expect("a data directory");
+		let state = state_dir().expect("a state directory");
+		let cache = cache_dir().expect("a cache directory");
+		for dir in [&config, &data, &state, &cache] {
+			assert!(dir.is_absolute(), "{dir:?}");
+		}
+		let all = [config, data, state, cache];
+		let distinct: std::collections::BTreeSet<_> = all.iter().collect();
+		assert_eq!(distinct.len(), all.len(), "{all:?}");
+		assert!(all[0].ends_with("poopterm"), "{:?}", all[0]);
+		assert!(all[1].ends_with("poopterm"), "{:?}", all[1]);
+		assert!(all[2].ends_with("poopterm-state"), "{:?}", all[2]);
+		assert!(all[3].ends_with("poopterm-cache"), "{:?}", all[3]);
 	}
 
 	#[test]

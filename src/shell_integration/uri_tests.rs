@@ -96,6 +96,20 @@ fn reserved_device_names_are_devices_on_windows() {
 	}
 }
 
+#[cfg(windows)]
+#[test]
+fn superscript_digits_count_in_device_names() {
+	// Windows documents COM¹, COM², COM³, LPT¹, LPT² and LPT³ as reserved
+	// too: they are the same devices as COM1 and friends.
+	for path in ["COM¹", "com²", r"C:\dir\LPT³.txt", "COM¹.txt"] {
+		assert!(is_unc_or_device_path(path), "{path}");
+	}
+	// The prefix still needs exactly one digit.
+	for path in ["COM¹0", "COM⁰", "LPT⁴", "COM¹¹"] {
+		assert!(!is_unc_or_device_path(path), "{path}");
+	}
+}
+
 #[test]
 fn a_windows_uri_path_drops_its_root_before_the_drive() {
 	let path = uri_path("/C:/Users/me");

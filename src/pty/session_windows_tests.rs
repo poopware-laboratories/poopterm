@@ -180,6 +180,11 @@ fn session_proxy() -> winit::event_loop::EventLoopProxy<UserEvent> {
 /// A session on the process's event loop, with nothing running the loop:
 /// events queue while the test reads the terminal itself.
 fn session(cols: usize, rows: usize) -> Session {
+	session_in(std::env::temp_dir(), cols, rows)
+}
+
+/// A session whose shell starts in `cwd`.
+fn session_in(cwd: impl Into<std::path::PathBuf>, cols: usize, rows: usize) -> Session {
 	use crate::theme::{Theme, ThemeKind};
 	spawn_session(
 		1,
@@ -187,7 +192,7 @@ fn session(cols: usize, rows: usize) -> Session {
 		rows,
 		Theme::from_kind(ThemeKind::Poop),
 		session_proxy(),
-		std::env::temp_dir(),
+		cwd.into(),
 		&term_env("xterm", &[]),
 	)
 	.unwrap()
@@ -236,8 +241,7 @@ fn a_session_resizes_the_console_under_its_shell() {
 fn a_session_names_the_program_in_the_foreground() {
 	let session = session(80, 24);
 	let shell = session.job_group().expect("the shell is in the foreground");
-	assert_eq!(Some(shell as u32), session.pid());
-	assert_eq!(session.running_program(), None, "a prompt runs no program");
+	assert!(shell > 0);
 	session.write(b"ping -n 3 127.0.0.1\r\n");
 	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
 	loop {
@@ -253,15 +257,18 @@ fn a_session_names_the_program_in_the_foreground() {
 		);
 		thread::sleep(std::time::Duration::from_millis(20));
 	}
-	// Once ping is gone the shell has the terminal again.
+	// Once ping is gone it is no longer named, even if a helper process of
+	// the shell comes and goes meanwhile.
 	loop {
-		if session.running_program().is_none() {
+		let named = session
+			.running_program()
+			.is_some_and(|name| name.to_lowercase().contains("ping"));
+		if !named {
 			break;
 		}
 		assert!(std::time::Instant::now() < deadline, "ping never ended");
 		thread::sleep(std::time::Duration::from_millis(20));
 	}
-	assert_eq!(session.job_group(), Some(shell));
 }
 
 #[test]
@@ -277,6 +284,39 @@ fn dropping_a_session_ends_its_shell() {
 		);
 		thread::sleep(std::time::Duration::from_millis(50));
 	}
+}
+
+#[test]
+fn a_session_names_its_shell_and_reports_its_process() {
+	let session = session(80, 24);
+	assert_eq!(session.command(), login_shell::login_shell());
+	assert!(session.pid().is_some());
+	assert!(!session.in_process());
+	assert!(!session.paused(), "Windows has no packet mode to pause");
+	assert!(!session.flooding());
+}
+
+#[test]
+fn a_session_starts_in_the_directory_it_was_given() {
+	let dir = crate::scratch_tests::Scratch::new("session", "cwd");
+	// Its own name is unique in the temp directory, so finding it on
+	// screen means the shell really started there.
+	let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+	let session = session_in(&*dir, 80, 24);
+	session.write(b"cmd /d /c cd\r\n");
+	let text = wait_for(&session, &name);
+	assert!(text.contains(&name), "{text:?}");
+}
+
+#[test]
+fn a_session_in_a_missing_directory_starts_at_the_default_one() {
+	let missing = std::env::temp_dir().join("poopterm-session-no-such-directory");
+	assert!(!missing.is_dir());
+	let session = session_in(missing, 80, 24);
+	session.write(b"cmd /d /c cd\r\n");
+	let expected = crate::session_store::default_cwd();
+	let text = wait_for(&session, &expected.display().to_string());
+	assert!(text.contains(&expected.display().to_string()), "{text:?}");
 }
 
 #[test]

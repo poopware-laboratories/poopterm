@@ -452,6 +452,15 @@ mod tests {
 		);
 	}
 
+	#[cfg(windows)]
+	#[test]
+	fn the_real_font_roots_are_the_environment_font_directories() {
+		assert_eq!(
+			font_roots(None, None, None, Vec::new()),
+			windows_font_roots(std::env::var_os("WINDIR"), std::env::var_os("LOCALAPPDATA"))
+		);
+	}
+
 	#[cfg(unix)]
 	#[test]
 	fn font_directories_follow_xdg_data_variables() {

@@ -665,6 +665,38 @@ fn a_tiny_window_size_is_taken() {
 }
 
 #[test]
+fn a_command_environment_reaches_the_program_case_insensitively() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo VALUE=%PoopTerm_Test_Var% & echo HOME=%USERPROFILE%")
+		.env("PoopTerm_Test_Var", "from-the-command");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	// cmd looks variables up ignoring case, so the mixed-case spelling of
+	// the override and of the inherited variable both resolve.
+	assert!(output.contains("VALUE=from-the-command"), "{output:?}");
+	let profile = std::env::var("USERPROFILE").unwrap();
+	assert!(output.contains(&format!("HOME={profile}")), "{output:?}");
+}
+
+#[test]
+fn a_command_without_a_directory_runs_where_this_process_does() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe").arg("/d").arg("/c").arg("cd");
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	let here = std::env::current_dir().unwrap();
+	assert!(
+		output
+			.to_lowercase()
+			.contains(&here.to_string_lossy().to_lowercase()),
+		"{output:?} does not name {here:?}"
+	);
+}
+
+#[test]
 fn a_reader_taken_before_the_spawn_delivers_the_output() {
 	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
 	let mut reader = pair.reader().unwrap();

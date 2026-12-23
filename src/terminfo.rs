@@ -172,6 +172,19 @@ pub(super) mod tests {
 		}
 	}
 
+	#[cfg(windows)]
+	#[test]
+	fn windows_has_no_terminfo_so_shells_get_xterm_256color() {
+		// Native Windows programs ignore terminfo: there is nowhere to find
+		// the entry, so the fallback is chosen.
+		assert!(search_dirs().is_empty());
+		let env = resolve(None);
+		assert_eq!(env.term, "xterm-256color");
+		assert!(env.extra.is_empty());
+		// An explicit term is still the user's choice.
+		assert_eq!(resolve(Some("xterm-poopterm")).term, "xterm-poopterm");
+	}
+
 	#[test]
 	fn term_falls_back_to_xterm_256color_without_the_entry() {
 		assert_eq!(choose_term(None, true), NAME);
