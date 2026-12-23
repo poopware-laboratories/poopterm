@@ -769,6 +769,33 @@ mod tests {
 	}
 
 	#[test]
+	fn a_balloon_taken_by_timeout_reports_nothing_when_clicked_later() {
+		let _lock = one_at_a_time();
+		let tester = Tester::new();
+		tester.show(71);
+		tester.drain();
+		tester.balloon(1, BALLOON_GONE[0]);
+		assert_eq!(tester.events(), [(71, Event::Closed)]);
+		// The click of the balloon already gone is not a second event.
+		tester.balloon(1, BALLOON_CLICK);
+		assert_eq!(tester.events(), []);
+	}
+
+	#[test]
+	fn a_key_shown_twice_closes_only_its_first_balloon() {
+		let _lock = one_at_a_time();
+		let tester = Tester::new();
+		tester.show(81);
+		tester.show(81);
+		tester.drain();
+		tester.notifier.close(81);
+		tester.drain();
+		// The second balloon of the same key still reports it.
+		tester.balloon(2, BALLOON_CLICK);
+		assert_eq!(tester.events(), [(81, Event::Activated(None))]);
+	}
+
+	#[test]
 	fn dropping_with_commands_queued_ends_the_thread() {
 		let _lock = one_at_a_time();
 		let (send, received) = mpsc::channel();
