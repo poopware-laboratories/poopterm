@@ -382,6 +382,42 @@ fn an_unregistered_console_has_no_child_yet() {
 }
 
 #[test]
+fn the_program_runs_in_the_given_directory() {
+	use crate::scratch_tests::Scratch;
+	let dir = Scratch::new("conpty", "cwd");
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe").arg("/d").arg("/c").arg("cd").cwd(&dir);
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert!(
+		output.contains(dir.to_str().unwrap()),
+		"{output:?} does not name {:?}",
+		&*dir
+	);
+}
+
+#[test]
+fn waiting_twice_reports_the_same_exit() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe").arg("/C").arg("exit 7");
+	let mut child = spawn(&command, &pair).unwrap();
+	assert_eq!(child.wait().unwrap(), Exit::Code(7));
+	assert_eq!(child.wait().unwrap(), Exit::Code(7));
+}
+
+#[test]
+fn a_reader_taken_before_the_spawn_delivers_the_output() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut reader = pair.reader().unwrap();
+	let command = Command::new("cmd.exe").arg("/C").arg("echo early-reader");
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	assert!(output.contains("early-reader"), "{output:?}");
+	child.wait().unwrap();
+}
+
+#[test]
 fn a_program_running_in_the_shell_becomes_the_foreground() {
 	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
 	let command = Command::new("cmd.exe")
