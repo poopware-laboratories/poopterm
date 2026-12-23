@@ -120,4 +120,68 @@ mod tests {
 		// Going back to the size the pair opened with is a change too.
 		assert!(sent.set(&pair.master, (80, 24), (0, 0)).unwrap());
 	}
+
+	#[test]
+	fn sizes_at_the_u16_boundary_are_exact_then_saturate() {
+		let exact = size(u16::MAX, u16::MAX, u16::MAX, u16::MAX);
+		assert_eq!(
+			WindowSize::of(u16::MAX.into(), u16::MAX.into(), (1, 1)),
+			exact
+		);
+		assert_eq!(
+			WindowSize::of(u16::MAX as usize + 1, u16::MAX as usize + 1, (1, 1)),
+			exact,
+			"one past the widest field is the same size"
+		);
+		// A pixel product saturates on its own axis only.
+		let wide = WindowSize::of(2, 1, (u16::MAX as usize, 3));
+		assert_eq!((wide.pixel_width, wide.pixel_height), (u16::MAX, 3));
+	}
+
+	#[test]
+	fn different_cells_that_saturate_alike_pack_alike() {
+		let saturated = pack(WindowSize::of(1000, 1000, (70, 70)));
+		assert_eq!(saturated, pack(WindowSize::of(1000, 1000, (80, 80))));
+		assert_ne!(saturated, pack(WindowSize::of(1000, 1001, (70, 70))));
+		assert_ne!(saturated, pack(WindowSize::of(999, 1000, (70, 70))));
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_default_sent_size_resends_even_the_size_the_pair_opened_with() {
+		let opened = WindowSize::of(80, 24, (0, 0));
+		let pair = device::open(opened).unwrap();
+		let sent = SentSize::default();
+		assert!(
+			sent.set(&pair.master, (80, 24), (0, 0)).unwrap(),
+			"nothing remembered yet"
+		);
+		assert!(!sent.set(&pair.master, (80, 24), (0, 0)).unwrap());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn each_field_of_a_sent_size_counts_on_its_own() {
+		let opened = WindowSize::of(80, 24, (0, 0));
+		let pair = device::open(opened).unwrap();
+		let sent = SentSize::new(opened);
+		// Swapping the grid's fields is a change, so none may share bits.
+		assert!(sent.set(&pair.master, (24, 80), (0, 0)).unwrap());
+		assert!(sent.set(&pair.master, (24, 80), (8, 0)).unwrap());
+		assert!(sent.set(&pair.master, (24, 80), (8, 16)).unwrap());
+		assert!(!sent.set(&pair.master, (24, 80), (8, 16)).unwrap());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_saturated_pixel_size_is_not_set_twice() {
+		let opened = WindowSize::of(80, 24, (0, 0));
+		let pair = device::open(opened).unwrap();
+		let sent = SentSize::new(opened);
+		assert!(sent.set(&pair.master, (100, 30), (70000, 70000)).unwrap());
+		assert!(
+			!sent.set(&pair.master, (100, 30), (80000, 80000)).unwrap(),
+			"both saturate to 65535 pixels"
+		);
+	}
 }

@@ -226,6 +226,10 @@ mod windows_tests {
 			"the caller waited {:?}",
 			start.elapsed()
 		);
+		assert!(
+			crate::sys::process::name(pid as i32).is_some(),
+			"the child was waited for on the caller's thread"
+		);
 		drop(pair);
 		assert!(gone(pid), "process {pid} still exists");
 	}
@@ -240,6 +244,30 @@ mod windows_tests {
 		}
 		for pid in pids {
 			assert!(gone(pid), "process {pid} still exists");
+		}
+	}
+
+	#[test]
+	fn a_child_with_output_left_unread_is_still_reaped() {
+		// The console's output pipe may still hold data when nobody reads
+		// it; waiting for the process must not depend on draining it.
+		let (child, pair) = start("echo leftover & exit 0");
+		let pid = child.id();
+		reap_later(child);
+		drop(pair);
+		assert!(gone(pid), "process {pid} still exists");
+	}
+
+	#[test]
+	fn reaping_one_child_after_another_leaves_nothing_behind() {
+		// Each round checks the process handle closed: a leaked one would
+		// keep the process object alive and its id resolvable.
+		for round in 0..12 {
+			let (child, pair) = start("exit 0");
+			let pid = child.id();
+			reap_later(child);
+			drop(pair);
+			assert!(gone(pid), "round {round}: process {pid} still exists");
 		}
 	}
 }

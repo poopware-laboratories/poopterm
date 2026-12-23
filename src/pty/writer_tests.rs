@@ -259,3 +259,85 @@ fn the_reply_bound_is_exact_and_typed_input_queues_past_it() {
 	assert!(out[..MAX_PENDING_REPLIES].iter().all(|&byte| byte == b'r'));
 	assert_eq!(&out[MAX_PENDING_REPLIES..], b"typed");
 }
+
+#[test]
+fn a_reply_that_crosses_the_bound_is_dropped_whole_and_one_that_fits_is_kept() {
+	const CHUNK: usize = 1024;
+	let gate = Arc::new((Mutex::new(false), Condvar::new()));
+	let data = Arc::new(Mutex::new(Vec::new()));
+	let writer = PtyWriter::spawn(Box::new(Gated {
+		gate: gate.clone(),
+		data: data.clone(),
+	}));
+	let reply = vec![b'r'; CHUNK];
+	// One chunk short of the bound; the writer thread is stuck in the sink,
+	// so every reply stays pending.
+	for _ in 0..MAX_PENDING_REPLIES / CHUNK - 1 {
+		writer.reply(&reply);
+	}
+	// One byte more than the budget left: dropped whole, not cut short.
+	writer.reply(&[b'o'; CHUNK + 1]);
+	// Exactly what is left still fits.
+	writer.reply(&reply);
+	// And now the budget is spent.
+	writer.reply(&reply);
+	{
+		let (open, wake) = &*gate;
+		*open.lock().unwrap() = true;
+		wake.notify_all();
+	}
+	drop(writer);
+	wait_for(&data, MAX_PENDING_REPLIES);
+	let out = data.lock().unwrap();
+	assert_eq!(out.len(), MAX_PENDING_REPLIES);
+	assert!(out.iter().all(|&byte| byte == b'r'), "a partial reply");
+}
+
+#[test]
+fn empty_writes_and_replies_send_nothing() {
+	let out = delivered(|writer| {
+		writer.write(b"");
+		writer.reply(b"");
+		writer.write(b"x");
+	});
+	assert_eq!(out, b"x");
+}
+
+#[test]
+fn clones_share_one_queue_and_keep_their_sends_in_order() {
+	let (mut reader, sink) = std::io::pipe().unwrap();
+	let writer = PtyWriter::spawn(Box::new(sink));
+	let other = writer.clone();
+	writer.write(b"one");
+	other.reply(b"two");
+	writer.write(b"three");
+	drop(writer);
+	drop(other);
+	let mut out = Vec::new();
+	reader.read_to_end(&mut out).unwrap();
+	assert_eq!(out, b"onetwothree");
+}
+
+/// A sink that refuses everything, as a shell that has exited does.
+struct Refusing;
+
+impl Write for Refusing {
+	fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+		Err(io::Error::from(io::ErrorKind::BrokenPipe))
+	}
+
+	fn flush(&mut self) -> io::Result<()> {
+		Ok(())
+	}
+}
+
+#[test]
+fn calls_after_the_sink_failed_return_instead_of_panicking() {
+	let writer = PtyWriter::spawn(Box::new(Refusing));
+	let start = Instant::now();
+	for _ in 0..100 {
+		writer.write(b"typed");
+		writer.reply(REPLY);
+	}
+	assert!(start.elapsed() < Duration::from_secs(1), "a call waited");
+}
