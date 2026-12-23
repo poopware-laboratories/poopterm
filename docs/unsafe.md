@@ -50,7 +50,8 @@ it wraps, so a call given the wrong kind of handle does not compile.
   `#[allow(unsafe_code)]` on its `mod` line.
 - **Files with operating-system or library calls:** `allocator`,
   `app/gpu`, `app/blur`, `app/wayland`, `app/x11`, `clipboard_windows`,
-  `cpu_baseline`, `mapped`, `objc`, `about_menu`, `platform`, `mac_window`,
+  `cpu_baseline`, `mapped`, `notifier/windows`, `objc`, `about_menu`,
+  `platform`, `mac_window`,
   `ios_keyboard`, `ios_scene`, `ios_photos`, `ios_paths`, `ios_window`,
   `ios_jit`, `pkg/download`, `sys/dl_windows` and `sys/known_folder`. Each
   starts with `#![allow(unsafe_code)]` (or a cfg_attr equivalent on Windows)

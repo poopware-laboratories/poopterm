@@ -91,8 +91,9 @@ ones are green.
    (`FOLDERID_RoamingAppData` / `FOLDERID_LocalAppData`) with
    `%APPDATA%`/`%LOCALAPPDATA%` as a fallback only. The account lookup
    (`sys::user::uid`/`shell`/`login`) is Unix-only; Windows runtime paths
-   do not use POSIX user ids. `dbus`, `portal`, `notifier` and `cgroup*`
-   are `cfg`'d out; notifications and attention follow later.
+   do not use POSIX user ids. `dbus`, `portal` and `cgroup*` are `cfg`'d
+   out; notifications use a balloon from a notification-area icon on a
+   hidden message-only window, and attention goes through winit.
 8. **Fonts.** `fonts::roots` hard-codes XDG and macOS paths. Windows scans
    `%WINDIR%\Fonts` and `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, and the
    database cache moves to `%LOCALAPPDATA%\poopterm`.
@@ -147,6 +148,9 @@ The PTY tests run against a real ConPTY, next to the POSIX ones:
   pseudoconsole alive while the reader drains; the child is reaped when it
   exits. Exiting `poopterm` while a shell is mid-write can still drop the
   tail of its output.
+- **Notifications are balloons.** Title, body and urgency reach the
+  notification area, and a click focuses the session, but the balloon has
+  no buttons, icons or expiry of its own, and the app name is the icon's.
 - **The GPU path is unverified.** `renderer = "gpu"` is opt-in; tests that
   require a real Vulkan device are skipped/fail on hosts with no device.
 
