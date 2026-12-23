@@ -62,6 +62,7 @@ fn an_empty_file_reads_as_empty_bytes_which_no_font_parses() {
 	let path = dir.join("empty.ttf");
 	fs::write(&path, b"").unwrap();
 	let data = read_file(&path).unwrap();
+	assert!(matches!(data, Data::Owned(_)), "nothing to map");
 	assert!(data.is_empty());
 	assert!(Font::from_bytes(data, 0).is_err());
 }

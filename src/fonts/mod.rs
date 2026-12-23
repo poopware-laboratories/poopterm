@@ -301,6 +301,34 @@ mod tests {
 		assert_eq!(source(None, None, None), None);
 	}
 
+	#[test]
+	fn a_home_relative_font_path_starts_at_home() {
+		assert_eq!(
+			font_source(Some(" ~/fonts/Mono.ttf ".into()), None, None),
+			Some(FontSource::File(default_cwd().join("fonts/Mono.ttf")))
+		);
+		// font_path expands the same way when the environment names nothing.
+		assert_eq!(
+			font_source(None, Some("~/Mono.ttf".into()), Some("Iosevka".into())),
+			Some(FontSource::File(default_cwd().join("Mono.ttf")))
+		);
+		// Only a leading "~/" is home; "~" and "~user" are ordinary names.
+		for literal in ["~", "~other/x.ttf", "fonts/~x.ttf"] {
+			assert_eq!(
+				font_source(Some(literal.into()), None, None),
+				Some(FontSource::File(literal.into())),
+				"{literal}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_font_file_is_located_without_the_database() {
+		// Whether it exists is only known when it is loaded.
+		let path = PathBuf::from("/nowhere/Mono.ttf");
+		assert_eq!(locate(FontSource::File(path.clone())), Some((path, 0)));
+	}
+
 	/// Installed faces of `families`, one file each, at 400 unless named
 	/// with a weight after a colon, italic when it ends in `i`.
 	fn installed(families: &[&str]) -> db::Cache {
@@ -347,6 +375,15 @@ mod tests {
 	}
 
 	#[test]
+	fn a_blank_configured_ui_family_falls_back_to_the_platform_list() {
+		let db = installed(&["DejaVu Sans"]);
+		assert_eq!(
+			ui_font_file(&db, Some("   "), &["Inter", "DejaVu Sans"]),
+			Some(("/DejaVu Sans.ttf".into(), 0))
+		);
+	}
+
+	#[test]
 	fn a_family_without_a_regular_face_still_draws_in_its_closest() {
 		let db = installed(&["Inter:700", "Inter:300", "Inter:400i"]);
 		assert_eq!(
@@ -378,6 +415,18 @@ mod tests {
 			[PathBuf::from(r"D:\Win\Fonts")]
 		);
 		assert!(windows_font_roots(None, None).is_empty());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_directories_ignore_the_xdg_roots() {
+		let given = font_roots(
+			Some(r"C:\Users\me".into()),
+			Some(r"C:\data".into()),
+			Some(r"C:\data2".into()),
+			vec![PathBuf::from(r"C:\fontconfig")],
+		);
+		assert_eq!(given, font_roots(None, None, None, Vec::new()));
 	}
 
 	#[cfg(windows)]
@@ -503,5 +552,20 @@ mod naming_tests {
 		assert_eq!(file_name(Path::new("/fonts/.hidden")), ".hidden");
 		assert_eq!(file_name(Path::new("font.ttf")), "font");
 		assert_eq!(file_name(Path::new("no-extension")), "no-extension");
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_paths_are_named_by_their_file_stem() {
+		assert_eq!(
+			file_name(Path::new(r"C:\Windows\Fonts\consola.ttf")),
+			"consola"
+		);
+		assert_eq!(
+			source_name(&FontSource::File(
+				r"C:\Users\me\fonts\JetBrainsMono-Regular.ttf".into()
+			)),
+			"JetBrainsMono-Regular"
+		);
 	}
 }
