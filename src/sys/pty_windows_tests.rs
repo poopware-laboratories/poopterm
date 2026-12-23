@@ -66,6 +66,155 @@ fn window_sizes_saturate_to_what_a_coord_carries() {
 }
 
 #[test]
+fn window_sizes_hold_exact_cells_and_pixels_until_they_overflow() {
+	assert_eq!(
+		WindowSize::of(80, 24, (9, 18)),
+		WindowSize {
+			cols: 80,
+			rows: 24,
+			pixel_width: 720,
+			pixel_height: 432,
+		}
+	);
+	assert_eq!(WindowSize::of(0, 0, (9, 18)), WindowSize::default());
+	// The cell count saturates on its own, without wrapping the pixels.
+	let huge = WindowSize::of(usize::MAX, 1, (2, 0));
+	assert_eq!(huge.cols, u16::MAX);
+	assert_eq!(huge.pixel_width, u16::MAX);
+	assert_eq!(huge.pixel_height, 0);
+}
+
+#[test]
+fn coords_carry_cells_and_saturate_to_a_short() {
+	let exact = coord(WindowSize::of(80, 24, (9, 18)));
+	assert_eq!((exact.x, exact.y), (80, 24));
+	let saturated = coord(WindowSize {
+		cols: 1000,
+		rows: 40_000,
+		pixel_width: 0,
+		pixel_height: 0,
+	});
+	assert_eq!((saturated.x, saturated.y), (1000, i16::MAX));
+}
+
+#[test]
+fn a_pair_hands_out_its_reader_and_writer_once() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	assert!(pair.reader().is_ok());
+	assert!(pair.writer().is_ok());
+	match pair.reader() {
+		Ok(_) => panic!("a pair has only one output end"),
+		Err(error) => assert_eq!(error.kind(), io::ErrorKind::BrokenPipe),
+	}
+	match pair.writer() {
+		Ok(_) => panic!("a pair has only one input end"),
+		Err(error) => assert_eq!(error.kind(), io::ErrorKind::BrokenPipe),
+	}
+}
+
+#[test]
+fn closing_a_console_twice_is_harmless() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let console = pair.master.console();
+	assert_eq!(console.handle(), pair.master.handle());
+	console.close();
+	console.close();
+	// Dropping the pair closes it once more; the guard makes that a no-op.
+	drop(console);
+	drop(pair);
+}
+
+#[test]
+fn closing_the_console_lets_the_reader_reach_the_end() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut reader = pair.reader().unwrap();
+	pair.master.console().close();
+	let mut buffer = [0u8; 16];
+	assert_eq!(reader.read(&mut buffer).unwrap(), 0);
+}
+
+#[test]
+fn a_marked_end_drains_an_empty_reader_after_the_polls() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let mut reader = pair.reader().unwrap();
+	pair.master.console().mark_exited();
+	let started = std::time::Instant::now();
+	let mut buffer = [0u8; 8];
+	assert_eq!(reader.read(&mut buffer).unwrap(), 0);
+	// The reader waits out the polls before believing an empty pipe drained
+	// (half of them at least, with timer granularity).
+	assert!(started.elapsed() >= DRAIN_PAUSE * 5);
+}
+
+#[test]
+fn the_reader_drains_a_fast_programs_last_output_without_waiting_first() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/C")
+		.arg("for /L %i in (1,1,2000) do @echo line-%i");
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	assert!(output.contains("line-1\r\n"), "first line missing");
+	assert!(output.contains("line-2000"), "last line lost: {output:?}");
+	assert_eq!(child.wait().unwrap(), Exit::Code(0));
+}
+
+#[test]
+fn input_written_to_the_pair_reaches_the_program() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg("$line = [Console]::In.ReadLine(); Write-Output ('got-' + $line)");
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut writer = pair.writer().unwrap();
+	writer.write_all(b"input-ok\r\n").unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut output = String::new();
+	reader.read_to_string(&mut output).unwrap();
+	// The writer stays open until the program ends: closing the console's
+	// input early makes it see end of input before it reads the line.
+	drop(writer);
+	assert!(output.contains("got-input-ok"), "{output:?}");
+	child.wait().unwrap();
+}
+
+#[test]
+fn hanging_up_ends_a_long_running_child() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/C")
+		.arg("ping")
+		.arg("-n")
+		.arg("30")
+		.arg("127.0.0.1");
+	let mut child = spawn(&command, &pair).unwrap();
+	let console = pair.master.console();
+	assert!(!console.child_ended(), "the child is still running");
+	let started = std::time::Instant::now();
+	child.hang_up().unwrap();
+	assert_eq!(child.wait().unwrap(), Exit::Code(1));
+	assert!(started.elapsed() < std::time::Duration::from_secs(5));
+	assert!(console.child_ended(), "the ended child is seen as ended");
+}
+
+#[test]
+fn a_started_child_is_registered_with_the_console() {
+	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let console = pair.master.console();
+	assert_eq!(console.process_id(), None);
+	let mut child = spawn(&Command::new("cmd.exe"), &pair).unwrap();
+	assert_eq!(console.process_id(), Some(child.id()));
+	assert!(!console.child_ended());
+	child.hang_up().unwrap();
+	child.wait().unwrap();
+	assert!(console.child_ended());
+}
+
+#[test]
 fn descendants_follow_the_tree_through_generations() {
 	let tree = [(10, 1), (11, 1), (12, 10), (13, 12), (14, 99)];
 	let mut found = descendants(&tree, 1);
@@ -81,6 +230,8 @@ fn a_parent_cycle_is_visited_once() {
 	let mut found = descendants(&[(2, 1), (1, 2)], 1);
 	found.sort_unstable();
 	assert_eq!(found, [2]);
+	// The root itself is never reported, even when it claims itself as parent.
+	assert!(descendants(&[(7, 7)], 7).is_empty());
 }
 
 #[test]
@@ -132,6 +283,7 @@ fn an_idle_shell_is_its_own_foreground() {
 	let child = spawn(&Command::new("cmd.exe"), &pair).unwrap();
 	let shell = foreground(&pair.master).unwrap();
 	assert!(shell > 0);
+	assert_eq!(shell, child.id() as i32);
 	assert_eq!(foreground(&pair.master).unwrap(), shell);
 	child.hang_up().unwrap();
 }

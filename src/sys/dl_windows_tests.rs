@@ -65,3 +65,47 @@ fn the_vulkan_loader_is_named_in_its_error_when_missing() {
 		Err(message) => assert!(message.contains("vulkan-1.dll"), "{message}"),
 	}
 }
+
+#[test]
+fn a_name_without_its_extension_resolves_to_the_same_library() {
+	let bare = Library::open(c"kernel32").unwrap();
+	assert!(bare.symbol(c"LoadLibraryW").is_some());
+}
+
+#[test]
+fn library_names_are_case_insensitive() {
+	let upper = Library::open(c"KERNEL32.DLL").unwrap();
+	assert!(upper.symbol(c"LoadLibraryW").is_some());
+}
+
+#[test]
+fn a_symbol_is_only_found_in_the_library_that_exports_it() {
+	let kernel = Library::open(KERNEL32).unwrap();
+	let user = Library::open(c"user32.dll").unwrap();
+	assert!(user.symbol(c"MessageBoxW").is_some());
+	assert!(kernel.symbol(c"MessageBoxW").is_none());
+	assert!(user.symbol(c"GetProcAddress").is_none());
+	// An empty name is no symbol, not the module's base address.
+	assert!(kernel.symbol(c"").is_none());
+}
+
+#[test]
+fn opening_and_dropping_many_handles_leaves_the_library_usable() {
+	for _ in 0..64 {
+		let library = Library::open(KERNEL32).unwrap();
+		assert!(library.symbol(c"GetProcAddress").is_some());
+	}
+	// A lost reference count would have unloaded it (or worse) by now.
+	let library = Library::open(KERNEL32).unwrap();
+	assert!(library.symbol(c"GetProcAddress").is_some());
+}
+
+#[test]
+fn a_directory_is_an_error_naming_it() {
+	let directory = env!("CARGO_MANIFEST_DIR");
+	let name = std::ffi::CString::new(directory).unwrap();
+	let Err(message) = Library::open(&name) else {
+		panic!("opened a directory as a library");
+	};
+	assert!(message.contains(directory), "{message}");
+}

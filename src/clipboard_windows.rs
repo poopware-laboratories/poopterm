@@ -165,7 +165,8 @@ fn wide(text: &str) -> Vec<u16> {
 
 #[cfg(test)]
 mod tests {
-	use super::{bounded_len, wide};
+	use super::{bounded_len, read, wide, write};
+	use std::io;
 
 	#[test]
 	fn the_scan_stops_at_the_nul_or_the_end_of_the_block() {
@@ -180,5 +181,42 @@ mod tests {
 		assert_eq!(wide(""), [0]);
 		assert_eq!(wide("ab"), [b'a' as u16, b'b' as u16, 0]);
 		assert_eq!(wide("é"), [0xe9, 0]);
+	}
+
+	#[test]
+	fn wide_strings_encode_surrogate_pairs_and_keep_embedded_nuls() {
+		assert_eq!(wide("𝄞"), [0xD834, 0xDD1E, 0]);
+		assert_eq!(wide("a\0b"), [b'a' as u16, 0, b'b' as u16, 0]);
+	}
+
+	/// Runs `attempt` until it succeeds or the clipboard stays busy for a
+	/// second: another program can hold it for a moment.
+	fn with_retries<T>(mut attempt: impl FnMut() -> io::Result<T>) -> Option<T> {
+		(0..20).find_map(|_| match attempt() {
+			Ok(value) => Some(value),
+			Err(_) => {
+				std::thread::sleep(std::time::Duration::from_millis(50));
+				None
+			}
+		})
+	}
+
+	#[test]
+	fn text_written_to_the_clipboard_reads_back() {
+		// Reading first skips the test where no clipboard can be opened.
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		let text = "poopterm: héllo ☃ 𝄞 ".repeat(500);
+		if with_retries(|| write(&text)).is_none() {
+			return;
+		}
+		assert_eq!(with_retries(read).as_deref(), Some(text.as_str()));
+		// Empty text is just the terminator, and reads back empty.
+		if with_retries(|| write("")).is_some() {
+			assert_eq!(with_retries(read).as_deref(), Some(""));
+		}
+		// Put back what was there, as text.
+		let _ = with_retries(|| write(&previous));
 	}
 }
