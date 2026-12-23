@@ -344,5 +344,7 @@ mod alpha_interpolation_tests {
 		assert_eq!(out[0], RED);
 		assert_eq!(out[1], 0xff80_0080);
 		assert_eq!(out[2], BLUE);
+		assert_eq!(out[0] >> 24, 0xff);
+		assert_eq!(out[2] >> 24, 0xff);
 	}
 }
