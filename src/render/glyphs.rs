@@ -4,7 +4,7 @@ use std::collections::hash_map::Entry;
 use cache::Generations;
 
 use crate::fonts::{
-	Font, Metrics,
+	Font, FontStyle, Metrics, Styles,
 	fallback::{SystemFallback, has},
 };
 
@@ -82,7 +82,9 @@ pub(crate) struct FontSet {
 	configured: usize,
 	/// Installed fonts, searched when no font above has a character.
 	system: Option<SystemFallback>,
-	cache: Generations<(char, u32, Presentation, bool), Glyph>,
+	/// Real cuts of the primary family, when it has them.
+	styles: Styles,
+	cache: Generations<(char, u32, Presentation, FontStyle), Glyph>,
 	/// Clusters joined into one glyph, keyed by the pixel size's bits and
 	/// the characters; `None` for those no font joins.
 	clusters: Generations<Box<[u32]>, Option<Glyph>>,
@@ -104,6 +106,7 @@ impl FontSet {
 			configured: fallbacks.len(),
 			fallbacks,
 			system: None,
+			styles: Styles::default(),
 			cache: Generations::new(MAX_CACHED_GLYPHS),
 			clusters: Generations::new(MAX_CACHED_GLYPHS),
 			cluster_key: Vec::new(),
@@ -117,9 +120,11 @@ impl FontSet {
 
 	/// The configured fonts, falling back to every installed font.
 	pub(crate) fn load() -> Self {
-		let (primary, fallbacks) = crate::fonts::load_fonts();
+		let (primary, fallbacks, styles) = crate::fonts::load_fonts();
 		let system = SystemFallback::new(crate::fonts::system_fonts);
-		Self::new(primary, fallbacks).with_system_fallback(system)
+		Self::new(primary, fallbacks)
+			.with_styles(styles)
+			.with_system_fallback(system)
 	}
 
 	/// The proportional font for window chrome, falling back to every
@@ -147,6 +152,13 @@ impl FontSet {
 		self
 	}
 
+	/// Also uses the primary family's real bold and italic cuts, when the
+	/// loader found them.
+	pub(crate) fn with_styles(mut self, styles: Styles) -> Self {
+		self.styles = styles;
+		self
+	}
+
 	pub(crate) fn primary(&self) -> &Font {
 		&self.primary
 	}
@@ -169,43 +181,56 @@ impl FontSet {
 	/// with the first font that contains it, an installed one if none does
 	/// (the primary font otherwise).
 	#[inline]
+	pub(crate) fn glyph(&mut self, ch: char, px: f32) -> &Glyph {
+		self.glyph_style(ch, px, FontStyle::REGULAR)
+	}
+
 	/// How far text drawing moves past `ch` at `px`, in whole pixels.
 	pub(crate) fn advance(&mut self, ch: char, px: f32) -> usize {
 		self.glyph(ch, px).metrics.advance_width.ceil() as usize
 	}
 
-	/// The cached glyph for `ch` at `px`, upright.
-	pub(crate) fn glyph(&mut self, ch: char, px: f32) -> &Glyph {
-		self.glyph_styled(ch, px, false)
+	/// [`Self::glyph`], rasterized from a leaned outline when `italic`.
+	#[cfg(test)]
+	pub(crate) fn glyph_styled(&mut self, ch: char, px: f32, italic: bool) -> &Glyph {
+		self.glyph_style(
+			ch,
+			px,
+			FontStyle {
+				bold: false,
+				italic,
+			},
+		)
 	}
 
-	/// [`Self::glyph`], rasterized from a leaned outline when `italic`.
-	pub(crate) fn glyph_styled(&mut self, ch: char, px: f32, italic: bool) -> &Glyph {
-		self.presented_styled(ch, px, Presentation::Default, italic)
+	/// [`Self::glyph`], using the primary family's real bold or italic cut
+	/// when it has one, and synthesizing the missing effects otherwise.
+	pub(crate) fn glyph_style(&mut self, ch: char, px: f32, style: FontStyle) -> &Glyph {
+		self.presented_style(ch, px, Presentation::Default, style)
 	}
 
 	/// Returns the cached glyph for `ch` at `px` in `presentation`, upright.
 	#[cfg(test)]
 	#[inline]
 	pub(crate) fn presented(&mut self, ch: char, px: f32, presentation: Presentation) -> &Glyph {
-		self.presented_styled(ch, px, presentation, false)
+		self.presented_style(ch, px, presentation, FontStyle::REGULAR)
 	}
 
-	/// [`Self::presented`], with the outline leaned when `italic`: from a
+	/// [`Self::presented`], with real or synthesized bold and italic: from a
 	/// color font for an emoji, and from one without a color glyph for
-	/// text, when some font has one; otherwise as [`Self::glyph_styled`]
+	/// text, when some font has one; otherwise as [`Self::glyph_style`]
 	/// finds it.
 	#[inline]
-	pub(crate) fn presented_styled(
+	pub(crate) fn presented_style(
 		&mut self,
 		ch: char,
 		px: f32,
 		presentation: Presentation,
-		italic: bool,
+		style: FontStyle,
 	) -> &Glyph {
 		self
 			.cache
-			.get_or_insert_with((ch, px.to_bits(), presentation, italic), || {
+			.get_or_insert_with((ch, px.to_bits(), presentation, style), || {
 				let emoji = match presentation {
 					Presentation::Default => emoji_presentation(ch),
 					Presentation::Emoji => true,
@@ -228,11 +253,16 @@ impl FontSet {
 				let found = text_font
 					.or_else(|| emoji.then(|| find(true)).flatten())
 					.or_else(|| (!has(&self.primary, ch, false)).then(|| find(false))?);
-				let font = found.map_or(&self.primary, |index| &self.fallbacks[index]);
+				let (font, synth) = found.map_or_else(
+					|| primary_styled(&self.primary, &self.styles, style, ch),
+					|index| (&self.fallbacks[index], style),
+				);
 				let color = font.rasterize_color(ch, px);
 				let (metrics, coverage) = match &color {
 					Some((metrics, _)) => (*metrics, Vec::new()),
-					None => font.rasterize_glyph_styled(font.lookup_glyph_index(ch), px, italic),
+					None => {
+						font.rasterize_glyph_styled(font.lookup_glyph_index(ch), px, synth.italic, synth.bold)
+					}
 				};
 				let color = color.map(|(_, pixels)| pixels);
 				Glyph {
@@ -296,6 +326,44 @@ impl FontSet {
 /// wide characters among symbols, which leaves out CJK.
 pub(crate) fn emoji_presentation(ch: char) -> bool {
 	matches!(u32::from(ch), 0x2300..=0x2bff | 0x1f000..=0x1fbff) && crate::width::width(ch) == 2
+}
+
+/// The primary face for `style` and `ch`, and the effects left to
+/// synthesize. A missing cut falls back to the regular face.
+fn primary_styled<'a>(
+	primary: &'a Font,
+	styles: &'a Styles,
+	style: FontStyle,
+	ch: char,
+) -> (&'a Font, FontStyle) {
+	let (face, bold, italic) = match (style.bold, style.italic) {
+		(true, true) => match (&styles.bold_italic, &styles.italic, &styles.bold) {
+			(Some(face), _, _) => (face, true, true),
+			(None, Some(face), _) => (face, false, true),
+			(None, None, Some(face)) => (face, true, false),
+			(None, None, None) => (primary, false, false),
+		},
+		(true, false) => styles
+			.bold
+			.as_ref()
+			.map_or((primary, false, false), |face| (face, true, false)),
+		(false, true) => styles
+			.italic
+			.as_ref()
+			.map_or((primary, false, false), |face| (face, false, true)),
+		(false, false) => (primary, false, false),
+	};
+	if has(face, ch, false) {
+		(
+			face,
+			FontStyle {
+				bold: style.bold && !bold,
+				italic: style.italic && !italic,
+			},
+		)
+	} else {
+		(primary, style)
+	}
 }
 
 #[cfg(test)]
@@ -551,6 +619,65 @@ mod tests {
 		assert!(fonts.glyph('☃', 16.0).color.is_none());
 		// A character only a color font has is still drawn, in color.
 		assert!(fonts.glyph('漢', 16.0).color.is_some());
+	}
+
+	#[test]
+	fn bold_glyphs_are_cached_apart_from_regular_ones() {
+		let mut fonts = FontSet::new(bundled(), Vec::new());
+		let regular = fonts.glyph('H', 16.0).coverage.clone();
+		let bold = fonts
+			.glyph_style('H', 16.0, FontStyle::BOLD)
+			.coverage
+			.clone();
+		assert_ne!(bold, regular);
+		assert_eq!(fonts.cached(), 2);
+	}
+
+	#[test]
+	fn a_real_bold_face_wins_over_synthetic_bold() {
+		let mut fonts = FontSet::new(bundled(), Vec::new()).with_styles(Styles {
+			bold: Some(outline('H')),
+			..Styles::default()
+		});
+		assert_eq!(
+			fonts.glyph_style('H', 16.0, FontStyle::BOLD).coverage,
+			outline('H').rasterize('H', 16.0).1
+		);
+	}
+
+	#[test]
+	fn a_real_italic_face_wins_over_synthetic_italic() {
+		let mut fonts = FontSet::new(bundled(), Vec::new()).with_styles(Styles {
+			italic: Some(outline('f')),
+			..Styles::default()
+		});
+		assert_eq!(
+			fonts.glyph_style('f', 16.0, FontStyle::ITALIC).coverage,
+			outline('f').rasterize('f', 16.0).1
+		);
+	}
+
+	#[test]
+	fn a_real_bold_italic_face_wins_over_both_synthetic_effects() {
+		let mut fonts = FontSet::new(bundled(), Vec::new()).with_styles(Styles {
+			bold_italic: Some(outline('H')),
+			..Styles::default()
+		});
+		assert_eq!(
+			fonts
+				.glyph_style('H', 16.0, FontStyle::BOLD_ITALIC)
+				.coverage,
+			outline('H').rasterize('H', 16.0).1
+		);
+	}
+
+	#[test]
+	fn fallback_fonts_get_synthetic_bold_and_italic() {
+		let mut fonts = FontSet::new(outline('x'), vec![outline('H')]);
+		let glyph = fonts.glyph_style('H', 16.0, FontStyle::BOLD_ITALIC);
+		let (_, expected) =
+			outline('H').rasterize_glyph_styled(outline('H').lookup_glyph_index('H'), 16.0, true, true);
+		assert_eq!(glyph.coverage, expected);
 	}
 
 	#[test]

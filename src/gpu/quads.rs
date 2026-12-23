@@ -122,17 +122,17 @@ impl QuadPen {
 	fn glyph_slot(&mut self, glyph: &Glyph, ink: Ink) -> Option<Slot> {
 		self.key.clear();
 		match ink {
-			Ink::Text(Shape::Char(ch, presentation), px, italic) => {
+			Ink::Text(Shape::Char(ch, presentation), px, style) => {
 				(self.key).extend([
 					0,
 					px.to_bits(),
 					presentation as u32,
 					ch as u32,
-					u32::from(italic),
+					style.bits(),
 				]);
 			}
-			Ink::Text(Shape::Cluster(chars), px, italic) => {
-				self.key.extend([1, px.to_bits(), u32::from(italic)]);
+			Ink::Text(Shape::Cluster(chars), px, style) => {
+				self.key.extend([1, px.to_bits(), style.bits()]);
 				self.key.extend(chars.iter().map(|&ch| ch as u32));
 			}
 			Ink::Drawn(ch, (w, h)) => self.key.extend([2, w as u32, h as u32, ch as u32]),

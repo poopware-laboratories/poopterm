@@ -216,26 +216,32 @@ impl Font {
 	/// rasterized, so the antialiasing follows the slant.
 	#[cfg(test)]
 	pub(crate) fn rasterize_italic(&self, ch: char, px: f32) -> (Metrics, Vec<u8>) {
-		self.rasterize_glyph_styled(self.face.glyph_index(ch), px, true)
+		self.rasterize_glyph_styled(self.face.glyph_index(ch), px, true, false)
 	}
 
 	/// [`Self::rasterize`] for a glyph by its index.
 	pub(crate) fn rasterize_glyph(&self, glyph: u16, px: f32) -> (Metrics, Vec<u8>) {
-		self.rasterize_glyph_styled(glyph, px, false)
+		self.rasterize_glyph_styled(glyph, px, false, false)
 	}
 
-	/// [`Self::rasterize_glyph`], leaning the outline when `italic`.
+	/// [`Self::rasterize_glyph`], leaning the outline when `italic` and
+	/// thickening the rasterized coverage when `bold`.
 	pub(crate) fn rasterize_glyph_styled(
 		&self,
 		glyph: u16,
 		px: f32,
 		italic: bool,
+		bold: bool,
 	) -> (Metrics, Vec<u8>) {
 		let (metrics, path) = self.outline(glyph, px, italic);
 		let mut raster = Raster::new(metrics.width, metrics.height);
 		let top = (metrics.ymin + metrics.height as i32) as f32;
 		raster.draw(&path, self.scale(px), metrics.xmin as f32, top);
-		(metrics, raster.coverage())
+		let mut coverage = raster.coverage();
+		if bold {
+			embolden(&mut coverage, metrics.width, metrics.height);
+		}
+		(metrics, coverage)
 	}
 
 	/// The glyph's outline and its pixel box: the bounds scaled and
@@ -268,5 +274,19 @@ impl Font {
 			advance_width,
 		};
 		(metrics, path)
+	}
+}
+
+/// Thickens `coverage` by one pixel to the right, keeping its box: synthetic
+/// bold for a face that has no bold cut. Each pixel takes the darker of
+/// itself and its left neighbor, so the edge moves without a second raster.
+fn embolden(coverage: &mut [u8], width: usize, height: usize) {
+	if width == 0 || height == 0 {
+		return;
+	}
+	for row in coverage.chunks_exact_mut(width) {
+		for x in (1..width).rev() {
+			row[x] = row[x].max(row[x - 1]);
+		}
 	}
 }

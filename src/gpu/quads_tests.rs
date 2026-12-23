@@ -6,7 +6,7 @@ use super::{
 	quads::{Fill, QuadPen, Upload},
 };
 use crate::{
-	fonts::Metrics,
+	fonts::{FontStyle, Metrics},
 	graphics::{Bitmap, Extent, Placement, Rect},
 	render::{
 		blend::blend,
@@ -276,15 +276,23 @@ fn an_italic_letter_and_its_upright_form_never_share_a_slot() {
 	let upright = fonts.glyph('H', 16.0);
 	pen.glyph(
 		upright,
-		Ink::Text(Shape::Char('H', Presentation::Default), 16.0, false),
+		Ink::Text(
+			Shape::Char('H', Presentation::Default),
+			16.0,
+			FontStyle::REGULAR,
+		),
 		(0, 0),
 		whole,
 		0xffff_ffff,
 	);
-	let italic = fonts.glyph_styled('H', 16.0, true);
+	let italic = fonts.glyph_style('H', 16.0, FontStyle::ITALIC);
 	pen.glyph(
 		italic,
-		Ink::Text(Shape::Char('H', Presentation::Default), 16.0, true),
+		Ink::Text(
+			Shape::Char('H', Presentation::Default),
+			16.0,
+			FontStyle::ITALIC,
+		),
 		(20, 0),
 		whole,
 		0xffff_ffff,
@@ -295,6 +303,30 @@ fn an_italic_letter_and_its_upright_form_never_share_a_slot() {
 		fill => panic!("{fill:?}"),
 	};
 	assert_ne!(slot(0), slot(1), "the italic form reused the upright slot");
+}
+
+#[test]
+fn bold_and_bold_italic_letters_keep_their_own_slots() {
+	let mut pen = pen();
+	pen.begin_frame(SIZE);
+	let mut fonts = fonts();
+	let whole = (0, 0, SIZE.0 as i32, SIZE.1 as i32);
+	for (x, style) in [
+		(0, FontStyle::REGULAR),
+		(20, FontStyle::BOLD),
+		(40, FontStyle::ITALIC),
+		(60, FontStyle::BOLD_ITALIC),
+	] {
+		let glyph = fonts.glyph_style('H', 16.0, style);
+		pen.glyph(
+			glyph,
+			Ink::Text(Shape::Char('H', Presentation::Default), 16.0, style),
+			(x, 0),
+			whole,
+			0xffff_ffff,
+		);
+	}
+	assert_eq!(pen.uploads.len(), 4, "every style gets its own bitmap");
 }
 
 #[test]
@@ -323,8 +355,12 @@ fn presentations_clusters_and_drawn_cells_never_share_a_slot() {
 		color: None,
 	};
 	let inks = [
-		Ink::Text(Shape::Char('x', Presentation::Emoji), 13.0, false),
-		Ink::Text(Shape::Cluster(&['\u{1}', 'x']), 13.0, false),
+		Ink::Text(
+			Shape::Char('x', Presentation::Emoji),
+			13.0,
+			FontStyle::REGULAR,
+		),
+		Ink::Text(Shape::Cluster(&['\u{1}', 'x']), 13.0, FontStyle::REGULAR),
 		Ink::Drawn('x', (13.0f32.to_bits() as usize, 1)),
 	];
 	pen.begin_frame(SIZE);
@@ -338,7 +374,11 @@ fn presentations_clusters_and_drawn_cells_never_share_a_slot() {
 fn empty_glyphs_draw_nothing_and_upload_nothing() {
 	let mut pen = pen();
 	pen.begin_frame(SIZE);
-	let ink = Ink::Text(Shape::Char(' ', Presentation::Default), 13.0, false);
+	let ink = Ink::Text(
+		Shape::Char(' ', Presentation::Default),
+		13.0,
+		FontStyle::REGULAR,
+	);
 	for (width, height) in [(0, 0), (0, 5), (5, 0)] {
 		let glyph = Glyph {
 			metrics: Metrics {

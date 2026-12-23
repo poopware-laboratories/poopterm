@@ -257,3 +257,47 @@ fn the_cache_keeps_the_color_flag_apart_from_drawable() {
 	// Version 6 recorded COLR emoji fonts as not color.
 	assert_eq!(decode(&text.replace("fonts 7", "fonts 6")), None);
 }
+
+#[test]
+fn styled_matching_returns_only_the_requested_cut() {
+	let cache = synthetic(&[
+		face("Mono", 400, false, true),
+		face("Mono", 500, false, true),
+		face("Mono", 700, false, true),
+		face("Mono", 400, true, true),
+		face("Mono", 700, true, true),
+	]);
+	let path = |found: Option<(&Path, u32)>| found.map(|(path, _)| path.to_owned());
+	assert_eq!(
+		path(cache.find_styled("Mono", 700, false)),
+		Some("/fonts/2.ttf".into())
+	);
+	assert_eq!(
+		path(cache.find_styled("Mono", 800, false)),
+		Some("/fonts/2.ttf".into())
+	);
+	assert_eq!(
+		path(cache.find_styled("Mono", 400, true)),
+		Some("/fonts/3.ttf".into())
+	);
+	assert_eq!(
+		path(cache.find_styled("Mono", 700, true)),
+		Some("/fonts/4.ttf".into())
+	);
+	let regular_and_italic = synthetic(&[
+		face("Mono", 400, false, true),
+		face("Mono", 400, true, true),
+	]);
+	assert_eq!(
+		path(regular_and_italic.find_styled("Mono", 700, false)),
+		None
+	);
+	assert_eq!(
+		path(regular_and_italic.find_styled("Mono", 700, true)),
+		None
+	);
+	assert_eq!(
+		path(regular_and_italic.find_styled("Mono", 400, true)),
+		Some("/fonts/1.ttf".into())
+	);
+}

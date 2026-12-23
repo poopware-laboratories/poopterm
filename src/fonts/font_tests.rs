@@ -361,9 +361,48 @@ fn italic_leans_by_a_sixth_of_its_height_at_every_size() {
 #[test]
 fn a_missing_italic_glyph_is_empty_and_has_its_advance() {
 	let font = Font::from_bytes(BUNDLED, 0).unwrap();
-	let (metrics, coverage) = font.rasterize_glyph_styled(u16::MAX, 16.0, true);
+	let (metrics, coverage) = font.rasterize_glyph_styled(u16::MAX, 16.0, true, false);
 	assert_eq!(coverage.len(), metrics.width * metrics.height);
 	assert_eq!((metrics.width, metrics.height), (0, 0));
 	let upright = font.rasterize_glyph(u16::MAX, 16.0).0;
 	assert_eq!(metrics.advance_width, upright.advance_width);
+}
+
+#[test]
+fn synthetic_bold_thickens_the_ink_without_moving_the_advance() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	let glyph = font.lookup_glyph_index('H');
+	let (regular_metrics, regular) = font.rasterize_glyph_styled(glyph, 16.0, false, false);
+	let (bold_metrics, bold) = font.rasterize_glyph_styled(glyph, 16.0, false, true);
+	assert_eq!(bold_metrics, regular_metrics);
+	assert_eq!(bold.len(), regular.len());
+	let ink = |coverage: &[u8]| coverage.iter().map(|&c| u32::from(c)).sum::<u32>();
+	assert!(
+		ink(&bold) > ink(&regular),
+		"bold must put more ink on the same box"
+	);
+	assert!(regular.iter().any(|&c| c > 0));
+	assert!(bold.iter().zip(&regular).any(|(b, r)| b > r));
+}
+
+#[test]
+fn synthetic_bold_and_italic_compose() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	let glyph = font.lookup_glyph_index('f');
+	let (_, italic) = font.rasterize_glyph_styled(glyph, 24.0, true, false);
+	let (_, both) = font.rasterize_glyph_styled(glyph, 24.0, true, true);
+	assert_eq!(both.len(), italic.len());
+	assert!(
+		both.iter().map(|&c| u32::from(c)).sum::<u32>()
+			> italic.iter().map(|&c| u32::from(c)).sum::<u32>()
+	);
+}
+
+#[test]
+fn synthetic_bold_leaves_empty_glyphs_alone() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	let space = font.lookup_glyph_index(' ');
+	let (metrics, bold) = font.rasterize_glyph_styled(space, 16.0, false, true);
+	assert_eq!(metrics.width * metrics.height, bold.len());
+	assert!(bold.iter().all(|&c| c == 0));
 }

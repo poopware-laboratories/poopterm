@@ -14,7 +14,7 @@ use super::{
 	pen::{Ink, Pen},
 };
 use crate::{
-	fonts::Metrics,
+	fonts::{FontStyle, Metrics},
 	graphics::{Placement, Rect},
 };
 use std::ops::Range;
@@ -22,10 +22,10 @@ use std::ops::Range;
 /// Which bitmap a glyph stroke shows.
 #[derive(Clone, Debug, PartialEq)]
 enum InkKey {
-	Char(char, Presentation, f32, bool),
+	Char(char, Presentation, f32, FontStyle),
 	/// A joined cluster: its characters in [`GridRecord::chars`], size and
-	/// whether it is italic.
-	Cluster(Range<usize>, f32, bool),
+	/// style.
+	Cluster(Range<usize>, f32, FontStyle),
 	/// A character made to fill a cell of this size.
 	Drawn(char, (usize, usize)),
 }
@@ -100,13 +100,13 @@ impl Pen for GridRecord {
 		color: u32,
 	) {
 		let ink = match ink {
-			Ink::Text(Shape::Char(ch, presentation), px, italic) => {
-				InkKey::Char(ch, presentation, px, italic)
+			Ink::Text(Shape::Char(ch, presentation), px, style) => {
+				InkKey::Char(ch, presentation, px, style)
 			}
-			Ink::Text(Shape::Cluster(chars), px, italic) => {
+			Ink::Text(Shape::Cluster(chars), px, style) => {
 				let start = self.chars.len();
 				self.chars.extend_from_slice(chars);
-				InkKey::Cluster(start..self.chars.len(), px, italic)
+				InkKey::Cluster(start..self.chars.len(), px, style)
 			}
 			Ink::Drawn(ch, cell) => InkKey::Drawn(ch, cell),
 			Ink::Ui(..) | Ink::Mono(..) | Ink::Icon(..) => {
@@ -152,11 +152,11 @@ fn replay(record: &GridRecord, p: &mut Painter, fonts: &mut FontSet) {
 				color,
 			} => {
 				let glyph = match *ink {
-					InkKey::Char(ch, presentation, px, italic) => {
-						fonts.presented_styled(ch, px, presentation, italic)
+					InkKey::Char(ch, presentation, px, style) => {
+						fonts.presented_style(ch, px, presentation, style)
 					}
-					InkKey::Cluster(ref chars, px, italic) => {
-						fonts.shaped_styled(Shape::Cluster(&record.chars[chars.clone()]), px, italic)
+					InkKey::Cluster(ref chars, px, style) => {
+						fonts.shaped_style(Shape::Cluster(&record.chars[chars.clone()]), px, style)
 					}
 					InkKey::Drawn(ch, cell) => match fonts.drawn(ch, cell) {
 						Some(Drawn::Bitmap { glyph, .. }) => glyph,
@@ -215,12 +215,40 @@ fn inks(input: &str) -> (GridRecord, Vec<InkKey>) {
 }
 
 #[test]
+fn bold_text_is_keyed_as_bold() {
+	let (_, inks) = inks("\x1b[1mH");
+	assert_eq!(
+		inks,
+		[InkKey::Char(
+			'H',
+			Presentation::Default,
+			13.0,
+			FontStyle::BOLD
+		)]
+	);
+}
+
+#[test]
+fn bold_italic_text_keeps_both_style_bits() {
+	let (_, inks) = inks("\x1b[1;3mH");
+	assert_eq!(
+		inks,
+		[InkKey::Char(
+			'H',
+			Presentation::Default,
+			13.0,
+			FontStyle::BOLD_ITALIC
+		)]
+	);
+}
+
+#[test]
 fn an_italic_glyph_may_lean_past_its_cell_on_both_sides() {
 	let (record, _) = inks("\x1b[3mH");
 	let italic: Vec<_> = (record.strokes.iter())
 		.filter_map(|stroke| match stroke {
 			Stroke::Glyph {
-				ink: InkKey::Char('H', _, _, true),
+				ink: InkKey::Char('H', _, _, FontStyle::ITALIC),
 				clip,
 				..
 			} => Some(*clip),
@@ -248,9 +276,9 @@ fn glyphs_are_keyed_by_character_presentation_and_size() {
 		inks,
 		[
 			InkKey::Drawn('╭', CELL),
-			InkKey::Char('❤', Presentation::Emoji, 13.0, false),
-			InkKey::Char('a', Presentation::Default, 13.0, false),
-			InkKey::Char('\u{301}', Presentation::Default, 13.0, false),
+			InkKey::Char('❤', Presentation::Emoji, 13.0, FontStyle::REGULAR),
+			InkKey::Char('a', Presentation::Default, 13.0, FontStyle::REGULAR),
+			InkKey::Char('\u{301}', Presentation::Default, 13.0, FontStyle::REGULAR),
 		]
 	);
 	let line = (record.strokes.iter()).filter(
@@ -305,8 +333,8 @@ fn scaled_text_is_keyed_at_its_scaled_size_and_presentation() {
 	let (_, inks) = inks(input);
 	// Each character is a block two rows tall; each row draws its slice of
 	// the blocks, right to left like every cell.
-	let heart = InkKey::Char('❤', Presentation::Emoji, 26.0, false);
-	let a = InkKey::Char('a', Presentation::Default, 26.0, false);
+	let heart = InkKey::Char('❤', Presentation::Emoji, 26.0, FontStyle::REGULAR);
+	let a = InkKey::Char('a', Presentation::Default, 26.0, FontStyle::REGULAR);
 	assert_eq!(inks, [a.clone(), heart.clone(), a, heart]);
 	assert_same(&view(&frame(input)), "scaled emoji");
 }

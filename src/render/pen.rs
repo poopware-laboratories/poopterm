@@ -5,7 +5,10 @@ use super::{
 	images::draw_placement,
 	painter::Painter,
 };
-use crate::graphics::{Placement, Rect};
+use crate::{
+	fonts::FontStyle,
+	graphics::{Placement, Rect},
+};
 
 /// What a glyph bitmap shows, for a renderer that draws glyphs itself.
 #[derive(Clone, Copy, Debug)]
@@ -14,9 +17,9 @@ use crate::graphics::{Placement, Rect};
 	expect(dead_code, reason = "the GPU renderer reads it next (#22)")
 )]
 pub(crate) enum Ink<'a> {
-	/// Font text at a pixel size and whether it is italic: one character,
-	/// or a cluster a font joins.
-	Text(Shape<'a>, f32, bool),
+	/// Font text at a pixel size and style: one character, or a cluster a
+	/// font joins.
+	Text(Shape<'a>, f32, FontStyle),
 	/// A box drawing, block, Braille or Powerline character made to fill a
 	/// cell of this size.
 	Drawn(char, (usize, usize)),

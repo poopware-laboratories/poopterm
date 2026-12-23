@@ -7,6 +7,7 @@ use super::{
 	quads_tests::Gpu,
 };
 use crate::{
+	fonts::FontStyle,
 	render::{
 		glyphs::{FontSet, Presentation, Shape},
 		grid_case_tests::{BG, fonts},
@@ -398,7 +399,7 @@ fn ui_glyphs_and_grid_glyphs_of_one_character_and_size_keep_their_own_slots() {
 	let shape = Shape::Char('a', Presentation::Default);
 	pen.glyph(
 		grid.glyph('a', 16.0),
-		Ink::Text(shape, 16.0, false),
+		Ink::Text(shape, 16.0, FontStyle::REGULAR),
 		(0, 0),
 		(0, 0, 40, 40),
 		1,
@@ -420,7 +421,7 @@ fn ui_glyphs_and_grid_glyphs_of_one_character_and_size_keep_their_own_slots() {
 	// A cluster of one character has a key as long as a UI glyph's.
 	pen.glyph(
 		grid.glyph('a', 16.0),
-		Ink::Text(Shape::Cluster(&['a']), 16.0, false),
+		Ink::Text(Shape::Cluster(&['a']), 16.0, FontStyle::REGULAR),
 		(0, 20),
 		(0, 0, 40, 40),
 		1,
