@@ -316,3 +316,33 @@ mod resize_property_tests {
 		}
 	}
 }
+
+#[cfg(test)]
+mod alpha_interpolation_tests {
+	use super::*;
+
+	const RED: u32 = 0xffff_0000;
+	const BLUE: u32 = 0xff00_00ff;
+
+	#[test]
+	fn bilinear_alpha_is_interpolated() {
+		let out = resample(&[0x80ff_0000, 0x0000_ff00], (2, 1), (3, 1));
+		assert_eq!(out[0] >> 24, 0x80);
+		assert_eq!(out[1] >> 24, 0x40);
+		assert_eq!(out[2] >> 24, 0x00);
+	}
+
+	#[test]
+	fn a_fully_transparent_output_pixel_has_no_rgb() {
+		let out = resample(&[0x0000_ff00, 0x0000_00ff], (2, 1), (3, 1));
+		assert_eq!(out[2], 0);
+	}
+
+	#[test]
+	fn growing_by_one_adds_quarter_steps() {
+		let out = resample(&[RED, BLUE], (2, 1), (3, 1));
+		assert_eq!(out[0], RED);
+		assert_eq!(out[1], 0xff80_0080);
+		assert_eq!(out[2], BLUE);
+	}
+}
