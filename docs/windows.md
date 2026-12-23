@@ -1,7 +1,7 @@
 # Windows port
 
 Status: **in progress, unreleased.** The port is implemented (workstreams
-1–10 below), is not merged, and has not been verified on a clean
+1–11 below), is not merged, and has not been verified on a clean
 `windows-latest` runner with a real window. Until then it should be read
 as a review branch, not a supported platform: the Vulkan path is opt-in
 (`renderer = "gpu"`), `Auto` stays on the software renderer there, and the
