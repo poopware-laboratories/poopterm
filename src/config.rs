@@ -416,7 +416,7 @@ pub(crate) fn preferred_home(
 /// appended. Data, state and cache get different leaves (`poopterm`,
 /// `poopterm-state`, `poopterm-cache`): one shared directory would let
 /// clearing the cache wipe the session state with it.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 fn windows_dir(
 	variable: &str,
 	leaf: &str,
