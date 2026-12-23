@@ -258,15 +258,17 @@ issue before starting a piece.
 - **cgroups v2 per tab (Linux): join before `exec`.** The terminal asks
   systemd for a scope with `Delegate=yes` and lays it out itself
   (`src/cgroup_tree.rs`): the terminal in a `terminal` leaf with
-  `cpu.weight` 400, each shell in a `tab-<pid>` leaf with `memory.high` at
+  `cpu.weight` 400, each shell in a `tab-<id>` leaf with `memory.high` at
   7/8 of RAM, the delegated `cpu`, `memory` and `pids` controllers enabled,
   and empty leaves of closed tabs removed. Without systemd, our own cgroup
   is laid out the same way when it is writable and ours alone; a shell no
-  leaf can take gets a systemd scope of its own. Still to do: with our own
-  PTY layer, the shell joins its leaf before `exec`. Moving the shell
-  happens after it starts, so anything it forks in its first milliseconds
-  stays behind; `clone3(CLONE_INTO_CGROUP)` can close that gap now that we
-  spawn shells ourselves (`src/pty/spawn.rs`).
+  leaf can take gets a systemd scope of its own. **Done:** the worker
+  publishes the tree as soon as it is laid out; `spawn_session` opens the
+  tab's leaf and creates the shell in it with `clone3(CLONE_INTO_CGROUP)`
+  (`src/pty/spawn.rs`), so anything the shell forks in its first
+  milliseconds is already inside it. When the tree is not ready, the kernel
+  lacks `clone3` (before 5.7) or a sandbox refuses it, the shell is forked
+  and the worker moves it into its leaf as before.
 
 ## Replacing dependencies with our own code
 
@@ -296,11 +298,14 @@ least as fast.
     resolved before forking. `exec` and setup failures come back as `errno`
     through a close-on-exec pipe. Only async-signal-safe calls between `fork`
     and `exec`; everything is allocated before forking.
-  - **Join the tab's cgroup before `exec` (Linux).** With the delegated
-    subtree from the cgroups item, the child writes itself into its tab's
-    `cgroup.procs`, or is created there with `clone3(CLONE_INTO_CGROUP)`, so
-    nothing the shell starts escapes its group: the gap of today's
-    after-the-fact move goes to zero.
+  - **Done: join the tab's cgroup before `exec` (Linux).** With the
+    delegated subtree from the cgroups item, `spawn_session` opens the
+    tab's leaf and creates the shell in it with
+    `clone3(CLONE_INTO_CGROUP)`, so nothing the shell starts escapes its
+    group. A tree that is not ready yet, a kernel before 5.7 or a sandbox
+    that refuses `clone3` falls back to the after-the-fact move. The leaf
+    is named for the tab, not the shell, so it exists before the shell does
+    (`src/cgroup_tree.rs`, `src/cgroup.rs`).
   - **Done: termios defaults** (`src/sys/termios.rs`). `IUTF8` (Linux, macOS,
     and FreeBSD 14 and later), DEL as erase, the
     usual control characters, line editing, `\n` out as `\r\n` and 38400
@@ -312,11 +317,16 @@ least as fast.
     the same size, and the kernel sends `SIGWINCH` each time.
   - **Done: foreground process for closing** (`pty/running.rs`).
     `tcgetpgrp` on the master finds the foreground job; closing a pane or
-    tab where it is not the shell asks first, naming the program. Still to
-    do: tab titles and working-directory discovery from that job.
-  - **Flow control.** Packet mode (`TIOCPKT`) to notice `^S`/`^Q` (`IXON`)
-    stops and starts, so the UI can show that output is paused instead of
-    looking frozen.
+    tab where it is not the shell asks first, naming the program. **Done:
+    tab titles and working-directory discovery from that job**
+    (`Session::job_group`, `app::job_cwd`, `pty::title`; the tab bar names
+    the job while the shell leaves the title at its default, and new tabs
+    start where the job is, both falling back to the shell).
+  - **Done on Linux: flow control.** Packet mode (`TIOCPKT`) notices
+    `^S`/`^Q` (`IXON`) stops and starts; the reader clears the status byte
+    before the data, and the status bar says `paused` instead of the screen
+    looking frozen. The BSD request encoding is still to do, so macOS and
+    FreeBSD read the master as before.
   - **Done: reaping from one thread** (`src/pty/exits.rs`, `reap.rs`). A
     pidfd per shell in an epoll set on Linux, `EVFILT_PROC`/`NOTE_EXIT` in a
     kqueue on macOS and FreeBSD; one `Reaper` thread waits for each child
@@ -374,12 +384,14 @@ least as fast.
   ages, rows to copy and damage), `present::wayland` (libwayland-client
   opened at run time, `wl_shm` on our own event queue), which shows both
   windows' software frames on Wayland, and `present::x11` (libxcb opened at
-  run time, MIT-SHM by descriptor, else `PutImage`). Next: show X11 windows
-  through it, then macOS CALayer, and drop the crate. Dropping it also
-  unblocks Miri: softbuffer's `tiny-xlib` registers a constructor that
-  `dlopen`s libX11 at startup, which Miri cannot run, so no test runs under
-  it yet. Then run the pure modules (`term`, `parser`, `vt`, `inflate`,
-  `graphics`) under `cargo miri test` in CI.
+  run time, MIT-SHM by descriptor, else `PutImage`). **Done: X11 windows
+  show frames through it** (`app::x11`), with softbuffer only as the
+  fallback when the presenter cannot open or loses the server. Next: macOS
+  CALayer, and drop the crate. Dropping it also unblocks Miri: softbuffer's
+  `tiny-xlib` registers a constructor that `dlopen`s libX11 at startup,
+  which Miri cannot run, so no test runs under it yet. Then run the pure
+  modules (`term`, `parser`, `vt`, `inflate`, `graphics`) under `cargo miri
+  test` in CI.
 
 Kept for now: `winit` (windowing, IME and DPI are too much risk for the
 gain), `image` (wallpapers and iTerm2 inline images need JPEG and WebP), and `rfd`.
@@ -405,12 +417,15 @@ x = 8.
     (`render::optical`).
   - [x] Tab bar: 36 pixels, every tab and button 26 tall on one center
     line, a quiet pill for the active tab.
-  - [ ] Tab widths: equal-width tabs (120 to 200), the new tab button
-    right after the last one, the close button only on the active and
-    hovered tab.
-  - [ ] Settings: one label size, 48-pixel rows, 28-pixel controls,
-    centered stepper values, no repeated headings; changes apply and save
-    at once, without Save and Done.
+  - [x] Tab widths: equal-width tabs (120 to 200) under the Minimal look
+    (`ui::tabs::tab_layout_for_look`), the new tab button right after the
+    last one, the close button only on the active and hovered tab
+    (`ui::header`, `src/ui/header_tests.rs`).
+  - [ ] Settings: one label size and 48-pixel rows are in
+    (`ui::settings_layout`, `src/app/settings_minimal_tests.rs`); still to
+    do: 28-pixel controls, centered stepper values, no repeated headings,
+    and applying and saving at once without Save and Done
+    (`SettingsTarget::Save` still exists).
 
 - **One title line on Linux.** Merge the title bar into the tab bar: tabs,
   new tab, settings, then minimize, maximize and close, in one row, with
@@ -433,8 +448,9 @@ x = 8.
   - [x] Choose decorations (`decorations` key): our own where the compositor
     offers no xdg-decoration (GNOME) and the horizontal header is shown;
     read `button-layout` from the settings portal.
-  - [ ] Follow `SettingChanged` from the portal, so a new `button-layout`
-    applies without a restart.
+  - [x] Follow `SettingChanged` from the portal, so a new `button-layout`
+    applies without a restart (`portal::watch_button_layout`, tested against
+    a private bus in `src/portal_tests.rs`).
   - [ ] Client decorations with vertical or hidden tabs: a slim title row
     to hold the buttons, so `auto` can use them there too.
 
@@ -449,8 +465,9 @@ step.
   position and new output announcements first; selection after.
 - **IME preedit.** Draw the composing text at the cursor and place the
   candidate window there (`Ime::Preedit`, `set_ime_cursor_area`).
-- **Keyboard-only Settings.** Tab and Shift+Tab focus order through every
-  control, with a visible focus ring.
+- [x] **Keyboard-only Settings.** Tab and Shift+Tab focus order through
+  every control, with a visible focus ring (`app::settings_focus`, tested in
+  `src/app/settings_focus_tests.rs`).
 - **Reduced motion.** `reduce_motion` holds kitty animations; still to do:
   a Settings toggle, following the desktop's preference where the platform
   exposes one (the settings portal's `org.gnome.desktop.interface`

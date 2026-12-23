@@ -228,12 +228,14 @@ fn the_status_bar_draws_only_inside_its_strip() {
 			let input = StatusInput {
 				look: crate::ui::bevel::Look::Flat,
 				link,
+				host: None,
 				place: Some("root@box"),
 				cwd: &long,
 				shell: &shell,
 				size: (80, 24),
 				theme: theme.kind.name(),
 				broadcast: false,
+				paused: false,
 			};
 			let rect = (0, 300, width, 26 * scale);
 			let model = status_bar(&input, rect, (scale, 12.0 * scale as f32), &theme);

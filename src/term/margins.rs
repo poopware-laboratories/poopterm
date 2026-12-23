@@ -75,14 +75,34 @@ impl Term {
 	}
 
 	/// CR: to the left margin from at or right of it (always in origin
-	/// mode), else to the first column.
+	/// mode), else to the first column. XTMARGINS changes where it goes:
+	/// option 1 always uses the left margin, and option 2 uses column one
+	/// from past the right margin.
 	#[inline(always)]
 	pub(crate) fn carriage_return(&mut self) {
 		self.cx = if self.origin_mode {
 			self.left_margin
+		} else if self.margin_options & 2 != 0 && self.cx > self.right_margin {
+			0
+		} else if self.margin_options & 1 != 0 {
+			self.left_margin
 		} else {
 			self.line_start()
 		};
+	}
+
+	/// XTMARGINS: the options are the OR of their parameters; an explicit
+	/// zero disables them all and unknown bits are dropped.
+	pub(crate) fn set_margin_options(&mut self, options: impl Iterator<Item = u16>) {
+		let mut value = 0;
+		for option in options {
+			if option == 0 {
+				value = 0;
+			} else {
+				value |= option & 0b111;
+			}
+		}
+		self.margin_options = value as u8;
 	}
 
 	/// DECSLRM, counted from 1: a left margin not left of the right one is
@@ -105,7 +125,9 @@ impl Term {
 
 	/// Whether the cursor is inside the rectangle all four margins make.
 	fn inside_margins(&self) -> bool {
-		self.inside_lr_margins() && (self.scroll_top..=self.scroll_bottom).contains(&self.cy)
+		let vertical =
+			self.margin_options & 4 != 0 || (self.scroll_top..=self.scroll_bottom).contains(&self.cy);
+		self.inside_lr_margins() && vertical
 	}
 
 	/// ICH and DCH with left and right margins: the cells from the cursor to

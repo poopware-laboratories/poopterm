@@ -126,12 +126,14 @@ pub(crate) fn chrome_scenes(theme: &Theme, scale: usize, look: Look) -> Vec<(Str
 	let input = StatusInput {
 		look,
 		link: None,
+		host: None,
 		place: Some("root@box"),
 		cwd: "poopterm",
 		shell: &shell,
 		size: (80, 24),
 		theme: theme.kind.name(),
 		broadcast: false,
+		paused: false,
 	};
 	let rect = (0, height - 26 * scale, width, 26 * scale);
 	let bar = status_bar(&input, rect, (scale, 12.0 * scale as f32), theme);

@@ -26,6 +26,7 @@ cargo build --profile debugging         # release speed with debug info, asserti
 cargo build --profile profiling         # release plus symbols, for perf and callgrind
 cargo test --profile fast               # near release speed, rebuilds in seconds; not for benchmarks
 cargo test --release -- --ignored --nocapture parser_throughput   # parser benchmark
+cd fuzz && cargo fuzz run tokenizer     # one fuzz target (needs cargo install cargo-fuzz)
 ```
 
 - Toolchain: a dated **nightly** (`nightly-YYYY-MM-DD`, pinned by
@@ -83,8 +84,9 @@ python3 scripts/pr_check.py --base origin/main --title "fix(render): close the a
 
 - It counts added lines that are neither blank nor comments. Test lines are
   those in `tests.rs`, `*_tests.rs`, `*_bench.rs`, anything under a
-  `tests/` directory (including `tests/test_*.py`), and the inline
-  `#[cfg(test)] mod … { }` that closes a source file. Everything else in
+  `tests/` directory (including `tests/test_*.py`), the `fuzz/` crate and
+  its dev-only `src/fuzzing.rs` facade, and the inline `#[cfg(test)] mod …
+  { }` that closes a source file. Everything else in
   `.rs` and `.py` files is production code; other files are not counted.
 - Pull requests without production code (docs, CI, dependency bumps) pass.
 - Meet the ratio with tests that pin real behavior: edge cases, bounds,

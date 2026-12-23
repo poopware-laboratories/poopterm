@@ -258,14 +258,15 @@ impl Receiver {
 		}
 	}
 
-	/// Makes [`Self::receive`] fail after waiting `timeout`; a zero
-	/// timeout, which sockets refuse, waits forever.
+	/// Makes [`Self::receive`] fail after waiting `timeout`; a zero timeout
+	/// waits forever, and clears a timeout set earlier.
 	#[cfg_attr(
 		all(target_os = "ios", not(test)),
 		expect(dead_code, reason = "only the desktop portal waits with a timeout")
 	)]
 	pub(crate) fn set_timeout(&self, timeout: std::time::Duration) {
-		self.stream.set_read_timeout(Some(timeout)).ok();
+		let timeout = (!timeout.is_zero()).then_some(timeout);
+		self.stream.set_read_timeout(timeout).ok();
 	}
 
 	fn fill(&mut self) -> io::Result<()> {

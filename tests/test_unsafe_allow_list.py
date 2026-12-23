@@ -15,9 +15,9 @@ ON_FN = re.compile(r'#\[allow\(\s*unsafe_code\b[^\]]*\]\n(?:\s*#\[[^\n]*\n)*\s*(
 
 
 def module_path(path):
-    """`src/gpu/mod.rs` → `gpu`, `src/app/gpu.rs` → `app/gpu`, `src/main.rs` → ``."""
+    """`src/gpu/mod.rs` → `gpu`, `src/app/gpu.rs` → `app/gpu`, `src/lib.rs` → ``."""
     parts = list(path.relative_to(ROOT / 'src').with_suffix('').parts)
-    if parts[-1] in ('mod', 'main'):
+    if parts[-1] in ('mod', 'lib', 'main'):
         parts.pop()
     return '/'.join(parts)
 
@@ -75,9 +75,10 @@ class AllowList(unittest.TestCase):
 
 
 class Parsing(unittest.TestCase):
-    def test_module_paths_drop_mod_and_main(self):
+    def test_module_paths_drop_mod_and_the_crate_roots(self):
         self.assertEqual(module_path(ROOT / 'src/gpu/mod.rs'), 'gpu')
         self.assertEqual(module_path(ROOT / 'src/app/gpu.rs'), 'app/gpu')
+        self.assertEqual(module_path(ROOT / 'src/lib.rs'), '')
         self.assertEqual(module_path(ROOT / 'src/main.rs'), '')
 
     def test_attributes_between_the_allow_and_the_mod_are_skipped(self):

@@ -825,6 +825,11 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b[38;2;1;2;3m",
 		b"\x1b[1;2;3;4;5;6m",
 		b"\x1b[0;0H\x1b[65535A\x1b[0D",
+		b"\x1b[?1045h",
+		b"\x1b[?1045l\x1b[?45l",
+		b"\x1b[2^",
+		b"\x1b[3g\x1b[?5W",
+		b"\x1bZ\x1b[x",
 		b"\x1b[?6h\x1b[2;2H\x1b[?6l",
 		b"x",
 		b"\r\n",
@@ -909,6 +914,17 @@ fn batched_printing_matches_per_character_printing() {
 		b"\x1b]11;#102030\x1b\\",
 		b"\x1b[?1049h",
 		b"\x1b[?1049l",
+		// A DECDLD soft set, and the designations that print it.
+		b"\x1bP1;1;0;5;0;2;16;0{ @@AB/~;?;A\x1b\\",
+		b"\x1bP1;0;1;5;0;2;16;1{ @~\x1b\\",
+		b"\x1b( @!\"#",
+		b"\x1b- @\x0e !\x0f",
+		b"\x1b* @\x1bN!\x1b+ @\x1bo\"\x0f",
+		b"\x1b7\x1b(B\x1b8",
+		// The host-writable status line takes the output in between.
+		b"\x1b[2$~\x1b[1$}",
+		b"\x1b[0$}",
+		b"\x1b[1$~",
 	];
 	let mut seed = 0x9e37_79b9_u32;
 	for _ in 0..200 {
@@ -960,6 +976,14 @@ fn batched_printing_matches_per_character_printing() {
 				"row {y} after {context:?}"
 			);
 		}
+		assert_eq!(
+			batched.soft_font, reference.soft_font,
+			"soft set after {context:?}"
+		);
+		assert_eq!(
+			batched.status_line, reference.status_line,
+			"status line after {context:?}"
+		);
 		assert_eq!(batched.scrollback.len(), reference.scrollback.len());
 		for (a, b) in batched.scrollback.iter().zip(reference.scrollback.iter()) {
 			assert_eq!(

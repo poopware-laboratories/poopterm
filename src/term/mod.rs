@@ -22,6 +22,9 @@ mod click_events_tests;
 pub(crate) mod clipboard;
 #[cfg(test)]
 mod clipboard_tests;
+mod color_scheme;
+#[cfg(test)]
+mod color_scheme_tests;
 #[cfg(test)]
 mod color_tests;
 mod colors;
@@ -36,10 +39,24 @@ mod fuzz_tests;
 pub(crate) mod line_size;
 #[cfg(test)]
 mod screen_generation_tests;
+pub(crate) mod soft_font;
+#[cfg(test)]
+mod soft_font_tests;
+pub(crate) mod status_line;
+#[cfg(test)]
+mod status_line_edit_tests;
+#[cfg(test)]
+mod status_line_mode_tests;
+#[cfg(test)]
+mod status_line_tests;
 pub(crate) mod vt52;
 #[cfg(test)]
 mod vt52_tests;
 pub(crate) use colors::STACK_DEPTH;
+#[cfg(test)]
+mod allowed_ops_tests;
+#[cfg(test)]
+mod alternate_allowed_tests;
 #[cfg(test)]
 mod conemu_tests;
 #[cfg(test)]
@@ -67,6 +84,8 @@ mod fill;
 #[cfg(test)]
 mod fill_tests;
 mod frame;
+#[cfg(test)]
+mod graphics_attribute_tests;
 mod grid;
 #[cfg(test)]
 mod grid_extent_tests;
@@ -77,10 +96,13 @@ mod guarded_area_tests;
 #[cfg(test)]
 mod history_tests;
 mod images;
+mod in_band;
 pub(crate) mod iterm;
 #[cfg(test)]
 mod iterm_image_tests;
 mod iterm_images;
+#[cfg(test)]
+mod iterm_index_color_tests;
 #[cfg(test)]
 mod iterm_tests;
 #[cfg(test)]
@@ -94,6 +116,9 @@ mod kitty;
 mod kitty_animation;
 #[cfg(test)]
 mod kitty_animation_tests;
+mod kitty_feature;
+#[cfg(test)]
+mod kitty_feature_tests;
 #[cfg(test)]
 mod kitty_tests;
 pub(crate) mod locator;
@@ -101,9 +126,13 @@ pub(crate) mod locator;
 mod locator_tests;
 #[cfg(test)]
 mod margin_edit_tests;
+#[cfg(test)]
+mod margin_options_tests;
 mod margins;
 #[cfg(test)]
 mod memory_lock_tests;
+#[cfg(test)]
+mod mode_additions_tests;
 #[cfg(test)]
 mod mode_report_tests;
 #[cfg(test)]
@@ -117,10 +146,18 @@ mod movement_tests;
 pub(crate) mod multicell;
 #[cfg(test)]
 mod multicell_tests;
+mod multiple_cursors;
+#[cfg(test)]
+mod multiple_cursors_tests;
 #[cfg(test)]
 mod notification_tests;
 pub(crate) mod notifications;
+mod paste_event;
+#[cfg(test)]
+mod paste_event_tests;
 pub(crate) mod pointer;
+#[cfg(test)]
+mod pointer_shift_tests;
 #[cfg(test)]
 mod pointer_tests;
 #[cfg(test)]
@@ -165,6 +202,8 @@ mod sgr_stack_tests;
 mod shared;
 mod shell;
 #[cfg(test)]
+mod sixel_cursor_tests;
+#[cfg(test)]
 mod soft_wrap_tests;
 pub(crate) mod status;
 #[cfg(test)]
@@ -181,6 +220,9 @@ mod test_paths;
 mod tests;
 #[cfg(test)]
 mod title_modes_tests;
+mod udk;
+#[cfg(test)]
+mod udk_tests;
 #[cfg(test)]
 mod underline_color_tests;
 #[cfg(test)]
@@ -189,6 +231,10 @@ mod vertical_margin_tests;
 mod width_tests;
 #[cfg(test)]
 mod window_ops_tests;
+#[cfg(test)]
+mod xterm_modes_tests;
+#[cfg(test)]
+mod xterm_reports_tests;
 
 use crate::theme::Theme;
 pub(crate) use charset::{Charset, Charsets};
@@ -197,6 +243,7 @@ pub(crate) use extras::{Extras, NONE as NO_EXTRA, style};
 pub(crate) use frame::Frame;
 pub(crate) use grid::Grid;
 pub(crate) use line_size::LineSize;
+pub(crate) use screen::default_tab_stop;
 pub(crate) use shared::{SharedTerm, TermGuard};
 
 use std::{path::PathBuf, sync::Arc, time::Instant};
@@ -379,6 +426,27 @@ pub(crate) struct Term {
 	/// DECLRMM (`?69`): `CSI Pl ; Pr s` sets the left and right margins
 	/// instead of saving the cursor.
 	pub(crate) lr_margin_mode: bool,
+	/// XTMARGINS (`CSI > Ps e`): CR goes to the left margin (1), to column
+	/// one past the right margin (2), and left/right checks ignore the top
+	/// and bottom margins (4).
+	pub(crate) margin_options: u8,
+	/// `?2048`: report each size in band, as `CSI 48 ; rows ; cols ; h ; w t`.
+	pub(crate) in_band_resize: bool,
+	/// `?1046`: whether switching to the alternate screen is allowed.
+	pub(crate) alternate_screen_allowed: bool,
+	/// `?2031`: report dark/light theme changes.
+	pub(crate) theme_reports: bool,
+	/// DECUDK strings by key number (11–34); the shifted function keys.
+	pub(crate) user_keys: [Option<std::sync::Arc<[u8]>>; 35],
+	/// `?8452`: after a scrolling Sixel image the cursor stays right of it.
+	pub(crate) sixel_cursor_right: bool,
+	/// `?5522`: a paste sends the program the clipboard MIME types with a
+	/// one-time password and no bracketed paste.
+	pub(crate) paste_events: bool,
+	/// The paste a program may read with its password.
+	pub(crate) paste_grant: Option<clipboard::PasteGrant>,
+	/// Kitty multiple cursors: extra cursors to draw, at cells or rectangles.
+	pub(crate) extra_cursors: Vec<multiple_cursors::ExtraCursor>,
 	/// DEC private modes kept only for DECRQM and XTSAVE.
 	pub(crate) stored_modes: crate::parser::modes::StoredModes,
 	/// The top margin came from an HP memory lock (`ESC l`).
@@ -403,6 +471,9 @@ pub(crate) struct Term {
 	pub(crate) auto_wrap: bool,
 	/// DECSET 45: backspace in the first column goes to the line above.
 	pub(crate) reverse_wrap: bool,
+	/// DECSET 1045: reverse wraparound also goes from the top line to the
+	/// bottom one, as xterm's original mode 45 did.
+	pub(crate) reverse_wrap_extended: bool,
 	/// DECSCNM: frames show every cell with its colors swapped.
 	pub(crate) reverse_screen: bool,
 	pub(crate) insert_mode: bool,
@@ -467,12 +538,22 @@ pub(crate) struct Term {
 	pub(crate) eight_bit_controls: bool,
 	/// VT52 mode (DECANM reset) and its pending cursor address.
 	pub(crate) vt52: vt52::Vt52,
+	/// The DECDLD soft character set, shared with frames.
+	pub(crate) soft_font: Option<std::sync::Arc<soft_font::SoftFont>>,
+	/// A DECDLD string being received.
+	pub(crate) soft_load: Option<soft_font::Loader>,
+	/// The DEC host-writable status line (DECSSDT, DECSASD).
+	pub(crate) status_line: status_line::StatusLine,
 	/// DECCOLM (`?3`): 132-column mode was selected. The window keeps its
 	/// size; only DEC's effects on the screen apply.
 	pub(crate) wide_columns: bool,
 	/// DECSCL's conformance level, 1 (VT100) to 5 (VT500): lower levels
 	/// leave out what later terminals added.
 	pub(crate) conformance: u8,
+	/// XTSMPOINTER: when typing hides the pointer, 0 (never) to 3.
+	pub(crate) pointer_mode: u8,
+	/// XTSHIFTESCAPE 0: Shift overrides mouse tracking, so it selects.
+	pub(crate) shift_selects: bool,
 	/// The DEC locator's settings and the pointer it last saw.
 	pub(crate) locator: locator::Locator,
 	/// `?40`: DECCOLM may switch columns at all.
@@ -659,6 +740,15 @@ impl Term {
 			left_margin: 0,
 			right_margin: cols.saturating_sub(1),
 			lr_margin_mode: false,
+			margin_options: 0,
+			in_band_resize: false,
+			alternate_screen_allowed: true,
+			theme_reports: false,
+			user_keys: std::array::from_fn(|_| None),
+			sixel_cursor_right: false,
+			paste_events: false,
+			paste_grant: None,
+			extra_cursors: Vec::new(),
 			stored_modes: Default::default(),
 			memory_locked: false,
 			saved_cursor: None,
@@ -674,6 +764,7 @@ impl Term {
 			origin_mode: false,
 			auto_wrap: true,
 			reverse_wrap: true,
+			reverse_wrap_extended: false,
 			reverse_screen: false,
 			insert_mode: false,
 			keyboard_locked: false,
@@ -706,13 +797,18 @@ impl Term {
 			national_mode: false,
 			eight_bit_controls: false,
 			vt52: vt52::Vt52::default(),
+			soft_font: None,
+			soft_load: None,
+			status_line: status_line::StatusLine::default(),
 			wide_columns: false,
 			column_switching: false,
 			locator: locator::Locator::default(),
 			more_fix: false,
 			conformance: 5,
+			pointer_mode: 1,
+			shift_selects: true,
 			keep_text_on_columns: false,
-			tab_stops: (0..cols).map(|col| col > 0 && col % 8 == 0).collect(),
+			tab_stops: (0..cols).map(default_tab_stop).collect(),
 			attrs: 0,
 			bold: false,
 			reverse: false,

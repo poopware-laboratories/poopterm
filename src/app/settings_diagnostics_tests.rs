@@ -3,9 +3,10 @@
 //! recorded scene and checked against the approved design (#205).
 use super::{
 	settings_diagnostics::{
-		BODY, COLUMNS, CONTENT_TOP, COPY_WIDTH, DEVICE_TOP, FACT_STRIDE, FEATURES_TOP, FRAMES_TOP,
-		LOG_LINE, ROW, SMALL, WELL_BOTTOM, WELL_INSET, WELL_TOP, compose_diagnostics,
-		diagnostics_target, log_capacity,
+		BODY, COLUMNS, CONTENT_TOP, COPY_WIDTH, DEVICE_TOP, FACT_STRIDE, FEATURES_TOP, FONT_STRIDE,
+		FRAMES_TOP, HEADING_GAP, LOG_LINE, PROCESS_COLUMNS, PROCESS_HEAD, PROCESS_ROW, PROCESS_TOP,
+		ROW, SMALL, WELL_BOTTOM, WELL_INSET, WELL_TOP, compose_diagnostics, diagnostics_target,
+		log_capacity,
 	},
 	settings_hit::{SettingsPage, SettingsTarget, settings_target},
 	settings_pen_tests::{buttons, inside, record, texts},
@@ -18,7 +19,9 @@ use crate::{
 	ui::{
 		diagnostics::{Diagnostics, Drawing, Reason, report},
 		diagnostics_colors::DiagnosticsColors,
+		diagnostics_fonts::fonts,
 		diagnostics_page::{Section, copied},
+		diagnostics_processes::{Backend, Cgroup, Delegation, Processes, Shell},
 	},
 	warnings::Warning,
 };
@@ -53,6 +56,9 @@ pub(super) fn sample(drawing: Drawing, warnings: usize) -> Diagnostics {
 	Diagnostics {
 		version: "26.11.30 \"Test\"".into(),
 		drawing,
+		limited: false,
+		processes: Default::default(),
+		fonts: Default::default(),
 		frames: FrameCounts {
 			gpu: 571,
 			software: 29,
@@ -175,11 +181,28 @@ fn clicks_land_on_the_sections_and_copy_report() {
 			target(127, 107),
 			Some(SettingsTarget::Section(Section::Graphics))
 		);
-		assert_eq!(target(140, 90), Some(SettingsTarget::Section(Section::Log)));
-		assert_eq!(target(239, 90), Some(SettingsTarget::Section(Section::Log)));
+		assert_eq!(
+			target(140, 90),
+			Some(SettingsTarget::Section(Section::Processes))
+		);
+		assert_eq!(
+			target(239, 90),
+			Some(SettingsTarget::Section(Section::Processes))
+		);
+		assert_eq!(
+			target(252, 90),
+			Some(SettingsTarget::Section(Section::Fonts))
+		);
+		assert_eq!(
+			target(351, 90),
+			Some(SettingsTarget::Section(Section::Fonts))
+		);
+		assert_eq!(target(364, 90), Some(SettingsTarget::Section(Section::Log)));
+		assert_eq!(target(463, 90), Some(SettingsTarget::Section(Section::Log)));
 		// The gap between the buttons, beside them and below them.
 		assert_eq!(target(130, 90), None);
-		assert_eq!(target(250, 90), None);
+		assert_eq!(target(244, 90), None);
+		assert_eq!(target(356, 90), None);
 		assert_eq!(target(30, 75), None);
 		assert_eq!(target(30, 108), None);
 		assert_eq!(target(30, 200), None);
@@ -196,7 +219,15 @@ fn clicks_land_on_the_sections_and_copy_report() {
 fn the_window_routes_clicks_on_the_diagnostics_page_to_it() {
 	let target = |x, y| settings_target((x, y), (760, 640), 1, SettingsPage::Diagnostics);
 	assert_eq!(target(690, 30), None);
-	assert_eq!(target(140, 90), Some(SettingsTarget::Section(Section::Log)));
+	assert_eq!(
+		target(140, 90),
+		Some(SettingsTarget::Section(Section::Processes))
+	);
+	assert_eq!(
+		target(252, 90),
+		Some(SettingsTarget::Section(Section::Fonts))
+	);
+	assert_eq!(target(364, 90), Some(SettingsTarget::Section(Section::Log)));
 	assert_eq!(target(700, 600), Some(SettingsTarget::CopyReport));
 	// Nothing of the main page answers here.
 	assert_eq!(target(30, 240), None);
@@ -213,10 +244,25 @@ fn the_page_has_a_large_title_and_lights_the_section_shown() {
 			assert_eq!(title.color, FG);
 			let buttons = buttons(&commands);
 			let graphics = (24 * s, 76 * s, 104 * s, 32 * s);
-			let log = (136 * s, 76 * s, 104 * s, 32 * s);
-			assert_eq!(buttons[..2], [(graphics, lit == 0), (log, lit == 1)]);
+			let processes = (136 * s, 76 * s, 104 * s, 32 * s);
+			let fonts = (248 * s, 76 * s, 104 * s, 32 * s);
+			let log = (360 * s, 76 * s, 104 * s, 32 * s);
+			assert_eq!(
+				buttons[..4],
+				[
+					(graphics, lit == 0),
+					(processes, lit == 1),
+					(fonts, lit == 2),
+					(log, lit == 3)
+				]
+			);
 			let labels = texts(&commands);
-			for (rect, label) in [(graphics, "Graphics"), (log, "Log")] {
+			for (rect, label) in [
+				(graphics, "Graphics"),
+				(processes, "Processes"),
+				(fonts, "Fonts"),
+				(log, "Log"),
+			] {
 				let (_, at) = labels.iter().find(|(text, _)| text == label).unwrap();
 				assert!(inside(*at, rect), "{label} at {at:?} outside {rect:?}");
 			}
@@ -226,14 +272,14 @@ fn the_page_has_a_large_title_and_lights_the_section_shown() {
 
 #[test]
 fn a_hovered_section_button_lights_too() {
-	let over_log = |x: usize, _: usize, _: usize, _: usize| x == 136;
+	let over_processes = |x: usize, _: usize, _: usize, _: usize| x == 136;
 	let commands = draw_in(
 		1,
 		SIZE,
 		&sample(Drawing::Gpu, 0),
 		Section::Graphics,
 		"",
-		&over_log,
+		&over_processes,
 	);
 	let lit: Vec<bool> = buttons(&commands)[..2]
 		.iter()
@@ -279,6 +325,450 @@ fn graphics_on_the_gpu_marks_each_feature_with_a_full_ring_in_green() {
 		assert_eq!(detail.text, "Vulkan; glyph outlines drawn in shaders");
 		assert_eq!((detail.color, detail.px), (COLORS.muted, px(SMALL)));
 	}
+}
+
+#[test]
+fn graphics_on_a_cpu_device_marks_each_feature_in_yellow_and_says_limited() {
+	let s = 1;
+	let diagnostics = Diagnostics {
+		limited: true,
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(s, &diagnostics, Section::Graphics, "");
+	let (x, stroke) = (COLUMNS[1], (3 * s).div_ceil(2));
+	let y = FEATURES_TOP + 11;
+	let inner = 12 * s - 2 * stroke;
+	assert_eq!(
+		round_rects(&commands)[..3],
+		[
+			((x, y, 12 * s, 12 * s), 6 * s, COLORS.limited),
+			(
+				(x + stroke, y + stroke, inner, inner),
+				inner / 2,
+				COLORS.page
+			),
+			((x + 3 * s, y + 3 * s, 6 * s, 6 * s), 3 * s, COLORS.limited),
+		]
+	);
+	let how = line_at(&commands, s, (COLUMNS[1] + 20, FEATURES_TOP + 8)).unwrap();
+	assert_eq!(
+		(how.text.as_str(), how.color),
+		("Hardware accelerated, limited", COLORS.limited)
+	);
+}
+
+#[test]
+fn processes_lists_each_shell_with_its_pid_backend_and_cgroup() {
+	let cgroup = Cgroup {
+		path: "/user.slice/tab-1".into(),
+		memory: Some(1536),
+		cpu: Some(Duration::from_secs(2)),
+	};
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::Tree("/user.slice/scope".into()),
+			shells: vec![
+				Shell {
+					tab: 1,
+					program: "bash".into(),
+					pid: Some(10),
+					backend: Backend::Pty,
+					cgroup: Some(cgroup),
+				},
+				Shell {
+					tab: 2,
+					program: "built-in shell".into(),
+					pid: None,
+					backend: Backend::InProcess,
+					cgroup: None,
+				},
+			],
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Processes, "");
+	assert_eq!(
+		text_at(&commands, 1, (24, CONTENT_TOP)).as_deref(),
+		Some("Delegation: systemd scope /user.slice/scope")
+	);
+	for (label, x) in ["Tab", "Program", "PID", "Backend"]
+		.into_iter()
+		.zip(PROCESS_COLUMNS)
+	{
+		assert_eq!(
+			text_at(&commands, 1, (x, PROCESS_HEAD)).as_deref(),
+			Some(label)
+		);
+	}
+	let [tab_x, program_x, pid_x, backend_x] = PROCESS_COLUMNS;
+	let first = PROCESS_TOP;
+	assert_eq!(text_at(&commands, 1, (tab_x, first)).as_deref(), Some("1"));
+	assert_eq!(
+		text_at(&commands, 1, (program_x, first)).as_deref(),
+		Some("bash")
+	);
+	assert_eq!(text_at(&commands, 1, (pid_x, first)).as_deref(), Some("10"));
+	assert_eq!(
+		text_at(&commands, 1, (backend_x, first)).as_deref(),
+		Some("Our PTY")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (program_x, first + 22)).as_deref(),
+		Some("/user.slice/tab-1 \u{b7} 1.5 KiB \u{b7} 2.0 s")
+	);
+	let second = first + PROCESS_ROW;
+	assert_eq!(text_at(&commands, 1, (tab_x, second)).as_deref(), Some("2"));
+	assert_eq!(
+		text_at(&commands, 1, (program_x, second)).as_deref(),
+		Some("built-in shell")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (pid_x, second)).as_deref(),
+		Some("\u{2014}")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (backend_x, second)).as_deref(),
+		Some("In-process")
+	);
+}
+
+#[test]
+fn every_delegation_variant_says_where_the_shells_are() {
+	let cases = [
+		(
+			Delegation::Tree("/user.slice/scope".into()),
+			"Delegation: systemd scope /user.slice/scope",
+		),
+		(
+			Delegation::FallingBack,
+			"Delegation: not delegated; each shell gets a systemd scope",
+		),
+		(Delegation::Unsupported, "Cgroups are a Linux feature."),
+	];
+	for (delegation, said) in cases {
+		let diagnostics = Diagnostics {
+			processes: Processes {
+				delegation,
+				shells: Vec::new(),
+			},
+			..sample(Drawing::Gpu, 0)
+		};
+		let commands = draw(1, &diagnostics, Section::Processes, "");
+		assert_eq!(
+			text_at(&commands, 1, (24, CONTENT_TOP)).as_deref(),
+			Some(said)
+		);
+	}
+}
+
+#[test]
+fn a_long_program_and_cgroup_are_cut_to_their_columns() {
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::Unsupported,
+			shells: vec![Shell {
+				tab: 1,
+				program: "p".repeat(400),
+				pid: Some(10),
+				backend: Backend::Pty,
+				cgroup: Some(Cgroup {
+					path: "/c".repeat(300),
+					memory: None,
+					cpu: None,
+				}),
+			}],
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw_in(
+		1,
+		MIN_SIZE,
+		&diagnostics,
+		Section::Processes,
+		"",
+		&|_, _, _, _| false,
+	);
+	let [_, program_x, pid_x, _] = PROCESS_COLUMNS;
+	let program = text_at(&commands, 1, (program_x, PROCESS_TOP)).unwrap();
+	assert!(program.ends_with('\u{2026}'), "{program:?}");
+	let width = bundled_width(program.chars().count(), BODY, 1);
+	assert!(width <= (pid_x - program_x) as f32, "{width}");
+	let cgroup = text_at(&commands, 1, (program_x, PROCESS_TOP + 22)).unwrap();
+	assert!(cgroup.ends_with('\u{2026}'), "{cgroup:?}");
+	let width = bundled_width(cgroup.chars().count(), SMALL, 1);
+	assert!(width <= (MIN_SIZE.0 - 24 - program_x) as f32, "{width}");
+}
+
+#[test]
+fn every_shell_has_a_rule_under_its_cgroup_line_at_every_scale() {
+	let shells: Vec<Shell> = (1..=4)
+		.map(|tab| Shell {
+			tab,
+			program: "bash".into(),
+			pid: Some(10 + tab as u32),
+			backend: Backend::Pty,
+			cgroup: Some(Cgroup {
+				path: format!("/tab-{tab}"),
+				memory: None,
+				cpu: None,
+			}),
+		})
+		.collect();
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::Tree("/scope".into()),
+			shells,
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	for s in [1, 2] {
+		let commands = draw_in(
+			s,
+			(MIN_SIZE.0 * s, MIN_SIZE.1 * s),
+			&diagnostics,
+			Section::Processes,
+			"",
+			&|_, _, _, _| false,
+		);
+		let rules: Vec<_> = rects(&commands)
+			.into_iter()
+			.filter(|(_, color)| *color == COLORS.rule)
+			.collect();
+		let expected: Vec<_> = (0..4)
+			.map(|i| {
+				let top = PROCESS_TOP + (i + 1) * PROCESS_ROW - 1;
+				((24 * s, top * s, (MIN_SIZE.0 - 48) * s, s), COLORS.rule)
+			})
+			.collect();
+		assert_eq!(rules, expected, "x{s}");
+	}
+}
+
+#[test]
+fn a_shell_without_a_cgroup_draws_no_cgroup_line() {
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::FallingBack,
+			shells: vec![Shell {
+				tab: 1,
+				program: "bash".into(),
+				pid: Some(10),
+				backend: Backend::Pty,
+				cgroup: None,
+			}],
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Processes, "");
+	assert_eq!(
+		text_at(&commands, 1, (PROCESS_COLUMNS[1], PROCESS_TOP)).as_deref(),
+		Some("bash")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (PROCESS_COLUMNS[1], PROCESS_TOP + 22)),
+		None
+	);
+}
+
+#[test]
+fn the_processes_page_and_the_report_name_the_same_shells() {
+	let diagnostics = Diagnostics {
+		processes: Processes {
+			delegation: Delegation::Tree("/scope".into()),
+			shells: vec![
+				Shell {
+					tab: 1,
+					program: "bash".into(),
+					pid: Some(10),
+					backend: Backend::Pty,
+					cgroup: Some(Cgroup {
+						path: "/tab-1".into(),
+						memory: Some(1536),
+						cpu: None,
+					}),
+				},
+				Shell {
+					tab: 2,
+					program: "shell".into(),
+					pid: None,
+					backend: Backend::InProcess,
+					cgroup: None,
+				},
+			],
+		},
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Processes, "");
+	let [tab_x, program_x, pid_x, backend_x] = PROCESS_COLUMNS;
+	for (i, shell) in diagnostics.processes.shells.iter().enumerate() {
+		let top = PROCESS_TOP + i * PROCESS_ROW;
+		let line = [
+			text_at(&commands, 1, (tab_x, top)).unwrap(),
+			text_at(&commands, 1, (program_x, top)).unwrap(),
+			text_at(&commands, 1, (pid_x, top)).unwrap(),
+			text_at(&commands, 1, (backend_x, top)).unwrap(),
+		];
+		assert_eq!(line[0], shell.tab.to_string());
+		assert_eq!(line[1], shell.program);
+		assert_eq!(line[2], shell.pid_text());
+		assert_eq!(line[3], shell.backend.name());
+		let text = report(&diagnostics);
+		assert!(text.contains(&shell.line()), "{text}");
+		if let Some(cgroup) = &shell.cgroup {
+			assert!(text.contains(&cgroup.path), "{text}");
+		}
+	}
+}
+
+#[test]
+fn fonts_name_the_primary_the_fallbacks_and_the_loaded_fonts() {
+	let diagnostics = Diagnostics {
+		fonts: fonts(
+			"Terminal Mono",
+			&["Bundled".into(), "Noto Color Emoji".into()],
+			&["Noto Sans CJK JP".into()],
+		),
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Fonts, "");
+	let first = CONTENT_TOP + HEADING_GAP;
+	for (i, (label, value)) in [
+		("Primary", "Terminal Mono"),
+		("Fallbacks", "Bundled, Noto Color Emoji"),
+		("System loaded", "Noto Sans CJK JP"),
+	]
+	.into_iter()
+	.enumerate()
+	{
+		let top = first + i * FONT_STRIDE;
+		assert_eq!(text_at(&commands, 1, (24, top)).as_deref(), Some(label));
+		assert_eq!(
+			text_at(&commands, 1, (COLUMNS[1], top)).as_deref(),
+			Some(value)
+		);
+	}
+	let rules: Vec<_> = rects(&commands)
+		.into_iter()
+		.filter(|(_, color)| *color == COLORS.rule)
+		.collect();
+	assert_eq!(rules.len(), 3, "{rules:?}");
+}
+
+#[test]
+fn a_fonts_page_without_fonts_says_so() {
+	let commands = draw(1, &sample(Drawing::Gpu, 0), Section::Fonts, "");
+	assert_eq!(
+		text_at(&commands, 1, (24, CONTENT_TOP)).as_deref(),
+		Some("No fonts loaded.")
+	);
+}
+
+#[test]
+fn a_long_font_name_is_cut_to_its_row() {
+	let diagnostics = Diagnostics {
+		fonts: fonts(&"m".repeat(400), &[], &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw_in(
+		1,
+		MIN_SIZE,
+		&diagnostics,
+		Section::Fonts,
+		"",
+		&|_, _, _, _| false,
+	);
+	let name = text_at(&commands, 1, (COLUMNS[1], CONTENT_TOP + HEADING_GAP)).unwrap();
+	assert!(name.ends_with('\u{2026}'), "{name:?}");
+	let width = bundled_width(name.chars().count(), BODY, 1);
+	assert!(
+		COLUMNS[1] as f32 + width <= (MIN_SIZE.0 - 24) as f32,
+		"{width}"
+	);
+}
+
+#[test]
+fn fonts_rows_show_none_for_empty_lists() {
+	let diagnostics = Diagnostics {
+		fonts: fonts("Terminal Mono", &[], &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	let commands = draw(1, &diagnostics, Section::Fonts, "");
+	let first = CONTENT_TOP + HEADING_GAP;
+	assert_eq!(
+		text_at(&commands, 1, (COLUMNS[1], first + FONT_STRIDE)).as_deref(),
+		Some("None")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (COLUMNS[1], first + 2 * FONT_STRIDE)).as_deref(),
+		Some("None")
+	);
+}
+
+#[test]
+fn a_long_list_of_fallbacks_is_cut_to_the_fonts_row() {
+	let fallbacks: Vec<String> = (0..40).map(|i| format!("Fallback {i}")).collect();
+	let diagnostics = Diagnostics {
+		fonts: fonts("Terminal Mono", &fallbacks, &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	for s in [1, 2] {
+		let commands = draw_in(
+			s,
+			(MIN_SIZE.0 * s, MIN_SIZE.1 * s),
+			&diagnostics,
+			Section::Fonts,
+			"",
+			&|_, _, _, _| false,
+		);
+		let value = text_at(
+			&commands,
+			s,
+			(COLUMNS[1], CONTENT_TOP + HEADING_GAP + FONT_STRIDE),
+		)
+		.unwrap();
+		assert!(value.ends_with('\u{2026}'), "x{s}: {value:?}");
+		let width = bundled_width(value.chars().count(), BODY, s);
+		assert!(
+			(COLUMNS[1] * s) as f32 + width <= (MIN_SIZE.0 - 24) as f32 * s as f32,
+			"x{s}: {width}"
+		);
+	}
+}
+
+#[test]
+fn fonts_labels_sit_at_the_value_column_at_every_scale() {
+	let diagnostics = Diagnostics {
+		fonts: fonts("Mono", &[], &[]),
+		..sample(Drawing::Gpu, 0)
+	};
+	for s in [1, 2] {
+		let commands = draw(s, &diagnostics, Section::Fonts, "");
+		let first = CONTENT_TOP + HEADING_GAP;
+		for (i, label) in ["Primary", "Fallbacks", "System loaded"]
+			.into_iter()
+			.enumerate()
+		{
+			let top = first + i * FONT_STRIDE;
+			let line = line_at(&commands, s, (24, top)).unwrap();
+			assert_eq!((line.text.as_str(), line.color), (label, COLORS.muted));
+			let value = line_at(&commands, s, (COLUMNS[1], top)).unwrap();
+			assert_eq!((value.color, value.px), (FG, px(BODY)));
+		}
+	}
+}
+
+#[test]
+fn a_processes_page_without_shells_still_says_what_the_platform_does() {
+	let diagnostics = sample(Drawing::Gpu, 0);
+	let commands = draw(1, &diagnostics, Section::Processes, "");
+	assert_eq!(
+		text_at(&commands, 1, (24, CONTENT_TOP)).as_deref(),
+		Some("Cgroups are a Linux feature.")
+	);
+	assert_eq!(
+		text_at(&commands, 1, (24, PROCESS_TOP)).as_deref(),
+		Some("No shells.")
+	);
 }
 
 #[test]
@@ -536,6 +1026,11 @@ fn the_footer_shows_the_sections_footnote_until_a_copy() {
 	for s in [1, 2] {
 		for (section, footnote) in [
 			(Section::Graphics, "Updated each time the page opens."),
+			(Section::Processes, "Commands show the program only."),
+			(
+				Section::Fonts,
+				"System fallbacks load as characters need them.",
+			),
 			(Section::Log, "Environment variables appear by name only."),
 		] {
 			let commands = draw(s, &sample(Drawing::Gpu, 0), section, "");
@@ -594,6 +1089,8 @@ fn a_failed_copy_offers_to_retry_and_says_why_in_the_text_color() {
 fn every_button_drawn_is_the_one_a_click_there_lands_on() {
 	let expected = [
 		SettingsTarget::Section(Section::Graphics),
+		SettingsTarget::Section(Section::Processes),
+		SettingsTarget::Section(Section::Fonts),
 		SettingsTarget::Section(Section::Log),
 		SettingsTarget::CopyReport,
 	];
@@ -679,7 +1176,7 @@ fn hovering_copy_report_lights_it() {
 		&over_copy,
 	);
 	let lights: Vec<bool> = buttons(&commands).iter().map(|(_, on)| *on).collect();
-	assert_eq!(lights, [false, true, true]);
+	assert_eq!(lights, [false, false, false, true, true]);
 }
 
 /// How far `text` reaches from `x` in the bundled font at `size`, each
@@ -825,6 +1322,7 @@ fn on_radeon() -> Diagnostics {
 			filled: 2048 * 2048 * 38 / 100 + 1,
 		}),
 		presenter: "Vulkan on Wayland".into(),
+		cpu: false,
 	};
 	let frames = FrameCounts {
 		gpu: 600,
@@ -839,6 +1337,8 @@ fn on_radeon() -> Diagnostics {
 		Some(&gpu),
 		(Vec::new(), 0),
 		None,
+		Default::default(),
+		Default::default(),
 	)
 }
 

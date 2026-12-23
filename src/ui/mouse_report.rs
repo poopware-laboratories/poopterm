@@ -38,6 +38,14 @@ pub(crate) fn mouse_report(
 	if !tracked(term.mouse_tracking, button, kind) {
 		return Report::Local;
 	}
+	// Shift selects instead, unless the program asked for it (XTSHIFTESCAPE).
+	let wheel = matches!(
+		button,
+		MouseButtonCode::WheelUp | MouseButtonCode::WheelDown
+	);
+	if mods.shift && term.shift_selects && !wheel {
+		return Report::Local;
+	}
 	let visible_start = term.scrollback.len().saturating_sub(term.scroll_offset);
 	let report = MouseReport {
 		button,

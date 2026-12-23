@@ -19,10 +19,12 @@ mod dispatch_tests;
 mod dsr;
 mod erase;
 mod esc;
+mod graphics_attribute;
 mod guarded_area;
 pub(crate) mod modes;
 mod narrow;
 mod osc;
+mod osc_allowed;
 mod osc_clipboard;
 mod osc_color;
 mod osc_iterm;
@@ -32,7 +34,7 @@ mod osc_shell;
 mod osc_status;
 mod osc_tab;
 mod osc_text_size;
-mod params;
+pub(crate) mod params;
 mod presentation_state;
 mod print;
 pub(crate) use print::dec_graphic;
@@ -46,6 +48,7 @@ mod sgr;
 pub(crate) mod sgr_stack;
 #[cfg(test)]
 mod sgr_tests;
+mod status_line;
 pub(crate) mod title_modes;
 mod vt52;
 mod window_ops;
@@ -61,7 +64,7 @@ use params::ParamList;
 /// Stateful parser for one PTY stream. Keep it beside `Term` in a session so
 /// escape sequences and UTF-8 characters split across reads remain intact.
 #[derive(Default)]
-pub(crate) struct Parser(vt::Parser);
+pub(crate) struct Parser(pub(crate) vt::Parser);
 
 impl Parser {
 	pub(crate) fn new() -> Self {
@@ -78,6 +81,10 @@ impl Parser {
 impl Handler for Term {
 	#[inline(always)]
 	fn print_ascii(&mut self, mut text: &[u8]) {
+		if self.status_line.active() {
+			// Printable ASCII is UTF-8.
+			return self.print_status(std::str::from_utf8(text).unwrap_or_default().into());
+		}
 		if self.vt52.address != crate::term::vt52::Address::None {
 			text = &text[self.take_vt52_address(text)..];
 		}
@@ -91,6 +98,9 @@ impl Handler for Term {
 	}
 	#[inline(always)]
 	fn print(&mut self, mut text: Text<'_>) {
+		if self.status_line.active() {
+			return self.print_status(text);
+		}
 		if self.vt52.address != crate::term::vt52::Address::None {
 			text = text.split_at(self.take_vt52_address(text.as_bytes())).1;
 		}
@@ -103,6 +113,9 @@ impl Handler for Term {
 	}
 	#[inline(always)]
 	fn execute(&mut self, byte: u8) {
+		if self.status_line.active() {
+			return self.execute_status(byte);
+		}
 		if self.iterm.capture.is_some() && matches!(byte, b'\n' | 0x0b | 0x0c) {
 			self.iterm.capture("\n");
 		}
@@ -114,6 +127,9 @@ impl Handler for Term {
 	}
 	#[inline(always)]
 	fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
+		if self.status_line.active() && !status_line::status_esc(intermediates, byte) {
+			return;
+		}
 		self.apply_esc_dispatch(intermediates, ignore, byte);
 	}
 	#[inline(always)]
@@ -130,6 +146,8 @@ impl Handler for Term {
 			transfer.extend(bytes);
 		} else if let Some(request) = &mut self.dcs_request {
 			request.extend(bytes);
+		} else if let Some(load) = &mut self.soft_load {
+			load.put(bytes);
 		}
 	}
 	#[inline(always)]
@@ -137,6 +155,11 @@ impl Handler for Term {
 		self.finish_sixel();
 		if let Some(request) = self.dcs_request.take() {
 			self.answer_dcs(request);
+		}
+		if let Some(load) = self.soft_load.take()
+			&& let Some(font) = load.finish(self.soft_font.as_deref())
+		{
+			self.soft_font = Some(std::sync::Arc::new(font));
 		}
 	}
 	fn apc_start(&mut self) {
@@ -173,6 +196,10 @@ impl Term {
 		} else {
 			None
 		};
+		// DECDLD: Pfn, Pcn, Pe, Pcmw, Pss, Pt, Pcmh and Pcss.
+		target.soft_load = (!ignore && intermediates.is_empty() && action == '{')
+			.then(|| std::array::from_fn(|i| params.get(i).and_then(|p| p.first().copied()).unwrap_or(0)))
+			.and_then(crate::term::soft_font::Loader::new);
 		// DECRSPS takes which state to restore (1 or 2);
 		// DECRQSS and XTGETTCAP take no parameters.
 		let first = params.get(0).and_then(|p| p.first().copied()).unwrap_or(0);
@@ -181,6 +208,10 @@ impl Term {
 			(b"$", 't') if params.group_count() == 1 && matches!(first, 1 | 2) => {
 				Some(Kind::Presentation(first))
 			}
+			// DECUDK carries its clear and lock parameters before the `|`.
+			(b"", '|') => Some(Kind::UserKeys {
+				clear_all: first == 0,
+			}),
 			_ if params
 				.iter()
 				.any(|param| param.iter().any(|&value| value != 0)) =>
@@ -203,6 +234,9 @@ impl Term {
 		action: char,
 	) {
 		if ignore || self.vt52.on {
+			return;
+		}
+		if self.status_line.active() && !self.status_csi(params, intermediates, action) {
 			return;
 		}
 		// Most sequences have no intermediates; skip the checks below for them.
@@ -235,14 +269,14 @@ impl Term {
 				} else {
 					self.private_mode(mode)
 				};
-				let status = modes::mode_status(state, modes::permanently_reset(mode, true));
+				let status = modes::mode_status(state, modes::permanent(mode, true));
 				self.reply(format!("\x1b[?{mode};{status}$y").into_bytes());
 			}
 			return;
 		}
 		if intermediates == b"$" && action == 'p' {
 			let mode = params.get(0).map_or(0, |p| p[0]);
-			let status = modes::mode_status(self.ansi_mode(mode), modes::permanently_reset(mode, false));
+			let status = modes::mode_status(self.ansi_mode(mode), modes::permanent(mode, false));
 			self.reply(format!("\x1b[{mode};{status}$y").into_bytes());
 			return;
 		}
@@ -267,6 +301,10 @@ pub(crate) struct PerCharacter<'a>(pub &'a mut Term);
 #[cfg(test)]
 impl vte::Perform for PerCharacter<'_> {
 	fn print(&mut self, c: char) {
+		if self.0.status_line.active() {
+			let mut bytes = [0; 4];
+			return self.0.print_status((&*c.encode_utf8(&mut bytes)).into());
+		}
 		if self
 			.0
 			.take_vt52_address(c.encode_utf8(&mut [0; 4]).as_bytes())

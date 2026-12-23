@@ -3,7 +3,8 @@
 Poopterm is one process with a UI thread plus three threads per tab (PTY
 reader, parser, PTY writer). The grid is drawn on the GPU where Vulkan can
 draw in the window, and everything else on the CPU, shown through our own
-`wl_shm` presenter on Wayland and through softbuffer elsewhere.
+`wl_shm` presenter on Wayland and our own X11 presenter (MIT-SHM, else
+`PutImage`), with softbuffer only on macOS.
 
 ## Data flow
 
@@ -21,7 +22,7 @@ flowchart LR
 	winit([winit events]) --> app[App<br/>UI thread]
 	app -- input encoders --> writer
 	app -- "lock briefly: state, Frame" --> term
-	app --> pacer[FramePacer] --> draw["draw: Frame → damage → canvas"] --> sb(["wl_shm presenter / softbuffer"])
+	app --> pacer[FramePacer] --> draw["draw: Frame → damage → canvas"] --> sb(["wl_shm / X11 presenter / softbuffer"])
 ```
 
 1. **Reading.** `pty::spawn_session` starts a reader thread that appends each
@@ -196,18 +197,22 @@ and erasing, inserting and deleting erase the blocks they would cut.
   awaiting a reply) for a delegated scope holding the terminal, and
   `cgroup_tree` lays it out once the terminal has moved there: a `terminal`
   leaf with `cpu.weight` 400, so a flooding tab cannot slow the UI and parser
-  threads, and a `tab-<pid>` leaf per shell with `memory.high` at 7/8 of RAM.
-  Without systemd it uses the terminal's own cgroup when that is delegated
-  and holds no other process; a shell no leaf can take gets an
-  `app-poopterm-<pid>.scope` of its own. Without the unified cgroup2
-  hierarchy, nothing changes.
+  threads, and a `tab-<id>` leaf per tab with `memory.high` at 7/8 of RAM.
+  Once the tree is published, `spawn_session` opens the tab's leaf and
+  creates the shell in it with `clone3(CLONE_INTO_CGROUP)`, so nothing the
+  shell forks in its first milliseconds escapes; a tree that is not ready,
+  a kernel before 5.7 or a sandbox that refuses `clone3` forks the shell
+  and the worker moves it into its leaf afterwards. Without systemd it
+  uses the terminal's own cgroup when that is delegated and holds no other
+  process; a shell no leaf can take gets an `app-poopterm-<pid>.scope` of
+  its own. Without the unified cgroup2 hierarchy, nothing changes.
 
   ```mermaid
   flowchart TD
   	scope["app-poopterm-terminal-&lt;pid&gt;.scope<br/>Delegate=yes, controllers: cpu memory pids"]
   	scope --> terminal["terminal<br/>cpu.weight = 400<br/>(UI, reader, parser threads)"]
-  	scope --> tab1["tab-&lt;pid&gt;<br/>memory.high = 7/8 RAM<br/>cpu.weight = 100"]
-  	scope --> tab2["tab-&lt;pid&gt;<br/>…"]
+  	scope --> tab1["tab-&lt;id&gt;<br/>memory.high = 7/8 RAM<br/>cpu.weight = 100"]
+  	scope --> tab2["tab-&lt;id&gt;<br/>…"]
   ```
 
 ## Images (`src/graphics`, `src/sixel.rs`, `src/term/kitty*.rs`)
@@ -491,3 +496,14 @@ All encoders are pure functions with unit tests:
   timed headless, through a real PTY (`pty`, `pipeline`) and, with
   `--terminal`, in the terminal the benchmark runs in (`terminal`,
   `replies`, `memory`).
+## Crate layout
+
+`src/lib.rs` holds every module and the command-line entry point;
+`src/main.rs` is a two-line binary that forwards to `cli_main`. The split
+exists so the emulation core can be a library for the `fuzz/` crate, a
+separate workspace whose `cargo-fuzz` targets drive the hidden
+`poopterm::fuzzing` facade (`src/fuzzing.rs`). The facade compiles only with
+the `fuzzing` feature, so the shipped binary, its dependencies and
+pull-request CI do not carry the fuzz targets or their vte oracle; `cargo
+test` runs their seed corpus ([testing.md](testing.md#fuzzing)).
+

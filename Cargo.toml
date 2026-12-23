@@ -9,6 +9,11 @@ license = "AGPL-3.0-or-later"
 # next-codename, when set, is the next month's codename instead; the release removes it.
 codename = "Frosty Firefly"
 
+[features]
+# The facade the `cargo-fuzz` targets in `fuzz/` drive, with vte as their
+# oracle. Off by default: the shipped binary carries neither.
+fuzzing = ["dep:vte"]
+
 [dependencies]
 winit = "^0.30"
 softbuffer = "^0.4"
@@ -16,6 +21,8 @@ miniz_oxide = "^0.9"
 image = { version = "^0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # Global allocator: the system ones (musl above all) cost throughput.
 mimalloc = { version = "^0.1", default-features = false }
+# The reference the tokenizer is fuzzed against, with the `fuzzing` feature.
+vte = { version = "^0.15", optional = true }
 
 # shm_open/mmap and O_NONBLOCK opens for kitty graphics media.
 [target.'cfg(unix)'.dependencies]

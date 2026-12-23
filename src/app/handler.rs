@@ -178,6 +178,9 @@ impl ApplicationHandler<UserEvent> for App {
 			WindowEvent::MouseInput { state, button, .. } => {
 				self.handle_mouse_input(event_loop, state, button)
 			}
+			// pr-check: window glue: winit sends this when the pointer leaves the window
+			WindowEvent::CursorLeft { .. } => self.pointer_left(),
+			// pr-check: end window glue
 			// pr-check: window glue: winit sends this when a finger touches the screen
 			WindowEvent::Touch(touch) => {
 				self.with_phone(|phone| phone.device.seen.touch = true);
@@ -235,6 +238,19 @@ impl ApplicationHandler<UserEvent> for App {
 				.into_iter()
 				.flatten()
 				.min();
+		}
+		// The foreground job names a tab the shell left unnamed, but
+		// `tcgetpgrp` is a syscall: ask twice a second, not every wake.
+		if now.duration_since(self.job_poll) >= std::time::Duration::from_millis(500) {
+			self.job_poll = now;
+			let mut changed = false;
+			for session in &mut self.sessions {
+				changed |= session.refresh_job_title();
+			}
+			if changed {
+				self.update_window_title();
+				self.request_redraw();
+			}
 		}
 		if expired {
 			self.search_dirty = true;

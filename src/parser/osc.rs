@@ -11,6 +11,7 @@ impl Term {
 			return;
 		}
 		match command {
+			b"60" | b"61" | b"62" => self.osc_allowed_ops(command, &params[1..]),
 			b"52" if params.len() >= 3 => self.osc_selection(params[1], params[2]),
 			b"5522" if params.len() >= 2 => {
 				self.osc_kitty_clipboard(params[1], params.get(2).copied().unwrap_or_default());

@@ -73,32 +73,59 @@ use crate::{
 pub(crate) const BUNDLED: &[u8] = include_bytes!("../../assets/font.ttf");
 
 pub(crate) fn load_fonts() -> (Font, Vec<Font>) {
-	let bundled = Font::from_bytes(BUNDLED, 0).expect("bundled font is valid");
 	let source = font_source(
 		env::var("POOPTERM_FONT").ok(),
 		read_config_value("font_path"),
 		read_config_value("font_family"),
 	);
+	let primary_name = source.as_ref().map(source_name);
+	let bundled = || Font::from_bytes(BUNDLED, 0).expect("bundled font is valid");
 	let (font, mut fallback_fonts) = match source.and_then(locate) {
 		Some((path, index)) => match load_font(&path, index) {
-			Ok(font) => (font, vec![bundled]),
+			Ok(font) => {
+				// The bundled face is the last resort, and named as such.
+				let name = primary_name.unwrap_or_else(|| "Bundled".into());
+				(font.named(name), vec![bundled().named("Bundled")])
+			}
 			Err(error) => {
 				crate::warnings::warning!(
 					"couldn't load font {}: {error}; using bundled font",
 					path.display()
 				);
-				(bundled, Vec::new())
+				(bundled().named("Bundled"), Vec::new())
 			}
 		},
-		None => (bundled, Vec::new()),
+		None => (bundled().named("Bundled"), Vec::new()),
 	};
 
-	for (path, index) in symbols::symbol_fonts(&system_fonts(), 8) {
+	let db = system_fonts();
+	for (path, index) in symbols::symbol_fonts(&db, 8) {
+		let name = db
+			.name(&path, index)
+			.map(str::to_owned)
+			.unwrap_or_else(|| file_name(&path));
 		if let Ok(font) = load_font(&path, index) {
-			fallback_fonts.push(font);
+			fallback_fonts.push(font.named(name));
 		}
 	}
 	(font, fallback_fonts)
+}
+
+/// The name shown for a configured font: its family, or its file's name.
+fn source_name(source: &FontSource) -> String {
+	match source {
+		FontSource::Family(family) => family.clone(),
+		FontSource::File(path) => file_name(path),
+	}
+}
+
+/// A path's file stem, or the whole path when it has none.
+fn file_name(path: &Path) -> String {
+	path
+		.file_stem()
+		.and_then(|name| name.to_str())
+		.map(str::to_owned)
+		.unwrap_or_else(|| path.display().to_string())
 }
 
 /// Where the terminal font comes from, by precedence: `POOPTERM_FONT`,
@@ -415,5 +442,29 @@ mod tests {
 		// A shared name prefix is not nesting.
 		assert!(has("/usr/share/fonts-extra"), "{roots:?}");
 		assert!(has("/usr/share/fonts") && has("/h/.fonts"), "{roots:?}");
+	}
+}
+
+#[cfg(test)]
+mod naming_tests {
+	use super::*;
+
+	#[test]
+	fn a_configured_file_is_named_by_its_stem_and_a_family_by_its_name() {
+		let file = FontSource::File(PathBuf::from("/fonts/JetBrainsMono-Regular.ttf"));
+		assert_eq!(source_name(&file), "JetBrainsMono-Regular");
+		assert_eq!(
+			source_name(&FontSource::Family("Iosevka".into())),
+			"Iosevka"
+		);
+	}
+
+	#[test]
+	fn a_path_without_a_file_stem_is_its_own_name() {
+		assert_eq!(file_name(Path::new("/")), "/");
+		assert_eq!(file_name(Path::new(".")), ".");
+		assert_eq!(file_name(Path::new("/fonts/.hidden")), ".hidden");
+		assert_eq!(file_name(Path::new("font.ttf")), "font");
+		assert_eq!(file_name(Path::new("no-extension")), "no-extension");
 	}
 }

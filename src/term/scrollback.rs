@@ -61,7 +61,7 @@ impl Scrollback {
 		(self.cells.capacity(), self.lines.capacity())
 	}
 
-	#[cfg(test)]
+	#[cfg(any(test, feature = "fuzzing"))]
 	pub(crate) fn iter(&self) -> impl Iterator<Item = &[Cell]> {
 		(0..self.len()).filter_map(|row| self.get(row))
 	}

@@ -11,6 +11,7 @@ mod chrome_mockup_tests;
 mod closing;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod decorations;
+mod diagnostics_data;
 mod draw;
 #[cfg(any(
 	target_os = "linux",
@@ -34,6 +35,8 @@ mod frame_stats;
 mod gpu;
 mod handler;
 mod hints;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod job_cwd;
 mod keyboard;
 mod mouse;
 mod mouse_tabs;
@@ -101,6 +104,8 @@ mod tabs;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod wayland;
 mod window_pointer;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod x11;
 
 use std::{error::Error, num::NonZeroU32, path::PathBuf, sync::Arc};
 
@@ -250,10 +255,14 @@ pub(crate) struct App {
 	hovered_link: Option<String>,
 	/// The pointer shape last set on the window.
 	pointer_icon: winit::window::CursorIcon,
+	/// Whether typing hid the pointer (XTSMPOINTER).
+	pointer_hiding: crate::ui::pointer_hiding::PointerHiding,
 	pacer: frame_pacer::FramePacer,
 	/// The blinking cursor's clock, and when it next shows or hides.
 	cursor_blink: crate::ui::cursor_blink::CursorBlink,
 	blink_deadline: Option<std::time::Instant>,
+	/// When the foreground jobs were last asked for their names.
+	job_poll: std::time::Instant,
 	/// How the main window draws, for the Diagnostics page: set when the
 	/// window opens, and when the GPU gives it up.
 	drawing: crate::ui::diagnostics::Drawing,
@@ -339,7 +348,14 @@ impl App {
 		// pr-check: window glue: hands the loaded theme to every terminal and the window
 		self.theme = theme;
 		for session in self.all_sessions() {
-			session.term().set_theme(self.theme);
+			// A program that asked (mode 2031) hears of a dark or light
+			// change now: the parser thread only sends replies after output.
+			let replies = {
+				let mut term = session.term();
+				term.set_theme(self.theme);
+				std::mem::take(&mut term.responses)
+			};
+			replies.iter().for_each(|reply| session.write(reply));
 		}
 		self.canvas.invalidate();
 		self.request_redraw();
@@ -484,6 +500,10 @@ impl App {
 
 /// Opens the main window and runs the event loop until the last tab closes.
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
+	// Lay out the cgroup tree while the window is built, so restored tabs
+	// can be created in their leaves instead of moved in after starting.
+	#[cfg(target_os = "linux")]
+	crate::cgroup::warm();
 	let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
 	let proxy = event_loop.create_proxy();
 	#[cfg(target_os = "ios")]
@@ -602,9 +622,11 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		notifications: notifications::Notifications::default(),
 		hovered_link: None,
 		pointer_icon: winit::window::CursorIcon::Default,
+		pointer_hiding: Default::default(),
 		drawing: crate::ui::diagnostics::Drawing::Gpu,
 		pacer: frame_pacer::FramePacer::new(std::time::Duration::from_micros(16_667)),
 		cursor_blink: crate::ui::cursor_blink::CursorBlink::new(std::time::Instant::now()),
+		job_poll: std::time::Instant::now(),
 		blink_deadline: None,
 		frame: Frame::default(),
 		pane_frames: Vec::new(),

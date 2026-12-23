@@ -36,11 +36,13 @@ pub(crate) mod diagnostics;
 pub(crate) mod diagnostics_colors;
 #[cfg(test)]
 mod diagnostics_colors_tests;
+pub(crate) mod diagnostics_fonts;
 pub(crate) mod diagnostics_page;
 #[cfg(test)]
 mod diagnostics_page_property_tests;
 #[cfg(test)]
 mod diagnostics_page_tests;
+pub(crate) mod diagnostics_processes;
 #[cfg(test)]
 mod diagnostics_property_tests;
 #[cfg(test)]
@@ -96,6 +98,7 @@ mod locator_tests;
 pub(crate) mod metrics;
 #[cfg(test)]
 mod metrics_tests;
+pub(crate) mod mouse_leave;
 pub(crate) mod mouse_report;
 #[cfg(test)]
 mod mouse_report_tests;
@@ -112,6 +115,9 @@ pub(crate) mod panes;
 mod panes_table_tests;
 #[cfg(test)]
 mod panes_tests;
+pub(crate) mod pointer_hiding;
+#[cfg(test)]
+mod pointer_hiding_tests;
 pub(crate) mod recent_frames;
 pub(crate) mod scale;
 pub(crate) mod search;

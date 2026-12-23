@@ -60,6 +60,16 @@ impl Presentation {
 	}
 }
 
+/// The fonts a [`FontSet`] was loaded with, as the Diagnostics page lists
+/// them: the primary, the configured fallbacks, and the installed ones
+/// loaded since.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FontFacts {
+	pub primary: String,
+	pub fallbacks: Vec<String>,
+	pub system: Vec<String>,
+}
+
 /// The primary font, its fallbacks, and every glyph rasterized so far.
 ///
 /// Lookups are keyed by `(char, pixel size, presentation)` and resolve the fallback font
@@ -139,6 +149,20 @@ impl FontSet {
 
 	pub(crate) fn primary(&self) -> &Font {
 		&self.primary
+	}
+
+	/// What the Diagnostics page says about the fonts: the primary and the
+	/// configured fallbacks by name, and the installed fonts loaded on
+	/// demand since.
+	pub(crate) fn font_facts(&self) -> FontFacts {
+		let name = |font: &Font| font.name().unwrap_or("Unknown").to_owned();
+		let configured = self.configured.min(self.fallbacks.len());
+		let (fallbacks, system) = self.fallbacks.split_at(configured);
+		FontFacts {
+			primary: name(&self.primary),
+			fallbacks: fallbacks.iter().map(name).collect(),
+			system: system.iter().map(name).collect(),
+		}
 	}
 
 	/// Returns the cached glyph for `ch` at `px`, rasterizing it on first use
@@ -274,6 +298,53 @@ mod tests {
 		assert!(large > small);
 		fonts.glyph('a', 12.0);
 		assert_eq!(fonts.cached(), 2);
+	}
+
+	#[test]
+	fn font_facts_name_the_primary_and_the_configured_fallbacks() {
+		let fonts = FontSet::new(
+			bundled().named("Terminal Mono"),
+			vec![bundled().named("Bundled")],
+		);
+		assert_eq!(
+			fonts.font_facts(),
+			FontFacts {
+				primary: "Terminal Mono".into(),
+				fallbacks: vec!["Bundled".into()],
+				system: Vec::new(),
+			}
+		);
+	}
+
+	#[test]
+	fn font_facts_split_the_configured_fallbacks_from_the_loaded_ones() {
+		let mut fonts = FontSet::new(
+			bundled().named("Primary"),
+			vec![bundled().named("Fallback 1"), bundled().named("Fallback 2")],
+		);
+		// What a system fallback appends when a character needs it.
+		fonts.fallbacks.push(bundled().named("Loaded 1"));
+		fonts.fallbacks.push(bundled().named("Loaded 2"));
+		let facts = fonts.font_facts();
+		assert_eq!(facts.primary, "Primary");
+		assert_eq!(facts.fallbacks, ["Fallback 1", "Fallback 2"]);
+		assert_eq!(facts.system, ["Loaded 1", "Loaded 2"]);
+	}
+
+	#[test]
+	fn font_facts_keep_the_order_each_font_was_loaded_in() {
+		let mut fonts = FontSet::new(bundled().named("P"), vec![]);
+		for name in ["Zed", "Alpha", "Middle"] {
+			fonts.fallbacks.push(bundled().named(name));
+		}
+		assert_eq!(fonts.font_facts().system, ["Zed", "Alpha", "Middle"]);
+	}
+
+	#[test]
+	fn a_font_with_no_known_name_is_called_unknown() {
+		let facts = FontSet::new(bundled(), Vec::new()).font_facts();
+		assert_eq!(facts.primary, "Unknown");
+		assert!(facts.fallbacks.is_empty() && facts.system.is_empty());
 	}
 
 	#[test]

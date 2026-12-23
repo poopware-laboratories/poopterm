@@ -537,3 +537,21 @@ fn dropping_while_the_server_reads_takes_everything_back() {
 	assert_eq!(shown(window), frame(3, [3, 3]));
 	clean();
 }
+
+#[test]
+fn only_a_32_bit_visual_is_translucent() {
+	for (depth, translucent) in [(24, false), (32, true)] {
+		let window = window(depth, [1, 1]);
+		let presenter = presenter(window);
+		assert_eq!(presenter.translucent(), translucent, "depth {depth}");
+	}
+}
+
+#[test]
+fn shared_memory_is_used_only_when_the_server_offers_it() {
+	let shared = window(24, [1, 1]);
+	assert!(presenter(shared).shares_memory());
+	server(|server| server.shm = None);
+	let copied = window(24, [1, 1]);
+	assert!(!presenter(copied).shares_memory());
+}

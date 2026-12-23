@@ -482,3 +482,45 @@ fn c_strings_refuse_only_nul() {
 		Some(libc::EINVAL)
 	);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn clone3_arguments_create_the_child_in_the_cgroup_with_sigchld() {
+	let args = clone3_args(9);
+	assert_eq!(args.flags, CLONE_INTO_CGROUP);
+	assert_eq!(args.exit_signal, libc::SIGCHLD as u64);
+	assert_eq!(args.cgroup, 9);
+	assert_eq!(std::mem::size_of::<CloneArgs>(), 11 * 8);
+	assert_eq!((args.stack, args.stack_size, args.set_tid_size), (0, 0, 0));
+	assert_eq!(
+		args,
+		CloneArgs {
+			flags: CLONE_INTO_CGROUP,
+			exit_signal: libc::SIGCHLD as u64,
+			cgroup: 9,
+			..CloneArgs::default()
+		}
+	);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn clone3_arguments_follow_the_kernel_layout() {
+	assert_eq!(std::mem::size_of::<CloneArgs>(), 88);
+	assert_eq!(std::mem::offset_of!(CloneArgs, flags), 0);
+	assert_eq!(std::mem::offset_of!(CloneArgs, exit_signal), 32);
+	assert_eq!(std::mem::offset_of!(CloneArgs, stack), 40);
+	assert_eq!(std::mem::offset_of!(CloneArgs, cgroup), 80);
+	let args = clone3_args(3);
+	assert_eq!(
+		(
+			args.pidfd,
+			args.child_tid,
+			args.parent_tid,
+			args.tls,
+			args.set_tid,
+			args.set_tid_size
+		),
+		(0, 0, 0, 0, 0, 0)
+	);
+}

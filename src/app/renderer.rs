@@ -1,7 +1,7 @@
 //! Window renderer boundary: the GPU where it can draw in the window
 //! (Vulkan on Linux and FreeBSD, Metal on macOS), else the software
-//! backend, whose frames our own presenter shows on Wayland and softbuffer
-//! elsewhere.
+//! backend, whose frames our own presenter shows on Wayland and X11 and
+//! softbuffer elsewhere.
 #[cfg(any(
 	target_os = "linux",
 	target_os = "freebsd",
@@ -9,11 +9,13 @@
 	windows
 ))]
 use super::gpu::Gpu;
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-use super::wayland;
 use super::{Arc, Window, repaint};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-use crate::present::wayland::presenter::Presenter;
+use super::{wayland, x11};
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use crate::present::{
+	wayland::presenter::Presenter as WaylandPresenter, x11::presenter::Presenter as X11Presenter,
+};
 use crate::{
 	config::RendererPreference,
 	render::{
@@ -76,7 +78,7 @@ pub(super) fn after_shown<S>(
 }
 
 /// A window's frames drawn by the CPU, shown through our own presenter on
-/// Wayland and through softbuffer elsewhere.
+/// Wayland and X11 and through softbuffer elsewhere.
 pub(super) struct Software {
 	/// Dropped before the window it shows frames in.
 	sink: Sink,
@@ -89,19 +91,31 @@ enum Sink {
 		surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
 	},
 	#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-	Wayland(Box<Presenter>),
+	Wayland(Box<WaylandPresenter>),
+	#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+	X11(Box<X11Presenter>),
 }
 
 impl Software {
 	// pr-check: window glue: shows frames only in a real window
 	pub(super) fn new(window: Arc<Window>) -> Result<Self, String> {
 		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-		if let Some(mut presenter) = wayland::open_for(&window) {
-			presenter.show_alpha();
-			let sink = Sink::Wayland(Box::new(presenter));
+		if let Some(sink) = Self::presenter(&window) {
 			return Ok(Self { sink, window });
 		}
 		Self::softbuffer(window)
+	}
+	// pr-check: end window glue
+
+	// pr-check: window glue: opens the window system's presenter for a real window
+	#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+	fn presenter(window: &Window) -> Option<Sink> {
+		if let Some(mut presenter) = wayland::open_for(window) {
+			presenter.show_alpha();
+			return Some(Sink::Wayland(Box::new(presenter)));
+		}
+		let presenter = x11::open_for(window)?;
+		Some(Sink::X11(Box::new(presenter)))
 	}
 	// pr-check: end window glue
 
@@ -123,7 +137,7 @@ impl Software {
 		let window = self.window.clone();
 		// Its buffers go before softbuffer attaches its own.
 		drop(self);
-		crate::warnings::warning!("wayland presenter failed: {error}; using softbuffer");
+		crate::warnings::warning!("presenter failed: {error}; using softbuffer");
 		let size = window.inner_size();
 		let mut software = Self::softbuffer(window)?;
 		software.resize(size.width, size.height);
@@ -141,9 +155,9 @@ impl Software {
 				}
 			}
 			// pr-check: end window glue
-			// The presenter makes buffers at the size of each frame.
+			// The presenters make buffers at the size of each frame.
 			#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-			Sink::Wayland(_) => {}
+			Sink::Wayland(_) | Sink::X11(_) => {}
 		}
 	}
 
@@ -154,6 +168,8 @@ impl Software {
 			Sink::Softbuffer { .. } => false,
 			#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 			Sink::Wayland(presenter) => presenter.translucent(),
+			#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+			Sink::X11(presenter) => presenter.translucent(),
 		}
 	}
 
@@ -177,6 +193,8 @@ impl Software {
 			// pr-check: end window glue
 			#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 			Sink::Wayland(presenter) => wayland::present(presenter, pixels, width, bands),
+			#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+			Sink::X11(presenter) => x11::present(presenter, pixels, width, bands),
 		}
 	}
 }

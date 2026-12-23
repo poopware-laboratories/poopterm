@@ -1,7 +1,11 @@
 //! The Diagnostics page's model: how the window is drawn and why, and
 //! recent warnings, built from plain data, and the plain-text report that
 //! Copy report puts on the clipboard. Paths in it lose the home directory.
-use super::recent_frames::FrameCounts;
+use super::{
+	diagnostics_fonts::{self, Fonts},
+	diagnostics_processes::{self, Processes},
+	recent_frames::FrameCounts,
+};
 use crate::warnings::{Warning, clean};
 use std::{
 	fmt::Write,
@@ -93,31 +97,37 @@ impl Reason {
 pub(crate) struct Status {
 	pub(crate) feature: Feature,
 	pub(crate) accelerated: bool,
+	/// Drawn by Vulkan, but on a CPU device: slower than the hardware
+	/// renderer and than our own software renderer.
+	pub(crate) limited: bool,
 	pub(crate) detail: String,
 }
 
 impl Status {
 	/// How the feature is drawn, in two words or three.
 	pub(crate) fn how(&self) -> &'static str {
-		if self.accelerated {
-			"Hardware accelerated"
-		} else {
-			"Software only"
+		match (self.accelerated, self.limited) {
+			(_, true) => "Hardware accelerated, limited",
+			(true, false) => "Hardware accelerated",
+			(false, false) => "Software only",
 		}
 	}
 }
 
-/// Each feature's status, in [`Feature::ALL`] order.
-pub(crate) fn statuses(drawing: &Drawing) -> [Status; 5] {
+/// Each feature's status, in [`Feature::ALL`] order; `cpu` says the GPU
+/// draws on a CPU device, which makes what it draws limited.
+pub(crate) fn statuses(drawing: &Drawing, cpu: bool) -> [Status; 5] {
 	Feature::ALL.map(|feature| match drawing {
 		Drawing::Gpu => Status {
 			feature,
 			accelerated: true,
+			limited: cpu,
 			detail: feature.on_gpu().into(),
 		},
 		Drawing::Software(reason) => Status {
 			feature,
 			accelerated: false,
+			limited: false,
 			detail: reason.describe(),
 		},
 	})
@@ -128,6 +138,12 @@ pub(crate) fn statuses(drawing: &Drawing) -> [Status; 5] {
 pub(crate) struct Diagnostics {
 	pub(crate) version: String,
 	pub(crate) drawing: Drawing,
+	/// Whether the GPU draws on a CPU device.
+	pub(crate) limited: bool,
+	/// Each shell, its tab and its cgroup.
+	pub(crate) processes: Processes,
+	/// The terminal's fonts.
+	pub(crate) fonts: Fonts,
 	/// How the last frames were drawn.
 	pub(crate) frames: FrameCounts,
 	/// Graphics details after the features: device, presenter, frames.
@@ -175,7 +191,7 @@ fn row(out: &mut String, label: &str, value: &str) {
 /// The plain-text report: every section, for pasting into an issue.
 pub(crate) fn report(diagnostics: &Diagnostics) -> String {
 	let mut out = format!("Poopterm {} diagnostics\n\nGraphics\n", diagnostics.version);
-	for status in statuses(&diagnostics.drawing) {
+	for status in statuses(&diagnostics.drawing, diagnostics.limited) {
 		let how = status.how();
 		row(
 			&mut out,
@@ -188,6 +204,20 @@ pub(crate) fn report(diagnostics: &Diagnostics) -> String {
 	}
 	for (label, value) in &diagnostics.facts {
 		row(&mut out, label, value);
+	}
+	let processes = diagnostics_processes::rows(&diagnostics.processes);
+	if !processes.is_empty() {
+		out.push_str("\nProcesses\n");
+		for (label, value) in processes {
+			row(&mut out, &label, &value);
+		}
+	}
+	let fonts = diagnostics_fonts::rows(&diagnostics.fonts);
+	if !fonts.is_empty() {
+		out.push_str("\nFonts\n");
+		for (label, value) in fonts {
+			row(&mut out, label, &value);
+		}
 	}
 	out.push_str("\nLog\n");
 	match diagnostics.dropped {

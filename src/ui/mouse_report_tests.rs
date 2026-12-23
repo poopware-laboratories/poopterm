@@ -192,3 +192,67 @@ fn urxvt_reports_name_far_cells_in_decimal() {
 	);
 	assert_eq!(found, sent("\x1b[33;251;3M"));
 }
+
+fn shift() -> Modifiers {
+	Modifiers {
+		shift: true,
+		..Modifiers::default()
+	}
+}
+
+#[test]
+fn shift_clicks_select_instead_of_reporting() {
+	// XTSHIFTESCAPE 0, the default: Shift overrides the mouse protocol.
+	let term = terminal(10, 3, b"\x1b[?1000h\x1b[?1006h");
+	for kind in [MouseAction::Press, MouseAction::Release] {
+		let found = mouse_report(&term, PLACE, MouseButtonCode::Left, kind, at(1, 1), shift());
+		assert_eq!(found, Report::Local, "{kind:?}");
+	}
+}
+
+#[test]
+fn shift_drags_and_moves_stay_local() {
+	let term = terminal(10, 3, b"\x1b[?1003h\x1b[?1006h");
+	for button in [MouseButtonCode::Left, MouseButtonCode::None] {
+		let found = mouse_report(&term, PLACE, button, MouseAction::Motion, at(1, 1), shift());
+		assert_eq!(found, Report::Local, "{button:?}");
+	}
+}
+
+#[test]
+fn shift_still_turns_the_wheel_for_the_program() {
+	// Scrolling has no local meaning under tracking; the wheel keeps its
+	// Shift bit.
+	let term = terminal(10, 3, b"\x1b[?1000h\x1b[?1006h");
+	let found = mouse_report(
+		&term,
+		PLACE,
+		MouseButtonCode::WheelDown,
+		MouseAction::Press,
+		at(0, 0),
+		shift(),
+	);
+	assert_eq!(found, sent("\x1b[<69;1;1M"));
+}
+
+#[test]
+fn xtshiftescape_1_sends_shift_clicks_to_the_program() {
+	let term = terminal(10, 3, b"\x1b[?1000h\x1b[?1006h\x1b[>1s");
+	let press = MouseAction::Press;
+	let found = mouse_report(
+		&term,
+		PLACE,
+		MouseButtonCode::Left,
+		press,
+		at(1, 1),
+		shift(),
+	);
+	assert_eq!(found, sent("\x1b[<4;2;2M"));
+}
+
+#[test]
+fn clicks_without_shift_are_still_reported() {
+	let term = terminal(10, 3, b"\x1b[?1000h\x1b[?1006h");
+	let found = report(&term, MouseButtonCode::Right, MouseAction::Press, at(2, 3));
+	assert_eq!(found, sent("\x1b[<2;4;3M"));
+}

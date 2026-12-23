@@ -365,20 +365,25 @@ impl App {
 			let local = crate::term::iterm::hostname();
 			term.iterm.remote_label(local).map(str::to_owned)
 		});
+		let host = term.status_line.text();
 		// pr-check: window glue: hands the live terminal's state to the tested status bar model
 		let input = StatusInput {
 			look: self.preferences.chrome_style,
 			link: self.hovered_link.as_deref(),
+			host: Some(&host),
 			place: place.as_deref(),
 			cwd,
 			shell: &term.shell,
+			// pr-check: end window glue
+			// pr-check: window glue: the same, the size and paused state the view shows
 			size: (term.cols, term.rows),
 			theme: self.theme.kind.name(),
 			broadcast: self.broadcast,
+			paused: self.sessions[self.active].paused(),
 		};
+		// pr-check: end window glue
 		let bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
 		drop(term);
-		// pr-check: end window glue
 		paint(p, &mut self.ui_fonts, |s, f| draw_status_bar(s, f, &bar));
 	}
 }

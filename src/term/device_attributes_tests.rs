@@ -49,6 +49,12 @@ fn works(code: u16) -> bool {
 			feed(&mut t, "\x1b[1\"qA\x1b[0\"qB\x1b[1;1H\x1b[?2K");
 			first_row(&t).starts_with("A ")
 		}
+		// Soft character sets: a loaded glyph prints once designated.
+		7 => {
+			feed(&mut t, "\x1bP1;1;0;5;0;2;16;0{ @~\x1b\\\x1b( @!");
+			let soft = crate::term::soft_font::soft_char(1);
+			first_row(&t).starts_with(soft) && t.soft_font.is_some()
+		}
 		// National replacement characters: German maps `[` to `Ä`.
 		9 => {
 			feed(&mut t, "\x1b[?42h\x1b(K[");
@@ -99,6 +105,11 @@ fn every_extension_primary_da_claims_works() {
 			"primary DA claims {code}, but it does not work"
 		);
 	}
+}
+
+#[test]
+fn soft_character_sets_are_claimed() {
+	assert!(claimed().1.contains(&7));
 }
 
 #[test]

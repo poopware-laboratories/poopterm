@@ -12,12 +12,14 @@ fn input(shell: &ShellIntegration) -> StatusInput<'_> {
 	StatusInput {
 		look: crate::ui::bevel::Look::Flat,
 		link: None,
+		host: None,
 		place: None,
 		cwd: "poopterm",
 		shell,
 		size: (80, 24),
 		theme: "poop",
 		broadcast: false,
+		paused: false,
 	}
 }
 
@@ -71,6 +73,38 @@ fn a_link_under_the_pointer_replaces_place_and_directory() {
 }
 
 #[test]
+fn a_program_status_line_replaces_place_and_directory() {
+	let shell = ShellIntegration::default();
+	let input = StatusInput {
+		host: Some("Compiling 3/10"),
+		place: Some("root@box"),
+		..input(&shell)
+	};
+	assert_eq!(status_text(&input).0, "Compiling 3/10");
+}
+
+#[test]
+fn a_link_under_the_pointer_replaces_a_program_status_line() {
+	let shell = ShellIntegration::default();
+	let input = StatusInput {
+		link: Some("https://example.com"),
+		host: Some("Compiling 3/10"),
+		..input(&shell)
+	};
+	assert_eq!(status_text(&input).0, "→ https://example.com");
+}
+
+#[test]
+fn an_empty_program_status_line_shows_the_directory() {
+	let shell = ShellIntegration::default();
+	let input = StatusInput {
+		host: Some(""),
+		..input(&shell)
+	};
+	assert_eq!(status_text(&input).0, "poopterm");
+}
+
+#[test]
 fn control_characters_never_reach_the_bar() {
 	let shell = shell(Phase::Finished, None, Some("bad\x1b[31m\x07"), None);
 	let input = StatusInput {
@@ -78,6 +112,7 @@ fn control_characters_never_reach_the_bar() {
 		cwd: "di\r\x1br",
 		theme: "po\top",
 		broadcast: false,
+		paused: false,
 		..input(&shell)
 	};
 	let (left, right) = status_text(&input);
@@ -91,6 +126,11 @@ fn control_characters_never_reach_the_bar() {
 		..input
 	};
 	assert_eq!(status_text(&link).0, "→ https://abc");
+	let host = StatusInput {
+		host: Some("a\x1bb\u{85}c"),
+		..input
+	};
+	assert_eq!(status_text(&host).0, "abc");
 	let running = self::shell(Phase::Output, Some("ls\x1b]0;x\x07 -l"), None, None);
 	assert_eq!(right_of(&running), "running ls]0;x -l");
 }
@@ -106,6 +146,7 @@ fn the_right_shows_the_grid_size_and_theme() {
 		size: (132, 43),
 		theme: "catppuccin-latte",
 		broadcast: false,
+		paused: false,
 		..input(&shell)
 	};
 	assert_eq!(
@@ -244,6 +285,7 @@ fn broadcasting_is_said_first_on_the_right_and_nowhere_else() {
 	let quiet = status_text(&input(&shell));
 	let loud = status_text(&StatusInput {
 		broadcast: true,
+		paused: false,
 		..input(&shell)
 	});
 	assert_eq!(loud.0, quiet.0, "the left is unchanged");
@@ -368,6 +410,7 @@ fn minimal_footer_only_shows_information_that_can_change_with_the_command() {
 		}
 		let loud = StatusInput {
 			broadcast: true,
+			paused: false,
 			..input
 		};
 		assert_eq!(
@@ -402,4 +445,33 @@ fn minimal_footer_preserves_link_hints_and_remote_identity() {
 		assert_eq!(hovered.left.1, TabPalette::new(&theme).accent);
 		assert_eq!(hovered.right, normal.right);
 	}
+}
+
+#[test]
+fn a_paused_shell_says_so_on_the_right() {
+	let shell = ShellIntegration::default();
+	let mut input = input(&shell);
+	input.paused = true;
+	let (_, right) = status_text(&input);
+	assert!(right.starts_with("paused"), "{right}");
+	assert_eq!(right, format!("paused{SEPARATOR}80 × 24{SEPARATOR}poop"));
+}
+
+#[test]
+fn a_paused_pane_comes_before_broadcasting() {
+	let shell = ShellIntegration::default();
+	let mut input = input(&shell);
+	input.paused = true;
+	input.broadcast = true;
+	let (_, right) = status_text(&input);
+	assert!(right.starts_with("paused"), "{right}");
+	assert!(right.contains("broadcasting to all panes"), "{right}");
+}
+
+#[test]
+fn a_running_shell_does_not_say_paused() {
+	let shell = ShellIntegration::default();
+	let input = input(&shell);
+	let (_, right) = status_text(&input);
+	assert!(!right.contains("paused"), "{right}");
 }

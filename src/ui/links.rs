@@ -143,6 +143,7 @@ fn has_launchable_extension(path: &Path) -> bool {
 }
 
 /// Whether a `PATHEXT` value (`".COM;.EXE;.BAT"`) names `ext`.
+#[cfg(any(windows, test))]
 fn pathext_contains(pathext: &str, ext: &str) -> bool {
 	pathext.split(';').any(|known| {
 		let known = known.trim().trim_start_matches('.');

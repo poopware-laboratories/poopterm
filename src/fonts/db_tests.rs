@@ -152,6 +152,22 @@ fn synthetic(faces: &[FaceInfo]) -> Cache {
 }
 
 #[test]
+fn a_face_is_named_by_its_file_and_index() {
+	let mut face = face("Named", 400, false, true);
+	face.full_name = "Named Regular".into();
+	let cache = synthetic(&[face]);
+	let path = Path::new("/fonts/0.ttf");
+	assert_eq!(cache.name(path, 0), Some("Named Regular"));
+	assert_eq!(cache.name(path, 1), None);
+	assert_eq!(cache.name(Path::new("/fonts/1.ttf"), 0), None);
+	// An empty name is not one.
+	let mut unnamed = self::face("Unnamed", 400, false, true);
+	unnamed.full_name = String::new();
+	let cache = synthetic(&[unnamed]);
+	assert_eq!(cache.name(Path::new("/fonts/0.ttf"), 0), None);
+}
+
+#[test]
 fn matching_prefers_the_slant_then_the_nearest_weight() {
 	let cache = synthetic(&[
 		face("Iosevka", 400, false, true),

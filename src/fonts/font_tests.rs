@@ -126,6 +126,14 @@ fn compare(bytes: &[u8], index: u32, name: &str) -> (usize, Vec<String>) {
 }
 
 #[test]
+fn a_font_keeps_the_name_its_loader_gives_it() {
+	let font = Font::from_bytes(BUNDLED, 0).unwrap();
+	assert_eq!(font.name(), None);
+	let named = font.named("DejaVu Sans Mono");
+	assert_eq!(named.name(), Some("DejaVu Sans Mono"));
+}
+
+#[test]
 fn bundled_font_matches_fontdue() {
 	let (checked, failures) = compare(BUNDLED, 0, "bundled");
 	assert!(checked > 1000);

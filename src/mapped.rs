@@ -53,8 +53,10 @@ pub(crate) struct Mapped {
 
 // SAFETY: a read-only view; sharing it only ever reads the mapped bytes,
 // and the view lives as long as this value.
+#[cfg(windows)]
 unsafe impl Send for Mapped {}
 // SAFETY: as above.
+#[cfg(windows)]
 unsafe impl Sync for Mapped {}
 
 #[cfg(windows)]

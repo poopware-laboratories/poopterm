@@ -45,6 +45,11 @@ def test_lines(path, text):
         return [path.startswith('tests/')] * len(lines)
     if not path.endswith('.rs'):
         return None
+    # The cargo-fuzz crate and its facade in src/ are dev-only tests: they
+    # are never compiled into the product (the facade is behind the
+    # `fuzzing` feature, which only fuzz/Cargo.toml turns on).
+    if path.startswith('fuzz/') or path == 'src/fuzzing.rs':
+        return [True] * len(lines)
     if name == 'tests.rs' or name.endswith(('_tests.rs', '_bench.rs')) or '/tests/' in f'/{path}':
         return [True] * len(lines)
     # Inline test modules close the file, as docs/testing.md asks.
@@ -178,7 +183,10 @@ def main(argv, cwd=None):
     args = parser.parse_args(argv)
 
     def git(*a):
-        return subprocess.run(['git', *a], cwd=cwd, check=True, capture_output=True, text=True).stdout
+        # A seed or asset may not be UTF-8; the paths and hunk headers still are.
+        return subprocess.run(
+            ['git', *a], cwd=cwd, check=True, capture_output=True, text=True, errors='replace'
+        ).stdout
 
     diff = git('diff', '--unified=0', '--no-color', f'{args.base}...HEAD')
     root = Path(git('rev-parse', '--show-toplevel').strip())

@@ -13,6 +13,7 @@ use crate::ui::{
 	hover::{GridPlace, Hover, hover},
 	links::{LinkAction, link_action},
 	locator::locator_input,
+	mouse_leave::mouse_leave_report,
 	mouse_report::{Report, mouse_report},
 	window_pointer::pointer_icon,
 };
@@ -183,8 +184,22 @@ impl App {
 	pub(super) fn paste_clipboard(&mut self) {
 		match clipboard_read() {
 			Ok(text) => {
-				let bytes = paste_bytes(&text, self.active_term().bracketed_paste);
-				self.write_input(&bytes);
+				let (bytes, direct) = {
+					let mut term = self.active_term();
+					if term.paste_events {
+						match term.begin_paste_event(&text, crate::term::clipboard::Selection::Clipboard) {
+							Some(bytes) => (bytes, true),
+							None => (paste_bytes(&text, term.bracketed_paste), false),
+						}
+					} else {
+						(paste_bytes(&text, term.bracketed_paste), false)
+					}
+				};
+				if direct {
+					self.active_session().write(&bytes);
+				} else {
+					self.write_input(&bytes);
+				}
 			}
 			Err(error) => crate::warnings::warning!("clipboard paste failed: {error}"),
 		}
@@ -217,6 +232,30 @@ impl App {
 			self.active_session().write(&bytes);
 		}
 		true
+	}
+
+	/// Gives the window the pointer visibility PointerHiding chose, if any.
+	pub(super) fn show_pointer(&self, visible: Option<bool>) {
+		// pr-check: window glue: only a real window has a pointer to show or hide
+		if let (Some(visible), Some(window)) = (visible, &self.window) {
+			window.set_cursor_visible(visible);
+		}
+		// pr-check: end window glue
+	}
+
+	/// Reports the pointer leaving the window when the program asked for
+	/// SGR pixel reports, where bit 8 of the first number means left.
+	pub(super) fn pointer_left(&mut self) {
+		let mode = self.active_term().pointer_mode;
+		// pr-check: window glue: shows the pointer when the tested PointerHiding says so
+		let visible = self.pointer_hiding.left(mode);
+		self.show_pointer(visible);
+		// pr-check: end window glue
+		let place = self.grid_place();
+		let report = mouse_leave_report(&self.active_term(), place, self.cursor_pos, self.mods);
+		if let Some(bytes) = report {
+			self.active_session().write(&bytes);
+		}
 	}
 
 	/// A press clears the old selection; a new one appears only once the
@@ -372,6 +411,10 @@ impl App {
 	pub(super) fn handle_cursor_moved(&mut self, position: PhysicalPosition<f64>) {
 		let previous = self.cursor_pos;
 		self.cursor_pos = (position.x, position.y);
+		// pr-check: window glue: shows the pointer when the tested PointerHiding says so
+		let visible = self.pointer_hiding.moved();
+		self.show_pointer(visible);
+		// pr-check: end window glue
 		self.update_hovered_link();
 		self.hover_search();
 		// pr-check: window glue: asks the window system whether the drag's release was lost

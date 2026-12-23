@@ -242,7 +242,7 @@ fn software_says_why_when_metal_was_turned_off() {
 		drawing,
 		Drawing::Software(Reason::Unavailable(TURNED_OFF.into()))
 	);
-	let [status, ..] = statuses(&drawing);
+	let [status, ..] = statuses(&drawing, false);
 	assert_eq!(
 		status.detail,
 		"Metal unavailable: Metal is turned off (renderer = \"software\")"

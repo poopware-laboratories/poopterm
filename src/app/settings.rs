@@ -306,11 +306,17 @@ impl App {
 		if let Some(window) = self.window.clone() {
 			self.apply_window_effects(&window, preferences);
 		}
+		// pr-check: window glue: sends each terminal's dark or light report (mode 2031) to its PTY
 		for session in self.all_sessions() {
-			let mut term = session.term();
-			term.set_theme(self.theme);
-			term.set_scrollback_limit(preferences.scrollback_lines);
+			let replies = {
+				let mut term = session.term();
+				term.set_theme(self.theme);
+				term.set_scrollback_limit(preferences.scrollback_lines);
+				std::mem::take(&mut term.responses)
+			};
+			replies.iter().for_each(|reply| session.write(reply));
 		}
+		// pr-check: end window glue
 		if font_changed {
 			self.fonts = crate::render::glyphs::FontSet::load();
 		}
@@ -513,17 +519,30 @@ impl App {
 	}
 
 	/// What the Diagnostics page shows now.
-	// pr-check: window glue: reads the real renderer, environment and warnings
 	pub(super) fn diagnostics(&self) -> Diagnostics {
+		// pr-check: window glue: reads the real renderer, environment and warnings
 		let variable = std::env::var(backend::VARIABLE).ok();
 		let preference = backend::preference(self.preferences.renderer, variable.as_deref());
 		let gpu = self.renderer.as_ref().and_then(renderer::Renderer::facts);
 		let home = crate::config::home_dir();
 		let (drawing, frames) = (self.drawing.clone(), self.recent_frames.counts());
 		let recent = crate::warnings::recent();
-		gather(drawing, frames, preference, gpu.as_ref(), recent, home)
+		// pr-check: end window glue
+		// pr-check: window glue: gathers the shells and hands everything to the page model
+		let processes = super::diagnostics_data::processes(self);
+		let fonts = super::diagnostics_data::fonts(self);
+		gather(
+			drawing,
+			frames,
+			preference,
+			gpu.as_ref(),
+			recent,
+			home,
+			processes,
+			fonts,
+		)
+		// pr-check: end window glue
 	}
-	// pr-check: end window glue
 
 	fn choose_wallpaper(&mut self) {
 		#[cfg(target_os = "ios")]

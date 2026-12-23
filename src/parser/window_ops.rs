@@ -40,6 +40,12 @@ impl Term {
 		}
 	}
 
+	/// XTTITLEPOS: how many entries are saved, and how many fit.
+	pub(super) fn report_title_position(&mut self) {
+		let saved = self.title_stack.len().max(self.icon_stack.len());
+		self.reply(format!("\x1b[{saved};{MAX_SAVED}#S").into_bytes());
+	}
+
 	fn pop_titles(&mut self, which: u16) {
 		if matches!(which, 0 | 1)
 			&& let Some(icon_name) = self.icon_stack.pop()

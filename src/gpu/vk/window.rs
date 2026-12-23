@@ -3,7 +3,7 @@
 //! window changes size or the presentation engine says it no longer fits.
 use super::{
 	call::Error,
-	choose::{choose, suits},
+	choose::{Kind, choose, suits},
 	device::Device,
 	entry::Entry,
 	fault,
@@ -104,6 +104,7 @@ impl GpuWindow {
 			swapchain: None,
 			atlas: None,
 			presenter: window.platform().presenter().to_owned(),
+			cpu: chosen.kind == Kind::Cpu,
 		};
 		let disable = std::env::var(optional::VARIABLE).ok();
 		let offered = instance.device_extensions(physical)?;
