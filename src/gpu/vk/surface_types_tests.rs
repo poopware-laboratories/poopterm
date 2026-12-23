@@ -2,7 +2,11 @@
 //! declarations on 64-bit targets: size, alignment and every field's
 //! offset.
 use super::surface_types::*;
-use std::mem::{align_of, offset_of, size_of};
+use std::{
+	ffi::{c_ulong, c_void},
+	mem::{align_of, offset_of, size_of, size_of_val},
+	ptr,
+};
 
 #[test]
 fn wayland_surface_create_info_is_laid_out_as_vk_wayland_surface_create_info_khr() {
@@ -87,6 +91,60 @@ fn headless_surface_create_info_is_laid_out_as_vk_headless_surface_create_info_e
 	];
 	assert_eq!(offsets, [0, 8, 16]);
 	assert_eq!(STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO, 1_000_256_000);
+}
+
+#[test]
+fn every_field_keeps_the_type_the_specification_declares() {
+	// Offsets alone cannot tell a 32-bit `unsigned long` from a 64-bit one:
+	// trailing padding hides the difference. Field sizes can.
+	let wayland = WaylandSurfaceCreateInfo {
+		s_type: STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO,
+		next: ptr::null(),
+		flags: 0,
+		display: ptr::null_mut(),
+		surface: ptr::null_mut(),
+	};
+	let fields = [
+		size_of_val(&wayland.s_type),
+		size_of_val(&wayland.next),
+		size_of_val(&wayland.flags),
+		size_of_val(&wayland.display),
+		size_of_val(&wayland.surface),
+	];
+	assert_eq!(
+		fields,
+		[
+			size_of::<i32>(),
+			size_of::<*const c_void>(),
+			size_of::<u32>(),
+			size_of::<*mut c_void>(),
+			size_of::<*mut c_void>(),
+		]
+	);
+	let xlib = XlibSurfaceCreateInfo {
+		s_type: STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO,
+		next: ptr::null(),
+		flags: 0,
+		display: ptr::null_mut(),
+		window: 0,
+	};
+	assert_eq!(size_of_val(&xlib.window), size_of::<c_ulong>());
+	let win32 = Win32SurfaceCreateInfo {
+		s_type: STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO,
+		next: ptr::null(),
+		flags: 0,
+		hinstance: 0,
+		hwnd: 0,
+	};
+	// HINSTANCE and HWND are pointers, whatever a window is on a target.
+	assert_eq!(size_of_val(&win32.hinstance), size_of::<usize>());
+	assert_eq!(size_of_val(&win32.hwnd), size_of::<usize>());
+	let headless = HeadlessSurfaceCreateInfo {
+		s_type: STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO,
+		next: ptr::null(),
+		flags: 0,
+	};
+	assert_eq!(size_of_val(&headless.flags), size_of::<u32>());
 }
 
 #[test]

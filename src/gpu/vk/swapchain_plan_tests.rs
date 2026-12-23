@@ -27,6 +27,10 @@ const BGRA_P3: SurfaceFormat = SurfaceFormat {
 	format: 44,
 	color_space: 1_000_104_001,
 };
+const RGBA_P3: SurfaceFormat = SurfaceFormat {
+	format: 37,
+	color_space: 1_000_104_001,
+};
 /// `VK_PRESENT_MODE_IMMEDIATE_KHR` and `_FIFO_RELAXED_KHR`, which tear.
 const IMMEDIATE: i32 = 0;
 const FIFO_RELAXED: i32 = 3;
@@ -118,6 +122,10 @@ fn a_window_without_area_is_hidden_not_an_error() {
 	capabilities.min_extent = [0, 0];
 	assert_eq!(planned(&capabilities, [0, 600]), Err(Unfit::Hidden));
 	assert_eq!(planned(&capabilities, [600, 0]), Err(Unfit::Hidden));
+	// A maximum of zero clamps the window to nothing on that axis.
+	let mut capabilities = wayland();
+	capabilities.max_extent = [0, 100];
+	assert_eq!(planned(&capabilities, [50, 50]), Err(Unfit::Hidden));
 }
 
 #[test]
@@ -443,4 +451,51 @@ fn the_new_modes_value_is_the_specifications() {
 	use super::swapchain_plan::FIFO_LATEST_READY;
 	// `VK_PRESENT_MODE_FIFO_LATEST_READY_KHR`, the EXT's alias.
 	assert_eq!(FIFO_LATEST_READY, 1_000_361_000);
+}
+
+#[test]
+fn the_constant_values_are_the_specifications() {
+	// `VkColorSpaceKHR`, `VkPresentModeKHR`, `VkCompositeAlphaFlagBitsKHR`
+	// and `VkImageUsageFlagBits`, as the driver writes and reads them.
+	assert_eq!(SRGB_NONLINEAR, 0);
+	assert_eq!((MAILBOX, FIFO), (1, 2));
+	assert_eq!(
+		(OPAQUE, PRE_MULTIPLIED, POST_MULTIPLIED, INHERIT),
+		(1, 2, 4, 8)
+	);
+	assert_eq!(USAGE, 0x10 | 0x2);
+}
+
+#[test]
+fn a_format_matches_only_in_the_color_space_it_is_listed_with() {
+	// RGBA is offered, but not in the color space software writes: BGRA in
+	// sRGB is still the one to draw in.
+	let made = plan(&wayland(), &[RGBA_P3, BGRA], &[FIFO], [10, 10]);
+	assert_eq!(made.unwrap().format, Format::Bgra);
+}
+
+#[test]
+fn an_alpha_bit_the_specification_does_not_define_is_no_alpha() {
+	// Only the four flags mean something; a driver offering another bit
+	// alone offers nothing this renderer can composite.
+	for supported in [0x10, 0x1000, 0x1010] {
+		assert_eq!(composite_alpha(supported, false), None, "{supported:#x}");
+		assert_eq!(composite_alpha(supported, true), None, "{supported:#x}");
+	}
+}
+
+#[test]
+fn three_images_is_the_floor_without_a_minimum_and_the_maximum_caps_it() {
+	let cases = [
+		// (min, max, planned)
+		(0, 0, 3),
+		(0, 1, 1),
+		(0, 2, 2),
+	];
+	for (min, max, images) in cases {
+		let mut capabilities = wayland();
+		(capabilities.min_images, capabilities.max_images) = (min, max);
+		let made = planned(&capabilities, [10, 10]).unwrap();
+		assert_eq!(made.images, images, "min {min}, max {max}");
+	}
 }

@@ -309,6 +309,44 @@ fn unfit_surfaces_read_as_why_the_gpu_is_not_used() {
 }
 
 #[test]
+fn every_plan_reads_the_surface_again_instead_of_reusing_the_last() {
+	// The window may have been resized or minimized since: the surface is
+	// asked anew for every plan.
+	let instance = window_instance(install(showing()), Platform::Wayland);
+	let made = surface(&instance, WAYLAND).unwrap();
+	let physical = instance.physical_devices().unwrap()[0];
+	let first = made.plan(physical, [10, 10], false).unwrap();
+	let second = made.plan(physical, [20, 30], false).unwrap();
+	assert_eq!((first.extent, second.extent), ([10, 10], [20, 30]));
+	drop((made, instance));
+	let driver = finish();
+	let one_plan = [
+		"vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
+		"vkGetPhysicalDeviceSurfaceFormatsKHR",
+		"vkGetPhysicalDeviceSurfaceFormatsKHR",
+		"vkGetPhysicalDeviceSurfacePresentModesKHR",
+		"vkGetPhysicalDeviceSurfacePresentModesKHR",
+	];
+	assert_eq!(driver.surface_queries, [one_plan, one_plan].concat());
+}
+
+#[test]
+fn a_surface_listing_no_formats_is_unfit_and_no_modes_falls_back_to_fifo() {
+	let mut driver = showing();
+	driver.surface_formats = Some(Vec::new());
+	let made = planned(driver, Platform::Wayland, [10, 10]);
+	assert_eq!(made, Err(Error::Unfit(Unfit::Format)));
+	finish();
+
+	let mut driver = showing();
+	driver.present_modes = Some(Vec::new());
+	let made = planned(driver, Platform::Wayland, [10, 10]).unwrap();
+	// FIFO is always supported, so a driver listing nothing still gets it.
+	assert_eq!(made.mode, FIFO);
+	finish();
+}
+
+#[test]
 fn the_fake_driver_reports_queries_on_surfaces_not_live() {
 	let instance: Rc<Instance> = window_instance(install(showing()), Platform::Headless);
 	let made: Surface = surface(&instance, Window::Headless).unwrap();
