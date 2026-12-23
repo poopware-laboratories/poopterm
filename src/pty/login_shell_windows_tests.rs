@@ -49,6 +49,75 @@ fn with_nothing_usable_cmd_runs() {
 }
 
 #[test]
+fn an_empty_environment_value_counts_as_unset() {
+	let chosen = choose_windows(Some(""), Some(POWERSHELL), Some(COMSPEC), exists);
+	assert_eq!(chosen, POWERSHELL);
+}
+
+#[test]
+fn candidates_are_probed_in_order_until_one_is_usable() {
+	let asked = std::cell::RefCell::new(Vec::new());
+	let probe = |path: &str| {
+		asked.borrow_mut().push(path.to_owned());
+		path == COMSPEC
+	};
+	assert_eq!(
+		choose_windows(Some(CUSTOM), Some(POWERSHELL), Some(COMSPEC), probe),
+		COMSPEC
+	);
+	assert_eq!(*asked.borrow(), [CUSTOM, POWERSHELL, COMSPEC]);
+}
+
+#[test]
+fn probing_stops_at_the_first_usable_candidate() {
+	let asked = std::cell::RefCell::new(Vec::new());
+	let probe = |path: &str| {
+		asked.borrow_mut().push(path.to_owned());
+		true
+	};
+	assert_eq!(
+		choose_windows(Some(CUSTOM), Some(POWERSHELL), Some(COMSPEC), probe),
+		CUSTOM
+	);
+	assert_eq!(*asked.borrow(), [CUSTOM]);
+}
+
+#[test]
+fn a_path_with_spaces_is_one_candidate() {
+	let spaced = r"C:\Program Files\PowerShell\7\pwsh.exe";
+	let usable = |path: &str| path == spaced;
+	assert_eq!(
+		choose_windows(Some(spaced), Some(POWERSHELL), Some(COMSPEC), usable),
+		spaced
+	);
+}
+
+#[test]
+fn a_directory_is_not_a_program() {
+	let temp = std::env::temp_dir();
+	assert!(!is_program(&temp.to_string_lossy()));
+}
+
+#[test]
+fn a_missing_path_is_not_a_program() {
+	assert!(!is_program(r"C:\no\such\shell.exe"));
+	assert!(!is_program(""));
+}
+
+#[test]
+fn this_test_binary_is_a_program() {
+	let exe = std::env::current_exe().unwrap();
+	assert!(is_program(&exe.to_string_lossy()));
+}
+
+#[test]
+fn the_powershell_lookup_names_a_program_that_exists() {
+	if let Some(path) = powershell() {
+		assert!(is_program(&path), "{path}");
+	}
+}
+
+#[test]
 fn the_real_lookup_names_a_shell_that_can_start() {
 	let shell = login_shell();
 	assert!(!shell.is_empty());

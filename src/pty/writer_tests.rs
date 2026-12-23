@@ -3,8 +3,8 @@
 //! dropped, while what the user types and pastes always gets through.
 use super::writer::{MAX_PENDING_REPLIES, PtyWriter};
 use std::{
-	io::Read,
-	sync::mpsc,
+	io::{self, Read, Write},
+	sync::{Arc, Condvar, Mutex, mpsc},
 	thread,
 	time::{Duration, Instant},
 };
@@ -135,4 +135,127 @@ fn a_program_that_reads_gets_every_reply() {
 		count * REPLY.len(),
 		"fewer than the bound: none dropped"
 	);
+}
+
+#[test]
+fn writes_and_replies_keep_the_order_they_were_queued() {
+	let (mut reader, sink) = std::io::pipe().unwrap();
+	let writer = PtyWriter::spawn(Box::new(sink));
+	writer.write(b"one");
+	writer.reply(b"two");
+	writer.write(b"three");
+	drop(writer);
+	let mut out = Vec::new();
+	reader.read_to_end(&mut out).unwrap();
+	assert_eq!(out, b"onetwothree");
+}
+
+/// A sink that takes at most `most` bytes per call, as a pipe does when it
+/// is nearly full.
+struct Trickle {
+	data: Arc<Mutex<Vec<u8>>>,
+	most: usize,
+}
+
+impl Write for Trickle {
+	fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+		let taken = bytes.len().min(self.most);
+		self.data.lock().unwrap().extend_from_slice(&bytes[..taken]);
+		Ok(taken)
+	}
+
+	fn flush(&mut self) -> io::Result<()> {
+		Ok(())
+	}
+}
+
+/// Waits up to ten seconds for `data` to hold at least `len` bytes.
+fn wait_for(data: &Arc<Mutex<Vec<u8>>>, len: usize) {
+	let deadline = Instant::now() + Duration::from_secs(10);
+	loop {
+		let held = data.lock().unwrap().len();
+		if held >= len {
+			return;
+		}
+		assert!(Instant::now() < deadline, "only {held} of {len} bytes");
+		thread::sleep(Duration::from_millis(5));
+	}
+}
+
+#[test]
+fn a_sink_that_takes_a_few_bytes_at_a_time_still_gets_everything() {
+	let data = Arc::new(Mutex::new(Vec::new()));
+	let writer = PtyWriter::spawn(Box::new(Trickle {
+		data: data.clone(),
+		most: 3,
+	}));
+	let payload: Vec<u8> = (0..=255u8).cycle().take(1000).collect();
+	writer.write(&payload);
+	drop(writer);
+	wait_for(&data, payload.len());
+	assert_eq!(*data.lock().unwrap(), payload);
+}
+
+/// A sink that takes nothing until `gate` opens, as a program that never
+/// reads its input does.
+struct Gated {
+	gate: Arc<(Mutex<bool>, Condvar)>,
+	data: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Write for Gated {
+	fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+		let (open, wake) = &*self.gate;
+		let mut open = open.lock().unwrap();
+		while !*open {
+			open = wake.wait(open).unwrap();
+		}
+		self.data.lock().unwrap().extend_from_slice(bytes);
+		Ok(bytes.len())
+	}
+
+	fn flush(&mut self) -> io::Result<()> {
+		Ok(())
+	}
+}
+
+#[test]
+fn the_reply_bound_is_exact_and_typed_input_queues_past_it() {
+	const CHUNK: usize = 1024;
+	let gate = Arc::new((Mutex::new(false), Condvar::new()));
+	let data = Arc::new(Mutex::new(Vec::new()));
+	let writer = PtyWriter::spawn(Box::new(Gated {
+		gate: gate.clone(),
+		data: data.clone(),
+	}));
+	let reply = vec![b'r'; CHUNK];
+	// Exactly the bound: the writer thread is stuck in the sink, so nothing
+	// is written and the whole budget stays pending.
+	for _ in 0..MAX_PENDING_REPLIES / CHUNK {
+		writer.reply(&reply);
+	}
+	// One reply more is dropped whole rather than growing the queue.
+	writer.reply(&reply);
+	// Typed input is never dropped, even with the reply budget full.
+	let start = Instant::now();
+	writer.write(b"typed");
+	assert!(
+		start.elapsed() < Duration::from_millis(100),
+		"typed input waited for the shell"
+	);
+	{
+		let (open, wake) = &*gate;
+		*open.lock().unwrap() = true;
+		wake.notify_all();
+	}
+	drop(writer);
+	wait_for(&data, MAX_PENDING_REPLIES + b"typed".len());
+	let out = data.lock().unwrap();
+	assert_eq!(
+		out.len(),
+		MAX_PENDING_REPLIES + b"typed".len(),
+		"the reply past the bound was written"
+	);
+	assert!(out[..MAX_PENDING_REPLIES].iter().all(|&byte| byte == b'r'));
+	assert_eq!(&out[MAX_PENDING_REPLIES..], b"typed");
 }
