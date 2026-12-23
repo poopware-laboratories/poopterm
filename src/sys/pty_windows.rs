@@ -78,6 +78,19 @@ unsafe extern "system" {
 	fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
 	#[cfg(test)]
 	fn GetHandleInformation(handle: Handle, flags: *mut u32) -> i32;
+	fn GetProcessId(process: Handle) -> u32;
+	fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> Handle;
+	fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
+	fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
+	fn OpenProcess(access: u32, inherit: i32, process: u32) -> Handle;
+	fn GetProcessTimes(
+		process: Handle,
+		creation: *mut u64,
+		exit: *mut u64,
+		kernel: *mut u64,
+		user: *mut u64,
+	) -> i32;
+	fn CloseHandle(handle: Handle) -> i32;
 	fn CreatePseudoConsole(
 		size: Coord,
 		input: Handle,
@@ -138,6 +151,15 @@ impl Console {
 		// SAFETY: asks, without waiting, about a handle this console keeps.
 		let waited = unsafe { WaitForSingleObject(process.as_raw_handle(), 0) };
 		waited == 0
+	}
+
+	/// The registered child's process id, while a process is registered.
+	fn process_id(&self) -> Option<u32> {
+		let guard = self.process.lock().expect("console lock");
+		let process = guard.as_ref()?;
+		// SAFETY: asks the id of a live process handle this console keeps.
+		let id = unsafe { GetProcessId(process.as_raw_handle()) };
+		(id != 0).then_some(id)
 	}
 
 	pub(crate) fn handle(&self) -> Hpcon {
@@ -352,10 +374,120 @@ pub(crate) fn set_size(master: &Master, size: WindowSize) -> io::Result<()> {
 	Ok(())
 }
 
-/// ConPTY does not say which program has the console, and Windows has no
-/// process groups to ask; closing a tab never asks.
-pub(crate) fn foreground(_master: &Master) -> io::Result<i32> {
-	Err(io::ErrorKind::NotFound.into())
+/// One entry of the system's process list, laid out as `PROCESSENTRY32W`.
+#[repr(C)]
+struct ProcessEntry32W {
+	size: u32,
+	usage: u32,
+	process_id: u32,
+	default_heap_id: usize,
+	module_id: u32,
+	threads: u32,
+	parent_process_id: u32,
+	base_priority: i32,
+	flags: u32,
+	exe_file: [u16; 260],
+}
+
+/// `TH32CS_SNAPPROCESS`: every process in the list.
+const SNAPPROCESS: u32 = 0x0000_0002;
+/// `PROCESS_QUERY_LIMITED_INFORMATION`: its times, without more rights.
+const QUERY_LIMITED: u32 = 0x0000_1000;
+
+/// Every process as (id, parent id): the shell's descendants are the
+/// programs running in it.
+fn process_table() -> io::Result<Vec<(u32, u32)>> {
+	// SAFETY: asks for a snapshot of the process list; it owns the handle.
+	let snapshot = unsafe { CreateToolhelp32Snapshot(SNAPPROCESS, 0) };
+	if snapshot.is_null() || snapshot as isize == -1 {
+		return Err(io::Error::last_os_error());
+	}
+	// SAFETY: all zeroes is a valid entry; only the size must be set.
+	let mut entry: ProcessEntry32W = unsafe { std::mem::zeroed() };
+	entry.size = std::mem::size_of::<ProcessEntry32W>() as u32;
+	let mut table = Vec::new();
+	// SAFETY: the entry is sized as the call expects and the snapshot is open.
+	let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
+	while more {
+		table.push((entry.process_id, entry.parent_process_id));
+		// SAFETY: as above.
+		more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
+	}
+	// SAFETY: closes the snapshot this function opened.
+	unsafe { CloseHandle(snapshot) };
+	Ok(table)
+}
+
+/// When process `pid` was created, in 100 ns ticks; `None` when it ended or
+/// cannot be opened.
+fn creation_time(pid: u32) -> Option<u64> {
+	// SAFETY: opens a query-only handle to another process, closed below.
+	let process = unsafe { OpenProcess(QUERY_LIMITED, 0, pid) };
+	if process.is_null() {
+		return None;
+	}
+	let mut creation = 0u64;
+	let mut exit = 0u64;
+	let mut kernel = 0u64;
+	let mut user = 0u64;
+	// SAFETY: writes the four times into locals this function owns.
+	let asked =
+		unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) } != 0;
+	// SAFETY: closes the handle opened above.
+	unsafe { CloseHandle(process) };
+	asked.then_some(creation)
+}
+
+/// The processes descended from `root`, given each process's (id, parent).
+/// A parent id left over from a reused process id can make a cycle; each
+/// process is visited once.
+fn descendants(processes: &[(u32, u32)], root: u32) -> Vec<u32> {
+	use std::collections::{HashMap, HashSet};
+	let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+	for &(pid, parent) in processes {
+		children.entry(parent).or_default().push(pid);
+	}
+	let mut seen = HashSet::from([root]);
+	let mut found = Vec::new();
+	let mut frontier = vec![root];
+	while let Some(parent) = frontier.pop() {
+		for &pid in children.get(&parent).map_or(&[][..], Vec::as_slice) {
+			if seen.insert(pid) {
+				found.push(pid);
+				frontier.push(pid);
+			}
+		}
+	}
+	found
+}
+
+/// The first of `pids` with the newest creation time; a process whose time
+/// is unknown is skipped.
+fn newest(pids: &[u32], creation: impl Fn(u32) -> Option<u64>) -> Option<u32> {
+	let mut best: Option<(u64, u32)> = None;
+	for &pid in pids {
+		let Some(time) = creation(pid) else {
+			continue;
+		};
+		if best.is_none_or(|(newest, _)| time > newest) {
+			best = Some((time, pid));
+		}
+	}
+	best.map(|(_, pid)| pid)
+}
+
+/// The program in the foreground: the newest process descended from the
+/// shell, or the shell itself at a prompt. ConPTY has no foreground process
+/// group, so the process tree stands in for it.
+pub(crate) fn foreground(master: &Master) -> io::Result<i32> {
+	let shell = master
+		.console
+		.process_id()
+		.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+	let table = process_table()?;
+	let running = descendants(&table, shell);
+	let pid = newest(&running, creation_time).unwrap_or(shell);
+	i32::try_from(pid).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
 }
 
 #[cfg(test)]

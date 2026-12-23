@@ -131,10 +131,12 @@ The PTY tests run against a real ConPTY, next to the POSIX ones:
 
 ## Known gaps
 
-- **Closing a tab does not ask first on Windows.** `sys::pty::foreground`
-  has no ConPTY equivalent that names the running program, so the
-  "a program is running; close anyway?" question cannot be asked there yet.
-  Closing still hangs up and reaps the shell.
+- **Foreground detection is a heuristic.** ConPTY has no foreground
+  process group, so `sys::pty::foreground` names the newest process
+  descended from the shell (or the shell itself at a prompt). A program
+  that spawns helpers may be named by a helper instead, and a child that
+  detaches from the shell is not seen; closing still hangs up and reaps
+  the shell either way.
 - **Alt+Tab.** Windows owns the switch. A Tab that completes an Alt+Tab
   back into the window is swallowed once; ordinary Alt+Tab is not forwarded
   as input.
