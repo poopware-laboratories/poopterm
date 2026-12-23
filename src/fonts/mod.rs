@@ -565,6 +565,23 @@ mod style_tests {
 	}
 
 	#[test]
+	fn style_bits_are_stable_and_unique() {
+		let styles = [
+			FontStyle::REGULAR,
+			FontStyle::BOLD,
+			FontStyle::ITALIC,
+			FontStyle::BOLD_ITALIC,
+		];
+		let mut bits: Vec<u32> = styles.iter().map(|style| style.bits()).collect();
+		bits.sort_unstable();
+		bits.dedup();
+		assert_eq!(bits, [0, 1, 2, 3]);
+		assert_eq!(FontStyle::BOLD.bits(), 1);
+		assert_eq!(FontStyle::ITALIC.bits(), 2);
+		assert_eq!(FontStyle::BOLD_ITALIC.bits(), 3);
+	}
+
+	#[test]
 	fn style_faces_are_loaded_by_their_database_name() {
 		let dir = scratch("named");
 		let regular = dir.join("regular.ttf");

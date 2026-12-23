@@ -744,16 +744,18 @@ mod tests {
 
 	#[test]
 	fn bold_italic_prefers_a_real_italic_face_over_a_real_bold_face() {
+		let bold = mapped('H', 'B');
+		let italic = mapped('H', 'I');
 		let mut fonts = FontSet::new(bundled(), Vec::new()).with_styles(Styles {
-			bold: Some(outline('H')),
-			italic: Some(outline('H')),
+			bold: Some(bold),
+			italic: Some(italic),
 			..Styles::default()
 		});
-		// Both cuts draw the same outline here, but the italic cut is the
-		// one chosen, so only the synthetic bold is added.
+		// The italic cut is chosen, so only synthetic bold is added.
 		let glyph = fonts.glyph_style('H', 16.0, FontStyle::BOLD_ITALIC);
+		let italic = mapped('H', 'I');
 		let (_, expected) =
-			outline('H').rasterize_glyph_styled(outline('H').lookup_glyph_index('H'), 16.0, false, true);
+			italic.rasterize_glyph_styled(italic.lookup_glyph_index('H'), 16.0, false, true);
 		assert_eq!(glyph.coverage, expected);
 	}
 

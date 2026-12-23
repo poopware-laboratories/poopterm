@@ -296,6 +296,17 @@ fn bold_scaled_text_keeps_its_style_and_scaled_size() {
 }
 
 #[test]
+fn bold_and_regular_clusters_keep_different_keys() {
+	let (_, regular) = inks("1\u{fe0f}\u{20e3}");
+	let (_, bold) = inks("\x1b[1m1\u{fe0f}\u{20e3}");
+	assert_ne!(regular, bold);
+	assert!(matches!(
+		bold.as_slice(),
+		[InkKey::Cluster(_, _, FontStyle { bold: true, .. })]
+	));
+}
+
+#[test]
 fn a_joined_cluster_keeps_its_bold_style() {
 	let (_, inks) = inks("\x1b[1m1\u{fe0f}\u{20e3}");
 	assert!(
