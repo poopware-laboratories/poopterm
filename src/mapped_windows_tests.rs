@@ -79,3 +79,14 @@ fn many_threads_read_the_same_view() {
 	drop(mapped);
 	std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn a_file_bigger_than_a_megabyte_maps_whole() {
+	let bytes: Vec<u8> = (0..(1 << 20)).map(|i| (i % 251) as u8).collect();
+	let path = scratch("big.bin", &bytes);
+	let mapped = Mapped::open(&path).unwrap();
+	assert_eq!(mapped.len(), bytes.len());
+	assert_eq!(&*mapped, &bytes[..]);
+	drop(mapped);
+	std::fs::remove_file(path).unwrap();
+}

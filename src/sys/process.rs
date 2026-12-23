@@ -192,4 +192,22 @@ mod name_tests {
 	fn a_backslash_is_a_name_character_off_windows() {
 		assert_eq!(short_name(r"/opt/a\b").as_deref(), Some(r"a\b"));
 	}
+
+	#[cfg(windows)]
+	#[test]
+	fn this_process_is_named_by_its_executable() {
+		let exe = std::env::current_exe().unwrap();
+		let expected = exe.file_name().unwrap().to_string_lossy().into_owned();
+		assert_eq!(
+			super::name(std::process::id() as i32).as_deref(),
+			Some(expected.as_str())
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn ids_that_name_no_process_give_no_name() {
+		assert_eq!(super::name(0), None);
+		assert_eq!(super::name(-1), None);
+	}
 }

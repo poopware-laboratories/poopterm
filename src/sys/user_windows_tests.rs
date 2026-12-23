@@ -15,3 +15,10 @@ fn the_windows_host_name_is_the_dns_one() {
 		);
 	}
 }
+
+#[test]
+fn the_host_name_is_stable_and_carries_no_terminator() {
+	let name = super::hostname().expect("this machine has a host name");
+	assert_eq!(super::hostname().as_deref(), Some(name.as_str()));
+	assert!(!name.contains('\0'), "{name:?}");
+}
