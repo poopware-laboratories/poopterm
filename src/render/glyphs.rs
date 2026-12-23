@@ -847,6 +847,47 @@ mod tests {
 	}
 
 	#[test]
+	fn stem_darkening_covers_italic_fallback_and_small_sizes() {
+		for px in [8.0, 13.0, 17.0] {
+			let mut raw = FontSet::new(bundled(), vec![outline('H')]);
+			let mut dark = FontSet::new(bundled(), vec![outline('H')]).with_stem_darkening(true);
+			for style in [FontStyle::REGULAR, FontStyle::ITALIC] {
+				let old = raw.glyph_style('H', px, style).coverage.clone();
+				let new = dark.glyph_style('H', px, style).coverage.clone();
+				assert_eq!(old.len(), new.len());
+				assert!(new.iter().zip(&old).all(|(new, old)| new >= old));
+				assert!(
+					new.iter().zip(&old).any(|(new, old)| new > old),
+					"{px} {style:?}"
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn stem_darkening_stops_at_the_small_text_limit() {
+		let mut raw = FontSet::new(bundled(), Vec::new());
+		let mut dark = FontSet::new(bundled(), Vec::new()).with_stem_darkening(true);
+		assert_ne!(
+			dark.glyph('H', SMALL_TEXT_LIMIT).coverage,
+			raw.glyph('H', SMALL_TEXT_LIMIT).coverage
+		);
+		assert_eq!(
+			dark.glyph('H', SMALL_TEXT_LIMIT + 0.5).coverage,
+			raw.glyph('H', SMALL_TEXT_LIMIT + 0.5).coverage
+		);
+	}
+
+	#[test]
+	fn stem_darkening_leaves_an_empty_glyph_empty() {
+		let mut raw = FontSet::new(bundled(), Vec::new());
+		let mut dark = FontSet::new(bundled(), Vec::new()).with_stem_darkening(true);
+		let (old, new) = (raw.glyph(' ', 13.0), dark.glyph(' ', 13.0));
+		assert_eq!(old.metrics, new.metrics);
+		assert!(new.coverage.iter().all(|&c| c == 0));
+	}
+
+	#[test]
 	fn color_glyphs_are_cached_per_size() {
 		let mut fonts = FontSet::new(bundled(), vec![color(&['😀'])]);
 		let small = fonts.glyph('😀', 8.0).metrics;

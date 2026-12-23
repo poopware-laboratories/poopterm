@@ -182,3 +182,27 @@ fn small_text_contrast_darkens_only_coverage_bytes() {
 			.any(|(a, b)| a > b)
 	);
 }
+
+#[test]
+fn small_text_contrast_is_symmetric_around_the_midpoint() {
+	use super::contrast;
+	for value in 0..=127u8 {
+		let low = u32::from(contrast(value)) - u32::from(value);
+		let high = u32::from(contrast(255 - value)) - u32::from(255 - value);
+		assert_eq!(low, high, "{value} and {}", 255 - value);
+	}
+}
+
+#[test]
+fn darkening_twice_never_lightens_and_settles() {
+	use super::{contrast, darken_edges};
+	let mut once = [0, 1, 32, 64, 128, 192, 254, 255];
+	let original = once;
+	darken_edges(&mut once);
+	assert!(once.iter().zip(&original).all(|(new, old)| new >= old));
+	let mut twice = once;
+	darken_edges(&mut twice);
+	assert_eq!(twice, once.map(contrast));
+	assert_eq!(twice[0], 0);
+	assert_eq!(twice[7], 255);
+}
