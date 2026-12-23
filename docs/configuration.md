@@ -417,14 +417,18 @@ would replace an `ssh` command you define in `config.nu`, it sets
 `TERM=xterm-256color` while a command line that runs `ssh` runs, and restores it
 at the next prompt; nothing else, `SSH_AUTH_SOCK` included, changes.
 
-To install the hooks by hand, review the output and append it to
-the startup file for the shell you use:
+At a PowerShell prompt, Poopterm loads the hooks itself with
+`-NoExit -Command`, after the user's profile, so nothing needs editing there;
+`cmd.exe` has no hook mechanism and is started bare. To install the hooks by
+hand, review the output and append it to the startup file for the shell you
+use:
 
 ```sh
 poopterm --print-shell-integration zsh >> ~/.zshrc
 poopterm --print-shell-integration bash >> ~/.bashrc
 poopterm --print-shell-integration fish >> ~/.config/fish/config.fish
 poopterm --print-shell-integration nu | save --append $nu.config-path
+poopterm --print-shell-integration powershell | Add-Content $PROFILE
 ```
 
 Use only the command matching your shell. Restart the shell after adding it.

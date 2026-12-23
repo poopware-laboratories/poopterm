@@ -156,8 +156,10 @@ The PTY tests run against a real ConPTY, next to the POSIX ones:
 - No new crates. The Win32 surface is hand-written `extern "system"`
   bindings in `sys/windows/`, with one `unsafe` block per operation and an
   entry in `docs/unsafe.md`, as the PR check requires.
-- No PowerShell or `cmd.exe` shell integration in the first port; the POSIX
-  hooks stay POSIX, and a PowerShell profile follows.
+- No `cmd.exe` shell integration in the first port: it has no hook
+  mechanism. PowerShell loads the hooks through `-NoExit -Command` after
+  the user's profile (the same file `--print-shell-integration
+  powershell` prints).
 - No packaging (MSI, winget, Scoop) in the first port.
 
 ## Acceptance

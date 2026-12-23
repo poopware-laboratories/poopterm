@@ -106,7 +106,7 @@ fn shell_integration_without_a_shell_says_which_and_shows_how() {
 	let message = parse(args(&["--print-shell-integration"])).unwrap_err();
 	assert_eq!(
 		plain_error(&message),
-		"error: --print-shell-integration needs a shell: zsh, bash, fish or nu\n  \
+		"error: --print-shell-integration needs a shell: zsh, bash, fish, nu or powershell\n  \
 		 For example: poopterm --print-shell-integration zsh >> ~/.zshrc\n"
 	);
 }

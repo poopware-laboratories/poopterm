@@ -125,8 +125,9 @@ plan, the ConPTY differences and the tests are in
   paths, CI, the optional Vulkan surface, `sys::dl` and the startup CPU
   check) and in a pull request under review, not merged or released.
   Still open: verification with a real window and loader (the Windows CI
-  job, Vulkan tests and the 3:1 test ratio), PowerShell shell integration
-  and packaging (MSI/winget).
+  job, Vulkan tests and the 3:1 test ratio) and packaging (MSI/winget).
+  PowerShell shell integration loads through `-NoExit -Command`; `cmd.exe`
+  has no hook mechanism.
 
 ## Build and layout optimizations
 

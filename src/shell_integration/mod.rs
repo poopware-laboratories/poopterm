@@ -13,6 +13,8 @@ pub(crate) mod inject;
 mod markers;
 #[cfg(all(test, unix))]
 mod nushell_tests;
+#[cfg(all(test, windows))]
+mod powershell_tests;
 #[cfg(all(test, unix))]
 mod tests;
 #[cfg(test)]
@@ -126,8 +128,9 @@ pub(crate) fn script(shell: &str) -> Result<&'static str, String> {
 		"bash" => Ok(include_str!("../../shell-integration/bash.sh")),
 		"fish" => Ok(include_str!("../../shell-integration/fish.fish")),
 		"nu" | "nushell" => Ok(include_str!("../../shell-integration/nushell.nu")),
+		"powershell" | "pwsh" => Ok(include_str!("../../shell-integration/powershell.ps1")),
 		_ => Err(format!(
-			"unsupported shell: {shell}; choose zsh, bash, fish, or nu"
+			"unsupported shell: {shell}; choose zsh, bash, fish, nu, or powershell"
 		)),
 	}
 }
