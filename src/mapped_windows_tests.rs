@@ -92,6 +92,19 @@ fn a_file_bigger_than_a_megabyte_maps_whole() {
 }
 
 #[test]
+fn a_mapping_outlives_its_deleted_directory() {
+	let dir = std::env::temp_dir().join(format!("poopterm-mapped-dir-{}", std::process::id()));
+	std::fs::create_dir_all(&dir).unwrap();
+	let path = dir.join("font.bin");
+	std::fs::write(&path, b"kept alive").unwrap();
+	let mapped = Mapped::open(&path).unwrap();
+	// The view holds the file's section, not its path: both can go.
+	std::fs::remove_file(&path).unwrap();
+	std::fs::remove_dir(&dir).unwrap();
+	assert_eq!(&*mapped, b"kept alive");
+}
+
+#[test]
 fn a_rename_over_a_mapped_file_keeps_the_old_view() {
 	// Package managers replace a font by renaming a new file over it: the
 	// mapping keeps reading the old bytes, and the path names the new ones.

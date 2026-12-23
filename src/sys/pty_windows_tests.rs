@@ -605,24 +605,54 @@ fn an_interactive_shell_answers_each_command_as_it_is_typed() {
 	let mut writer = pair.writer().unwrap();
 	let mut reader = pair.reader().unwrap();
 	let mut seen = String::new();
-	// Reads until the shell printed `needle`, failing if it ended first.
-	fn until(reader: &mut dyn Read, seen: &mut String, needle: &str) {
-		let mut buffer = [0u8; 1024];
-		while !seen.contains(needle) {
-			let read = reader.read(&mut buffer).unwrap();
-			assert!(read > 0, "the shell ended before printing {needle:?}");
-			seen.push_str(&String::from_utf8_lossy(&buffer[..read]));
-		}
-	}
-	until(&mut reader, &mut seen, ">");
+	read_until(&mut reader, &mut seen, ">");
 	// The answers differ from the typed lines, so an echoed prompt alone
 	// does not satisfy them: each command must really have run.
 	writer.write_all(b"set /a 6*7\r\n").unwrap();
-	until(&mut reader, &mut seen, "42");
+	read_until(&mut reader, &mut seen, "42");
 	writer.write_all(b"set /a 7*7\r\n").unwrap();
-	until(&mut reader, &mut seen, "49");
+	read_until(&mut reader, &mut seen, "49");
 	writer.write_all(b"exit\r\n").unwrap();
 	child.wait().unwrap();
+}
+
+/// Reads `reader` into `seen` until it contains `needle`.
+fn read_until(reader: &mut dyn Read, seen: &mut String, needle: &str) {
+	let mut buffer = [0u8; 1024];
+	while !seen.contains(needle) {
+		let read = reader.read(&mut buffer).unwrap();
+		assert!(read > 0, "the program ended before printing {needle:?}");
+		seen.push_str(&String::from_utf8_lossy(&buffer[..read]));
+	}
+}
+
+#[test]
+fn control_c_is_delivered_as_a_key_when_the_program_asks_for_it() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg(concat!(
+			"[Console]::TreatControlCAsInput = $true; 'ready'; ",
+			"$a = [Console]::ReadKey($true); $b = [Console]::ReadKey($true); ",
+			"'keys=' + [int][char]$a.KeyChar + ',' + [int][char]$b.KeyChar"
+		));
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut writer = pair.writer().unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut seen = String::new();
+	// The flag must be set before the control byte arrives.
+	read_until(&mut reader, &mut seen, "ready");
+	writer.write_all(b"x\x03").unwrap();
+	let mut rest = String::new();
+	reader.read_to_string(&mut rest).unwrap();
+	seen.push_str(&rest);
+	drop(writer);
+	child.wait().unwrap();
+	// Ctrl-C reaches a program that takes it as input as the byte it is,
+	// not as a console control event.
+	assert!(seen.contains("keys=120,3"), "{seen:?}");
 }
 
 #[test]

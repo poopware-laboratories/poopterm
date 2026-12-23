@@ -214,9 +214,10 @@ fn wait_for(session: &Session, needle: &str) -> String {
 	}
 }
 
-/// The number `mode con` printed after `label`.
+/// The number `mode con` printed after `label`, the last one when it was
+/// printed more than once.
 fn mode_value(output: &str, label: &str) -> usize {
-	let at = output.find(label).expect("the label was printed") + label.len();
+	let at = output.rfind(label).expect("the label was printed") + label.len();
 	output[at..]
 		.trim_start()
 		.chars()
@@ -235,6 +236,59 @@ fn a_session_resizes_the_console_under_its_shell() {
 	let text = wait_for(&session, "Columns:");
 	assert_eq!(mode_value(&text, "Columns:"), 100, "{text:?}");
 	assert_eq!(mode_value(&text, "Lines:"), 30, "{text:?}");
+	// A second resize replaces the first: the newest report is the console's.
+	session.resize((90, 20), (9, 18));
+	session.write(b"cmd /d /c mode con\r\n");
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	loop {
+		let text = term_text(&session.term());
+		if text.matches("Columns:").count() >= 2 && mode_value(&text, "Columns:") == 90 {
+			assert_eq!(mode_value(&text, "Lines:"), 20, "{text:?}");
+			break;
+		}
+		assert!(
+			std::time::Instant::now() < deadline,
+			"the second size never arrived: {text:?}"
+		);
+		thread::sleep(std::time::Duration::from_millis(20));
+	}
+}
+
+#[test]
+fn a_bell_from_the_shell_reaches_the_terminal() {
+	let session = session(80, 24);
+	session.write(b"cmd /d /c echo \x07\r\n");
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	loop {
+		if Seen::of(&session.term()).bell {
+			break;
+		}
+		assert!(
+			std::time::Instant::now() < deadline,
+			"the bell never arrived"
+		);
+		thread::sleep(std::time::Duration::from_millis(20));
+	}
+}
+
+#[test]
+fn clearing_the_screen_removes_what_was_shown() {
+	let session = session(80, 24);
+	session.write(b"echo before-cls-marker\r\n");
+	wait_for(&session, "before-cls-marker");
+	session.write(b"cls\r\n");
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	loop {
+		let text = term_text(&session.term());
+		if !text.contains("before-cls-marker") {
+			break;
+		}
+		assert!(
+			std::time::Instant::now() < deadline,
+			"the screen was never cleared: {text:?}"
+		);
+		thread::sleep(std::time::Duration::from_millis(20));
+	}
 }
 
 #[test]

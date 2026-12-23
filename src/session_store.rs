@@ -76,12 +76,11 @@ pub(crate) fn save_session_dirs(dirs: &[PathBuf]) -> std::io::Result<()> {
 pub(crate) fn default_cwd() -> PathBuf {
 	#[cfg(windows)]
 	{
-		if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
-			return home;
-		}
-		if let (Some(drive), Some(path)) = (env::var_os("HOMEDRIVE"), env::var_os("HOMEPATH")) {
-			let mut home = PathBuf::from(drive);
-			home.push(path);
+		if let Some(home) = windows_home(
+			env::var_os("USERPROFILE"),
+			env::var_os("HOMEDRIVE"),
+			env::var_os("HOMEPATH"),
+		) {
 			return home;
 		}
 		env::current_dir().unwrap_or_else(|_| PathBuf::from("C:\\"))
@@ -92,6 +91,23 @@ pub(crate) fn default_cwd() -> PathBuf {
 			.or_else(|| env::current_dir().ok())
 			.unwrap_or_else(|| PathBuf::from("/"))
 	}
+}
+
+/// The Windows home directory: the profile when known, else the drive and
+/// path Windows splits it into, else none.
+#[cfg(any(windows, test))]
+fn windows_home(
+	profile: Option<std::ffi::OsString>,
+	drive: Option<std::ffi::OsString>,
+	path: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+	if let Some(home) = profile.map(PathBuf::from) {
+		return Some(home);
+	}
+	let (drive, path) = (drive?, path?);
+	let mut home = PathBuf::from(drive);
+	home.push(path);
+	Some(home)
 }
 
 pub(crate) fn restored_session_dirs() -> Vec<PathBuf> {
@@ -287,5 +303,34 @@ mod tests {
 		assert_eq!(read.len(), 12);
 		assert_eq!(read.first(), Some(&PathBuf::from("/tab0")));
 		assert_eq!(read.last(), Some(&PathBuf::from("/tab11")));
+	}
+
+	#[test]
+	fn the_windows_home_prefers_the_profile() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		assert_eq!(
+			windows_home(os(r"C:\Users\me"), os("D:"), os(r"\other")),
+			Some(PathBuf::from(r"C:\Users\me"))
+		);
+		// Without it, the drive and path are joined, the drive keeping its
+		// colon so the result is absolute.
+		assert_eq!(
+			windows_home(None, os("D:"), os(r"\other")),
+			Some(PathBuf::from(r"D:\other"))
+		);
+		// Both halves are needed, and with neither there is no home.
+		assert_eq!(windows_home(None, os("D:"), None), None);
+		assert_eq!(windows_home(None, None, os(r"\other")), None);
+		assert_eq!(windows_home(None, None, None), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_default_directory_is_this_profiles_home() {
+		let cwd = default_cwd();
+		assert!(cwd.is_absolute(), "{cwd:?}");
+		if let Some(profile) = env::var_os("USERPROFILE") {
+			assert_eq!(cwd, PathBuf::from(profile));
+		}
 	}
 }
