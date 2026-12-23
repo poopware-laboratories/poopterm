@@ -30,6 +30,9 @@ pub(crate) fn resample(
 	(width, height): (usize, usize),
 	to: (usize, usize),
 ) -> Vec<u32> {
+	if to == (width, height) {
+		return pixels.to_vec();
+	}
 	if to.0 >= width && to.1 >= height {
 		return grow(pixels, (width, height), to);
 	}
@@ -245,5 +248,71 @@ mod more_tests {
 		// column repeats on every row.
 		let out = resample(&[RED, BLUE, BLUE, RED], (2, 2), (1, 4));
 		assert_eq!(out, [0xff80_0080; 4]);
+	}
+}
+
+#[cfg(test)]
+mod resize_property_tests {
+	use super::*;
+
+	fn image(width: usize, height: usize, seed: u32) -> Vec<u32> {
+		let mut state = seed;
+		(0..width * height)
+			.map(|_| {
+				state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+				let a = state >> 24;
+				let r = state >> 16 & 0xff;
+				let g = state >> 8 & 0xff;
+				let b = state & 0xff;
+				a << 24 | r << 16 | g << 8 | b
+			})
+			.collect()
+	}
+
+	#[test]
+	fn every_resize_has_the_requested_shape_and_alpha_range() {
+		for seed in 1..=8u32 {
+			let (width, height) = ((seed % 4 + 1) as usize, (seed % 3 + 1) as usize);
+			let pixels = image(width, height, seed);
+			let min_alpha = pixels.iter().map(|pixel| pixel >> 24).min().unwrap();
+			let max_alpha = pixels.iter().map(|pixel| pixel >> 24).max().unwrap();
+			for (w, h) in [(1, 1), (1, 7), (7, 1), (3, 5), (8, 8)] {
+				let out = resample(&pixels, (width, height), (w, h));
+				assert_eq!(out.len(), w * h, "{seed} {w}x{h}");
+				for pixel in &out {
+					let alpha = pixel >> 24;
+					assert!(alpha >= min_alpha && alpha <= max_alpha, "{seed} {w}x{h}");
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn one_dimensional_growth_is_monotonic() {
+		let out = resample(&[0xffff_0000, 0xff00_00ff], (2, 1), (9, 1));
+		let red: Vec<u32> = out.iter().map(|pixel| pixel >> 16 & 0xff).collect();
+		let blue: Vec<u32> = out.iter().map(|pixel| pixel & 0xff).collect();
+		assert_eq!(out[0] >> 24, 0xff);
+		assert!(red.windows(2).all(|pair| pair[0] >= pair[1]), "{red:?}");
+		assert!(blue.windows(2).all(|pair| pair[0] <= pair[1]), "{blue:?}");
+		assert_eq!(out.len(), 9);
+	}
+
+	#[test]
+	fn growing_one_row_repeats_that_row() {
+		let row = [0xff10_2030, 0x8040_5060, 0x20a0_b0c0];
+		let out = resample(&row, (3, 1), (5, 4));
+		assert_eq!(out.len(), 20);
+		assert_eq!(out[..5], out[5..10]);
+		assert_eq!(out[..5], out[10..15]);
+		assert_eq!(out[..5], out[15..]);
+	}
+
+	#[test]
+	fn same_shape_keeps_every_alpha_and_color() {
+		for seed in 1..=20 {
+			let pixels = image(5, 4, seed);
+			assert_eq!(resample(&pixels, (5, 4), (5, 4)), pixels);
+		}
 	}
 }
