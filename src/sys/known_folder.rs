@@ -101,4 +101,24 @@ mod tests {
 		}
 		assert_ne!(roaming, local);
 	}
+
+	#[test]
+	fn an_unknown_folder_id_is_none() {
+		let unknown = super::Guid {
+			data1: 0,
+			data2: 0,
+			data3: 0,
+			data4: [0; 8],
+		};
+		assert_eq!(super::folder(&unknown), None);
+	}
+
+	#[test]
+	fn the_folders_are_absolute_and_carry_no_terminator() {
+		for folder in [super::roaming_app_data(), super::local_app_data()] {
+			let folder = folder.expect("folder exists");
+			assert!(folder.is_absolute(), "{folder:?}");
+			assert!(!folder.to_string_lossy().contains('\0'), "{folder:?}");
+		}
+	}
 }
