@@ -4,7 +4,7 @@ use std::collections::hash_map::Entry;
 use cache::Generations;
 
 use crate::fonts::{
-	Font, FontStyle, Metrics, Styles,
+	Font, FontStyle, Metrics, SMALL_TEXT_LIMIT, Styles, darken_edges,
 	fallback::{SystemFallback, has},
 };
 
@@ -84,6 +84,8 @@ pub(crate) struct FontSet {
 	system: Option<SystemFallback>,
 	/// Real cuts of the primary family, when it has them.
 	styles: Styles,
+	/// Whether small monochrome text gets extra edge contrast.
+	stem_darkening: bool,
 	cache: Generations<(char, u32, Presentation, FontStyle), Glyph>,
 	/// Clusters joined into one glyph, keyed by the pixel size's bits and
 	/// the characters; `None` for those no font joins.
@@ -107,6 +109,7 @@ impl FontSet {
 			fallbacks,
 			system: None,
 			styles: Styles::default(),
+			stem_darkening: false,
 			cache: Generations::new(MAX_CACHED_GLYPHS),
 			clusters: Generations::new(MAX_CACHED_GLYPHS),
 			cluster_key: Vec::new(),
@@ -124,6 +127,7 @@ impl FontSet {
 		let system = SystemFallback::new(crate::fonts::system_fonts);
 		Self::new(primary, fallbacks)
 			.with_styles(styles)
+			.with_stem_darkening(true)
 			.with_system_fallback(system)
 	}
 
@@ -156,6 +160,13 @@ impl FontSet {
 	/// loader found them.
 	pub(crate) fn with_styles(mut self, styles: Styles) -> Self {
 		self.styles = styles;
+		self
+	}
+
+	/// Darkens the edges of small monochrome text, as the terminal's font
+	/// set does; chrome and tests keep the raw coverage unless they opt in.
+	pub(crate) fn with_stem_darkening(mut self, enabled: bool) -> Self {
+		self.stem_darkening = enabled;
 		self
 	}
 
@@ -261,7 +272,16 @@ impl FontSet {
 				let (metrics, coverage) = match &color {
 					Some((metrics, _)) => (*metrics, Vec::new()),
 					None => {
-						font.rasterize_glyph_styled(font.lookup_glyph_index(ch), px, synth.italic, synth.bold)
+						let (metrics, mut coverage) = font.rasterize_glyph_styled(
+							font.lookup_glyph_index(ch),
+							px,
+							synth.italic,
+							synth.bold,
+						);
+						if self.stem_darkening && !style.bold && px <= SMALL_TEXT_LIMIT {
+							darken_edges(&mut coverage);
+						}
+						(metrics, coverage)
 					}
 				};
 				let color = color.map(|(_, pixels)| pixels);
@@ -783,6 +803,47 @@ mod tests {
 				);
 			}
 		}
+	}
+
+	#[test]
+	fn small_terminal_text_is_darkened_but_ui_text_and_large_text_are_not() {
+		let mut raw = FontSet::new(bundled(), Vec::new());
+		let mut dark = FontSet::new(bundled(), Vec::new()).with_stem_darkening(true);
+		let raw_small = raw.glyph('H', 13.0).coverage.clone();
+		let dark_small = dark.glyph('H', 13.0).coverage.clone();
+		assert_eq!(raw_small.len(), dark_small.len());
+		assert!(
+			dark_small
+				.iter()
+				.zip(&raw_small)
+				.all(|(dark, raw)| dark >= raw)
+		);
+		assert!(
+			dark_small
+				.iter()
+				.zip(&raw_small)
+				.any(|(dark, raw)| dark > raw)
+		);
+		let raw_large = raw.glyph('H', 32.0).coverage.clone();
+		let dark_large = dark.glyph('H', 32.0).coverage.clone();
+		assert_eq!(dark_large, raw_large);
+		let mut ui = FontSet::ui(None);
+		assert_eq!(ui.glyph('H', 13.0).coverage, raw_small);
+	}
+
+	#[test]
+	fn bold_and_color_glyphs_are_not_darkened_twice() {
+		let mut raw = FontSet::new(bundled(), Vec::new());
+		let mut dark = FontSet::new(bundled(), Vec::new()).with_stem_darkening(true);
+		let raw_bold = raw.glyph_style('H', 13.0, FontStyle::BOLD).coverage.clone();
+		let dark_bold = dark
+			.glyph_style('H', 13.0, FontStyle::BOLD)
+			.coverage
+			.clone();
+		assert_eq!(dark_bold, raw_bold);
+		let mut color_fonts = FontSet::new(bundled(), vec![color(&['😀'])]).with_stem_darkening(true);
+		let color = color_fonts.glyph('😀', 13.0).color.clone();
+		assert!(color.is_some());
 	}
 
 	#[test]
