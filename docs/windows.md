@@ -130,7 +130,8 @@ The PTY tests run against a real ConPTY, next to the POSIX ones:
   pipe;
 - Ctrl-C as `0x03`, and closing a pane while a program runs;
 - a flood through a generated file (`cmd /d /c type`) for backpressure and
-  throughput, and the same corpus through the benchmark's PTY stage.
+  throughput. The benchmark's PTY stage is not wired to ConPTY yet: it
+  refuses to measure on Windows instead of reporting a made-up number.
 
 ## Known gaps
 
