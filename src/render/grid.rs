@@ -13,6 +13,7 @@ use super::{
 	soft_glyphs::{UNDEFINED, draw_soft, soft_glyph},
 };
 use crate::{
+	fonts::FontStyle,
 	graphics::{Placement, Rect, kitty::PLACEHOLDER},
 	term::{Cell, CursorShape, Frame, LineSize, NO_EXTRA, attr},
 	ui::selection::{CellPoint, Selection},
@@ -320,14 +321,17 @@ fn draw_cell(
 	{
 		return;
 	}
-	let italic = cell.attrs & attr::ITALIC != 0;
+	let style = FontStyle {
+		bold: view.frame.bold(cell),
+		italic: cell.attrs & attr::ITALIC != 0,
+	};
 	if cell.extra != NO_EXTRA
 		&& let Some(part) = view.frame.multicell(cell)
 	{
 		// A block's first column draws its row; the other columns only
 		// have backgrounds and lines.
 		if part.dx == 0 {
-			draw_multicell(p, fonts, view, part, (x0, y0), italic, fg);
+			draw_multicell(p, fonts, view, part, (x0, y0), style, fg);
 		}
 		return;
 	}
@@ -368,11 +372,11 @@ fn draw_cell(
 			None => draw_drawn(p, fonts, cell.ch, (x0, y0), (span, ch), fg),
 		}
 	} else {
-		let glyph = fonts.shaped_styled(shape, view.px, italic);
+		let glyph = fonts.shaped_style(shape, view.px, style);
 		let m = &glyph.metrics;
 		// Synthetic italic may lean past the cell by up to a sixth of the
 		// glyph's height; that overhang is wanted, not an oversized glyph.
-		let lean = if italic {
+		let lean = if style.italic {
 			m.height.div_ceil(6) as i32
 		} else {
 			0
@@ -391,9 +395,9 @@ fn draw_cell(
 			};
 			let origin = (x0 as i32 + left, glyph_top(glyph, y0, view.ascent));
 			let clip = (x0 as i32 - lean, top, (x0 + span) as i32 + lean, bottom);
-			p.glyph(glyph, Ink::Text(shape, view.px, italic), origin, clip, fg);
+			p.glyph(glyph, Ink::Text(shape, view.px, style), origin, clip, fg);
 		} else {
-			let style = (italic, fg, shape);
+			let style = (style, fg, shape);
 			let next = cells.get(col + 1);
 			draw_oversized(p, fonts, view, span, (x0, y0), style, next);
 		}
@@ -424,15 +428,15 @@ fn draw_cell(
 		) {
 			continue;
 		}
-		let glyph = fonts.glyph_styled(mark, view.px, italic);
-		let lean = if italic {
+		let glyph = fonts.glyph_style(mark, view.px, style);
+		let lean = if style.italic {
 			glyph.metrics.height.div_ceil(6) as i32
 		} else {
 			0
 		};
 		let x = x0 as i32 + (cw as i32 - glyph.metrics.width as i32) / 2;
 		let origin = (x, glyph_top(glyph, y0, view.ascent));
-		let ink = Ink::Text(Shape::Char(mark, Presentation::Default), view.px, italic);
+		let ink = Ink::Text(Shape::Char(mark, Presentation::Default), view.px, style);
 		p.glyph(
 			glyph,
 			ink,
@@ -483,16 +487,16 @@ fn draw_oversized(
 	view: &GridView,
 	span: usize,
 	(x0, y0): (usize, usize),
-	(italic, fg, shape): (bool, u32, Shape),
+	(style, fg, shape): (FontStyle, u32, Shape),
 	next: Option<&Cell>,
 ) {
 	let (cw, ch) = view.cell;
 	let (top, bottom) = (y0 as i32, (y0 + ch) as i32);
 	let next_blank =
 		next.is_some_and(|next| next.ch == ' ' && next.extra == NO_EXTRA && next.width == 1);
-	let glyph = fonts.shaped_styled(shape, view.px, italic);
+	let glyph = fonts.shaped_style(shape, view.px, style);
 	let metrics = glyph.metrics;
-	let lean = if italic {
+	let lean = if style.italic {
 		metrics.height.div_ceil(6)
 	} else {
 		0
@@ -513,7 +517,7 @@ fn draw_oversized(
 		view.px
 	};
 	let glyph = if scale < 1.0 {
-		fonts.shaped_styled(shape, px, italic)
+		fonts.shaped_style(shape, px, style)
 	} else {
 		glyph
 	};
@@ -528,7 +532,7 @@ fn draw_oversized(
 	};
 	p.glyph(
 		glyph,
-		Ink::Text(shape, px, italic),
+		Ink::Text(shape, px, style),
 		(x0 as i32 + left, y),
 		(x0 as i32, top, (x0 + room) as i32, bottom),
 		fg,

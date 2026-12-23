@@ -1,6 +1,6 @@
 //! Clusters drawn as one glyph: emoji ZWJ sequences, keycaps and tag
 //! sequences, which fonts join through their ligatures.
-use super::{FontSet, Glyph, Presentation};
+use super::{FontSet, FontStyle, Glyph, Presentation, primary_styled};
 use crate::fonts::{Font, Metrics, fallback::has};
 
 /// A glyph that draws nothing.
@@ -35,20 +35,35 @@ pub(crate) enum Shape<'a> {
 impl FontSet {
 	/// The glyph a font joins the cluster `chars` into at `px`, upright.
 	pub(crate) fn cluster(&mut self, chars: &[char], px: f32) -> Option<&Glyph> {
-		self.cluster_styled(chars, px, false)
+		self.cluster_style(chars, px, FontStyle::REGULAR)
 	}
 
-	/// [`Self::cluster`], with the outline leaned when `italic`.
-	pub(crate) fn cluster_styled(&mut self, chars: &[char], px: f32, italic: bool) -> Option<&Glyph> {
+	/// [`Self::cluster`], using real cuts or synthesizing the effects.
+	pub(crate) fn cluster_style(
+		&mut self,
+		chars: &[char],
+		px: f32,
+		style: FontStyle,
+	) -> Option<&Glyph> {
 		let mut key = std::mem::take(&mut self.cluster_key);
 		key.clear();
 		key.push(px.to_bits());
-		key.push(u32::from(italic));
+		key.push(style.bits());
 		key.extend(chars.iter().map(|&ch| u32::from(ch)));
 		if !self.clusters.promote(&key[..]) {
 			let glyph = self.ligature(chars).map(|(font, glyph)| {
-				let font = font.map_or(&self.primary, |index| &self.fallbacks[index]);
-				rasterize(font, glyph, px, italic)
+				let (font, synth) = font.map_or_else(
+					|| {
+						primary_styled(
+							&self.primary,
+							&self.styles,
+							style,
+							*chars.first().unwrap_or(&' '),
+						)
+					},
+					|index| (&self.fallbacks[index], style),
+				);
+				rasterize(font, glyph, px, synth)
 			});
 			self.clusters.insert(key.clone().into_boxed_slice(), glyph);
 		}
@@ -61,20 +76,20 @@ impl FontSet {
 	/// draws its first character as an emoji.
 	#[cfg(test)]
 	pub(crate) fn shaped(&mut self, shape: Shape, px: f32) -> &Glyph {
-		self.shaped_styled(shape, px, false)
+		self.shaped_style(shape, px, FontStyle::REGULAR)
 	}
 
-	/// [`Self::shaped`], leaning the outline when `italic`.
-	pub(crate) fn shaped_styled(&mut self, shape: Shape, px: f32, italic: bool) -> &Glyph {
+	/// [`Self::shaped`], using real cuts or synthesizing the effects.
+	pub(crate) fn shaped_style(&mut self, shape: Shape, px: f32, style: FontStyle) -> &Glyph {
 		match shape {
-			Shape::Char(ch, presentation) => self.presented_styled(ch, px, presentation, italic),
+			Shape::Char(ch, presentation) => self.presented_style(ch, px, presentation, style),
 			Shape::Cluster(chars) => {
-				if self.cluster_styled(chars, px, italic).is_none() {
+				if self.cluster_style(chars, px, style).is_none() {
 					let first = chars.first().copied().unwrap_or(' ');
-					return self.presented_styled(first, px, Presentation::Emoji, italic);
+					return self.presented_style(first, px, Presentation::Emoji, style);
 				}
 				// Cached by the call above.
-				self.cluster_styled(chars, px, italic).unwrap_or(&NO_GLYPH)
+				self.cluster_style(chars, px, style).unwrap_or(&NO_GLYPH)
 			}
 		}
 	}
@@ -107,7 +122,7 @@ impl FontSet {
 }
 
 /// `glyph` of `font` at `px`, in color when the font has it so.
-fn rasterize(font: &Font, glyph: u16, px: f32, italic: bool) -> Glyph {
+fn rasterize(font: &Font, glyph: u16, px: f32, style: FontStyle) -> Glyph {
 	match font.rasterize_color_glyph(glyph, px) {
 		Some((metrics, pixels)) => Glyph {
 			metrics,
@@ -115,7 +130,7 @@ fn rasterize(font: &Font, glyph: u16, px: f32, italic: bool) -> Glyph {
 			color: Some(pixels),
 		},
 		None => {
-			let (metrics, coverage) = font.rasterize_glyph_styled(glyph, px, italic);
+			let (metrics, coverage) = font.rasterize_glyph_styled(glyph, px, style.italic, style.bold);
 			Glyph {
 				metrics,
 				coverage,

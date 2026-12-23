@@ -257,3 +257,146 @@ fn the_cache_keeps_the_color_flag_apart_from_drawable() {
 	// Version 6 recorded COLR emoji fonts as not color.
 	assert_eq!(decode(&text.replace("fonts 7", "fonts 6")), None);
 }
+
+#[test]
+fn styled_matching_returns_only_the_requested_cut() {
+	let cache = synthetic(&[
+		face("Mono", 400, false, true),
+		face("Mono", 500, false, true),
+		face("Mono", 700, false, true),
+		face("Mono", 400, true, true),
+		face("Mono", 700, true, true),
+	]);
+	let path = |found: Option<(&Path, u32)>| found.map(|(path, _)| path.to_owned());
+	assert_eq!(
+		path(cache.find_styled("Mono", 700, false)),
+		Some("/fonts/2.ttf".into())
+	);
+	assert_eq!(
+		path(cache.find_styled("Mono", 800, false)),
+		Some("/fonts/2.ttf".into())
+	);
+	assert_eq!(
+		path(cache.find_styled("Mono", 400, true)),
+		Some("/fonts/3.ttf".into())
+	);
+	assert_eq!(
+		path(cache.find_styled("Mono", 700, true)),
+		Some("/fonts/4.ttf".into())
+	);
+	let regular_and_italic = synthetic(&[
+		face("Mono", 400, false, true),
+		face("Mono", 400, true, true),
+	]);
+	assert_eq!(
+		path(regular_and_italic.find_styled("Mono", 700, false)),
+		None
+	);
+	assert_eq!(
+		path(regular_and_italic.find_styled("Mono", 700, true)),
+		None
+	);
+	assert_eq!(
+		path(regular_and_italic.find_styled("Mono", 400, true)),
+		Some("/fonts/1.ttf".into())
+	);
+}
+
+#[test]
+fn styled_matching_walks_bold_weights_from_600_to_900() {
+	let cache = synthetic(&[
+		face("Mono", 400, false, true),
+		face("Mono", 600, false, true),
+		face("Mono", 700, false, true),
+		face("Mono", 900, false, true),
+	]);
+	let path = |weight| {
+		cache
+			.find_styled("Mono", weight, false)
+			.map(|(path, _)| path.to_owned())
+	};
+	assert_eq!(path(700), Some("/fonts/2.ttf".into()));
+	assert_eq!(path(600), Some("/fonts/1.ttf".into()));
+	assert_eq!(path(800), Some("/fonts/3.ttf".into()));
+	assert_eq!(path(1000), Some("/fonts/3.ttf".into()));
+}
+
+#[test]
+fn styled_matching_never_takes_a_light_face_for_bold() {
+	let cache = synthetic(&[
+		face("Mono", 300, false, true),
+		face("Mono", 500, false, true),
+		face("Mono", 400, true, true),
+	]);
+	assert_eq!(cache.find_styled("Mono", 700, false), None);
+	assert_eq!(cache.find_styled("Mono", 700, true), None);
+	assert!(cache.find_styled("Mono", 400, true).is_some());
+}
+
+#[test]
+fn styled_matching_keeps_the_slant_it_was_asked_for() {
+	let cache = synthetic(&[
+		face("Mono", 400, false, true),
+		face("Mono", 400, true, true),
+		face("Mono", 700, true, true),
+	]);
+	let path = |weight, italic| {
+		cache
+			.find_styled("Mono", weight, italic)
+			.map(|(path, _)| path.to_owned())
+	};
+	assert_eq!(path(400, false), Some("/fonts/0.ttf".into()));
+	assert_eq!(path(400, true), Some("/fonts/1.ttf".into()));
+	assert_eq!(path(700, true), Some("/fonts/2.ttf".into()));
+	assert_eq!(path(700, false), None);
+}
+
+#[test]
+fn styled_matching_ignores_a_familys_case_but_not_its_name() {
+	let cache = synthetic(&[face("Iosevka", 700, false, true)]);
+	assert!(cache.find_styled("iosevka", 700, false).is_some());
+	assert!(cache.find_styled("IOSEVKA", 700, false).is_some());
+	assert_eq!(cache.find_styled("Iosevka Nerd", 700, false), None);
+	assert_eq!(cache.find_styled("Other", 700, false), None);
+}
+
+#[test]
+fn styled_matching_returns_the_collection_index_of_the_cut() {
+	let mut first = face("Mono", 700, false, true);
+	let mut second = face("Mono", 400, true, true);
+	first.index = 3;
+	second.index = 7;
+	let cache = Cache {
+		roots: Vec::new(),
+		dirs: Vec::new(),
+		files: vec![FontFile {
+			path: "/fonts/collection.ttc".into(),
+			stamp: Stamp::default(),
+			faces: vec![first, second],
+		}],
+	};
+	assert_eq!(
+		cache.find_styled("Mono", 700, false),
+		Some((Path::new("/fonts/collection.ttc"), 3))
+	);
+	assert_eq!(
+		cache.find_styled("Mono", 400, true),
+		Some((Path::new("/fonts/collection.ttc"), 7))
+	);
+}
+
+#[test]
+fn styled_matching_finds_the_closest_bold_italic_cut() {
+	let cache = synthetic(&[
+		face("Mono", 400, false, true),
+		face("Mono", 700, false, true),
+		face("Mono", 400, true, true),
+		face("Mono", 800, true, true),
+	]);
+	assert_eq!(
+		cache
+			.find_styled("Mono", 700, true)
+			.map(|(path, _)| path.to_owned()),
+		Some("/fonts/3.ttf".into())
+	);
+}
