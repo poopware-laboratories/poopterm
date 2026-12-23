@@ -101,7 +101,10 @@ fn windows_home(
 	drive: Option<std::ffi::OsString>,
 	path: Option<std::ffi::OsString>,
 ) -> Option<PathBuf> {
-	if let Some(home) = profile.map(PathBuf::from) {
+	if let Some(home) = profile
+		.filter(|profile| !profile.is_empty())
+		.map(PathBuf::from)
+	{
 		return Some(home);
 	}
 	let (drive, path) = (drive?, path?);
@@ -322,6 +325,18 @@ mod tests {
 		assert_eq!(windows_home(None, os("D:"), None), None);
 		assert_eq!(windows_home(None, None, os(r"\other")), None);
 		assert_eq!(windows_home(None, None, None), None);
+	}
+
+	#[test]
+	fn an_empty_profile_falls_through_to_the_drive_and_path() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		// An empty variable is set but names no directory, so it must not
+		// become an empty home.
+		assert_eq!(
+			windows_home(os(""), os("D:"), os(r"\x")),
+			Some(PathBuf::from(r"D:\x"))
+		);
+		assert_eq!(windows_home(os(""), None, None), None);
 	}
 
 	#[cfg(windows)]
