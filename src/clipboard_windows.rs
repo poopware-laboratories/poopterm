@@ -425,4 +425,16 @@ mod tests {
 		}
 		restore(&previous);
 	}
+
+	#[test]
+	fn writing_again_replaces_the_text() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		if with_retries(|| write("first")).is_some() && with_retries(|| write("second")).is_some() {
+			assert_eq!(with_retries(read).as_deref(), Some("second"));
+		}
+		restore(&previous);
+	}
 }

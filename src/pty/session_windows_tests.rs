@@ -565,6 +565,67 @@ fn an_alternate_screen_program_leaves_the_main_screen() {
 }
 
 #[test]
+fn wide_and_combining_characters_reach_their_cells() {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg("'wide: 猫'; 'mark: e' + [char]0x301");
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 10));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	let term = term.lock();
+	// The wide character takes two cells: itself and its spacer.
+	let (row, col) = find_cell(&term, |cell| cell.ch == '猫').expect("the wide character arrived");
+	assert_eq!(term.grid[row][col].width, 2);
+	assert_eq!(term.grid[row][col + 1].width, 0, "its spacer follows");
+	// The combining mark is extra data of the base it followed.
+	let (row, col) = find_cell(&term, |cell| term.marks(cell).contains(&'\u{301}'))
+		.expect("the combining mark arrived");
+	assert_eq!(term.grid[row][col].ch, 'e');
+}
+
+/// The first cell of `term`, by row then column, that `matches` accepts.
+fn find_cell(
+	term: &Term,
+	mut matches: impl FnMut(&crate::term::Cell) -> bool,
+) -> Option<(usize, usize)> {
+	for (row, line) in term.grid.iter().enumerate() {
+		for (col, cell) in line.iter().enumerate() {
+			if matches(cell) {
+				return Some((row, col));
+			}
+		}
+	}
+	None
+}
+
+#[test]
+fn synchronized_output_is_shown_after_its_reset() {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo \x1b[?2026h sync-marker \x1b[?2026l");
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 10));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	let screen = screen(&term);
+	assert!(screen.contains("sync-marker"), "{screen:?}");
+}
+
+#[test]
 fn a_small_queue_keeps_a_floods_tail_without_deadlock() {
 	let mut pair = device::open(WindowSize::of(120, 40, (0, 0))).unwrap();
 	let command = Command::new("cmd.exe")

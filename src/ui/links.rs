@@ -515,6 +515,20 @@ mod tests {
 		);
 	}
 
+	#[cfg(windows)]
+	#[test]
+	fn a_launcher_named_with_a_trailing_dot_is_still_copied() {
+		// Windows ignores a trailing dot: "evil.exe." opens as "evil.exe",
+		// so resolving the name must still catch the launcher.
+		let guard = TempDir(temp_dir("trailing-dot"));
+		let path = guard.0.join("evil.exe.");
+		fs::write(&path, "x").unwrap();
+		assert_eq!(
+			link_action(&path.display().to_string()),
+			Some(LinkAction::CopyPath(path.display().to_string()))
+		);
+	}
+
 	#[test]
 	fn pathext_entries_may_lack_their_dots_and_be_empty() {
 		assert!(pathext_contains("COM;EXE;BAT", "bat"));
