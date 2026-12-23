@@ -123,15 +123,31 @@ ones are green.
 
 The PTY tests run against a real ConPTY, next to the POSIX ones:
 
-- a window size and console modes, printed by a small console helper through
-  `GetConsoleScreenBufferInfo` and `GetConsoleMode`, against the size sent
-  with `ResizePseudoConsole`;
-- exit codes (`cmd.exe /d /c exit 3`), a killed child, and a closed output
-  pipe;
-- Ctrl-C as `0x03`, and closing a pane while a program runs;
-- a flood through a generated file (`cmd /d /c type`) for backpressure and
-  throughput. The benchmark's PTY stage is not wired to ConPTY yet: it
-  refuses to measure on Windows instead of reporting a made-up number.
+- `sys/pty_windows_tests.rs` is the console itself: a program runs and its
+  output arrives, exit codes, resize (also while a program runs, read back
+  through `GetConsoleScreenBufferInfo` and `GetConsoleMode`), pipe ends no
+  child inherits, reader and writer handed out once, and the drain after the
+  child ends (a late reader, a hung-up reader, a zero-length read, a small
+  read buffer). Two consoles side by side, an interactive shell answering
+  each typed command, stderr, non-ASCII text, a flood, Ctrl-C as a key when a
+  program asks for one, spawn failures, and the foreground heuristic.
+- `pty/session_windows_tests.rs` runs whole sessions through
+  `spawn_session`: the shell's environment and directory, a resize reaching
+  it, the foreground program, dropping a session ending its shell, and the
+  reader's output through `OutputQueue` and `pump` into `Term` (a small
+  queue under a flood, colors, bell, a screen clear, and the shipped shell
+  hooks reporting prompts, exit codes and the working directory with OSC
+  133 and 7).
+- `pty/session_windows_work_tests.rs` does real file work in one session:
+  PowerShell's `mkdir`, `dir`, `ls`, `type`, `copy`, `del` and `rmdir`,
+  cmd.exe's redirection, `findstr` and `dir /b`, `rg` and `grep` where they
+  are installed, and `where`, checked on screen and on disk.
+- `pty/reap_windows_tests.rs`, `mapped_windows_tests.rs`,
+  `sys/dl_windows_tests.rs` and `pty/login_shell_windows_tests.rs` cover the
+  reaper, file mappings, the runtime loader and the shell choice.
+
+The benchmark's PTY stage is not wired to ConPTY yet: it refuses to measure
+on Windows instead of reporting a made-up number.
 
 ## Known gaps
 

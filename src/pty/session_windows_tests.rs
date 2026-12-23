@@ -494,6 +494,76 @@ fn a_programs_colors_reach_the_terminals_cells() {
 	assert_ne!(term.grid[0][red].fg, term.grid[0][plain].fg, "{row:?}");
 }
 
+/// The visible text of `row`.
+fn row_text(term: &Term, row: usize) -> String {
+	term.grid[row].iter().map(|cell| cell.ch).collect()
+}
+
+#[test]
+fn a_programs_title_sequence_reaches_the_terminal() {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo \x1b]0;agent-title\x07");
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 10));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	let term = term.lock();
+	assert!(term.title.contains("agent-title"), "{:?}", term.title);
+	assert!(term.title_generation > 0);
+}
+
+#[test]
+fn a_long_line_wraps_across_rows() {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let long = "0123456789".repeat(15);
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg(format!("echo {long}"));
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 16));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	let term = term.lock();
+	// The console wrapped the 150 characters at its 80 columns.
+	assert_eq!(row_text(&term, 0), "0123456789".repeat(8));
+	assert_eq!(row_text(&term, 1).trim_end(), "0123456789".repeat(7));
+}
+
+#[test]
+fn an_alternate_screen_program_leaves_the_main_screen() {
+	let mut pair = device::open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("cmd.exe")
+		.arg("/d")
+		.arg("/c")
+		.arg("echo \x1b[?1049h alt-marker & echo \x1b[?1049l main-marker");
+	let mut child = spawn::spawn(&command, &pair).unwrap();
+	let queue = Arc::new(OutputQueue::new(1 << 10));
+	let forwarding = forward(pair.reader().unwrap(), queue.clone());
+	let term = terminal(80, 24);
+	let flags = pump::Flags::default();
+	pump::pump(&queue, &term, &flags, |_| {}, || {});
+	forwarding.join().unwrap();
+	child.wait().unwrap();
+	let screen = screen(&term);
+	assert!(screen.contains("main-marker"), "{screen:?}");
+	assert!(
+		!screen.contains("alt-marker"),
+		"the alternate screen is gone: {screen:?}"
+	);
+}
+
 #[test]
 fn a_small_queue_keeps_a_floods_tail_without_deadlock() {
 	let mut pair = device::open(WindowSize::of(120, 40, (0, 0))).unwrap();
