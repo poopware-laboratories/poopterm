@@ -43,6 +43,7 @@ pub(crate) mod quads;
 #[cfg(test)]
 mod quads_tests;
 mod raster;
+pub(crate) use raster::{SMALL_TEXT_LIMIT, darken_edges};
 mod read;
 mod sbix;
 #[cfg(test)]

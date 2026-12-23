@@ -2,6 +2,7 @@
 //! sequences, which fonts join through their ligatures.
 use super::{FontSet, FontStyle, Glyph, Presentation, primary_styled};
 use crate::fonts::{Font, Metrics, fallback::has};
+use crate::fonts::{SMALL_TEXT_LIMIT, darken_edges};
 
 /// A glyph that draws nothing.
 static NO_GLYPH: Glyph = Glyph {
@@ -63,7 +64,7 @@ impl FontSet {
 					},
 					|index| (&self.fallbacks[index], style),
 				);
-				rasterize(font, glyph, px, synth)
+				rasterize(font, glyph, px, synth, self.stem_darkening)
 			});
 			self.clusters.insert(key.clone().into_boxed_slice(), glyph);
 		}
@@ -122,7 +123,7 @@ impl FontSet {
 }
 
 /// `glyph` of `font` at `px`, in color when the font has it so.
-fn rasterize(font: &Font, glyph: u16, px: f32, style: FontStyle) -> Glyph {
+fn rasterize(font: &Font, glyph: u16, px: f32, style: FontStyle, darken: bool) -> Glyph {
 	match font.rasterize_color_glyph(glyph, px) {
 		Some((metrics, pixels)) => Glyph {
 			metrics,
@@ -130,7 +131,11 @@ fn rasterize(font: &Font, glyph: u16, px: f32, style: FontStyle) -> Glyph {
 			color: Some(pixels),
 		},
 		None => {
-			let (metrics, coverage) = font.rasterize_glyph_styled(glyph, px, style.italic, style.bold);
+			let (metrics, mut coverage) =
+				font.rasterize_glyph_styled(glyph, px, style.italic, style.bold);
+			if darken && !style.bold && px <= SMALL_TEXT_LIMIT {
+				darken_edges(&mut coverage);
+			}
 			Glyph {
 				metrics,
 				coverage,

@@ -139,3 +139,78 @@ fn random_control_points_are_sheared_exactly() {
 		}
 	}
 }
+
+#[test]
+fn small_text_contrast_darkens_midtones_without_touching_the_ends() {
+	use super::contrast;
+	assert_eq!(contrast(0), 0);
+	assert_eq!(contrast(255), 255);
+	for value in 1..255 {
+		assert!(contrast(value) >= value, "{value}");
+	}
+	assert!(contrast(128) > 128);
+	assert!(contrast(64) > 64);
+	assert!(contrast(192) > 192);
+}
+
+#[test]
+fn small_text_contrast_is_monotonic() {
+	use super::contrast;
+	for value in 1..=255 {
+		assert!(contrast(value) >= contrast(value - 1), "{value}");
+	}
+}
+
+#[test]
+fn small_text_contrast_darkens_only_coverage_bytes() {
+	use super::darken_edges;
+	let mut coverage = [0, 1, 64, 128, 192, 254, 255];
+	let original = coverage;
+	darken_edges(&mut coverage);
+	assert_eq!(coverage[0], original[0]);
+	assert_eq!(coverage[6], original[6]);
+	assert!(
+		coverage[1..6]
+			.iter()
+			.zip(&original[1..6])
+			.all(|(a, b)| a >= b)
+	);
+	assert!(
+		coverage[1..6]
+			.iter()
+			.zip(&original[1..6])
+			.any(|(a, b)| a > b)
+	);
+}
+
+#[test]
+fn small_text_contrast_is_symmetric_around_the_midpoint() {
+	use super::contrast;
+	for value in 0..=127u8 {
+		let low = u32::from(contrast(value)) - u32::from(value);
+		let high = u32::from(contrast(255 - value)) - u32::from(255 - value);
+		assert_eq!(low, high, "{value} and {}", 255 - value);
+	}
+}
+
+#[test]
+fn darkening_twice_never_lightens_and_settles() {
+	use super::{contrast, darken_edges};
+	let mut once = [0, 1, 32, 64, 128, 192, 254, 255];
+	let original = once;
+	darken_edges(&mut once);
+	assert!(once.iter().zip(&original).all(|(new, old)| new >= old));
+	let mut twice = once;
+	darken_edges(&mut twice);
+	assert_eq!(twice, once.map(contrast));
+	assert_eq!(twice[0], 0);
+	assert_eq!(twice[7], 255);
+}
+
+#[test]
+fn small_text_contrast_leaves_the_outermost_values_exact() {
+	use super::contrast;
+	for value in [0, 1, 2, 253, 254, 255] {
+		assert_eq!(contrast(value), value);
+	}
+}

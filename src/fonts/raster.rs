@@ -13,6 +13,36 @@ pub(crate) const ITALIC_SLOPE: f32 = 1.0 / 6.0;
 /// Line segments per curve, at most.
 const MAX_STEPS: f32 = 64.0;
 
+/// Terminal text below this pixel size gets a little extra edge contrast:
+/// small stems otherwise wash out into the background.
+pub(crate) const SMALL_TEXT_LIMIT: f32 = 18.0;
+
+/// Darkens a coverage byte without touching full or empty pixels. The
+/// `c · (255 - c) / 1024` term peaks at a sixteenth of the range, so edges
+/// gain weight while holes and solid interiors stay put.
+pub(crate) fn contrast(c: u8) -> u8 {
+	const TABLE: [u8; 256] = {
+		let mut table = [0; 256];
+		let mut value = 1;
+		while value < 255 {
+			let c = value as u32;
+			let darker = c + c * (255 - c) / 1024;
+			table[value] = if darker > 255 { 255 } else { darker as u8 };
+			value += 1;
+		}
+		table[255] = 255;
+		table
+	};
+	TABLE[c as usize]
+}
+
+/// Applies [`contrast`] to a monochrome glyph's coverage bitmap.
+pub(crate) fn darken_edges(coverage: &mut [u8]) {
+	for c in coverage {
+		*c = contrast(*c);
+	}
+}
+
 /// An outline recorded in font units, so it can be measured, then drawn.
 #[derive(Default)]
 pub(crate) struct Path(Vec<Segment>);
