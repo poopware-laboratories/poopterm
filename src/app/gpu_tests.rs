@@ -69,6 +69,39 @@ fn windows_vulkan_cannot_draw_in_are_left_to_software() {
 	assert!(surface_window(xcb_window.into(), xcb_display.into()).is_none());
 }
 
+#[cfg(windows)]
+#[test]
+fn a_win32_window_is_drawn_in_through_its_hwnd_and_instance() {
+	use std::num::NonZeroIsize;
+	use winit::raw_window_handle::{Win32WindowHandle, WindowsDisplayHandle};
+
+	let hwnd = NonZeroIsize::new(0x4a0_0007).unwrap();
+	let handles = |hinstance: Option<NonZeroIsize>| {
+		let mut window = Win32WindowHandle::new(hwnd);
+		window.hinstance = hinstance;
+		(window.into(), WindowsDisplayHandle::new().into())
+	};
+	let (window, display) = handles(None);
+	let Some(Window::Win32 {
+		hinstance,
+		hwnd: number,
+	}) = surface_window(window, display)
+	else {
+		panic!("a Win32 window");
+	};
+	// No instance module: Vulkan gets the null handle, 0.
+	assert_eq!((hinstance, number), (0, 0x4a0_0007));
+	let (window, display) = handles(NonZeroIsize::new(0x1000));
+	let Some(Window::Win32 { hinstance, .. }) = surface_window(window, display) else {
+		panic!("a Win32 window");
+	};
+	assert_eq!(hinstance, 0x1000);
+	// A Win32 window is no surface for another system's display.
+	let (window, _) = handles(None);
+	let (_, xlib) = xlib(Some(pointer(0xd000)));
+	assert!(surface_window(window, xlib).is_none());
+}
+
 #[test]
 fn any_failure_abandons_the_gpu_and_says_why() {
 	// A frame the GPU cannot draw too: software draws the window from then on.

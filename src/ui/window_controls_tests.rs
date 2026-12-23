@@ -271,6 +271,42 @@ fn plain_gnome_falls_back_to_a_close_button() {
 }
 
 #[test]
+fn a_bar_shorter_than_a_button_still_hits_it_from_its_top() {
+	let placement = place(&ButtonLayout::fallback(), 1100, 1);
+	// 32 pixel buttons in a 10 pixel bar start at its top and hang below
+	// it, rather than being pushed off it.
+	assert_eq!(button_at(&placement, (1002.0, 4.9), (5, 10), 1), None);
+	assert_eq!(
+		button_at(&placement, (1002.0, 5.0), (5, 10), 1),
+		Some(Minimize)
+	);
+	assert_eq!(
+		button_at(&placement, (1002.0, 36.9), (5, 10), 1),
+		Some(Minimize)
+	);
+	assert_eq!(button_at(&placement, (1002.0, 37.0), (5, 10), 1), None);
+}
+
+#[test]
+fn a_narrow_window_at_scale_two_keeps_the_buttons_whole() {
+	for width in [0, 1, 124, 249] {
+		let placement = place(&ButtonLayout::fallback(), width, 2);
+		assert_eq!(placement.width, 72, "{width}");
+		assert_eq!(placement.right_reserve, 250, "{width}");
+		assert_eq!(placement.buttons.len(), 3, "{width}");
+		// No button starts before the window and the last ends within the
+		// reserve they were counted in.
+		assert!(
+			placement
+				.buttons
+				.iter()
+				.all(|&(_, x)| x + placement.width <= width.max(250)),
+			"{width}"
+		);
+	}
+}
+
+#[test]
 fn other_desktops_fall_back_to_all_three_buttons() {
 	for session in [
 		"ubuntu:GNOME",

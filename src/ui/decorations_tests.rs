@@ -1,7 +1,8 @@
 //! Tests of who draws the window's title bar: the `decorations` key, the
 //! choice for each compositor and tab setting, and the buttons shown.
 use super::{
-	decorations::{DecorationPreference, client_side, shown_buttons},
+	decorations::{DecorationPreference, client_side, shown_buttons, window_buttons},
+	frame::WindowFrame,
 	window_controls::{ButtonLayout, WindowButton},
 };
 use crate::config::Preferences;
@@ -110,6 +111,26 @@ fn saving_the_settings_window_keeps_the_choice() {
 	let after = preferences(&saved);
 	assert_eq!(after.decorations, Client);
 	assert!(!after.show_tabs);
+}
+
+#[test]
+fn a_square_window_shows_no_buttons_and_a_framed_one_follows_the_header() {
+	let desktop = ButtonLayout::parse("close:minimize,maximize");
+	for client_side in [true, false] {
+		// A square window has no title bar to hold buttons, even when the
+		// window draws its own edges.
+		assert_eq!(
+			window_buttons(WindowFrame::Frameless, client_side, Some(&desktop)),
+			ButtonLayout::default(),
+			"{client_side}"
+		);
+		// A framed one shows exactly what the header would.
+		assert_eq!(
+			window_buttons(WindowFrame::Normal, client_side, Some(&desktop)),
+			shown_buttons(client_side, Some(&desktop)),
+			"{client_side}"
+		);
+	}
 }
 
 #[test]
