@@ -305,19 +305,23 @@ class ArchPackage(unittest.TestCase):
 
 
 class CiPassed(unittest.TestCase):
-    """The ruleset requires `CI passed`, which stands for every other job."""
+    """The ruleset requires `CI passed`, which stands for every other Linux and
+    package job. Apple jobs gate releases, not merges."""
 
     def needs(self, name):
         match = re.search(r'(?m)^    needs: \[([^]]*)\]$', job(name))
         self.assertIsNotNone(match, f'{name} has no needs')
         return {need.strip() for need in match[1].split(',')}
 
-    def test_it_waits_for_every_other_job(self):
-        # A new job left out here would not be required by the ruleset.
+    def test_it_waits_for_every_other_non_apple_job(self):
+        # A new non-Apple job left out here would not be required by the ruleset.
         jobs = set(re.findall(r'(?m)^  ([a-z-]+):$', WORKFLOW.split('\njobs:\n', 1)[1]))
-        self.assertEqual(self.needs('ci-passed'), jobs - {'ci-passed', 'release', 'release-arm', 'release-armhf', 'release-ios'})
-        self.assertIn('macos', self.needs('ci-passed'))
-        self.assertIn('ios', self.needs('ci-passed'))
+        later = {'ci-passed', 'release', 'release-arm', 'release-armhf', 'release-ios'}
+        self.assertEqual(self.needs('ci-passed'), jobs - later - {'macos', 'ios'})
+
+    def test_apple_jobs_gate_the_release_not_a_merge(self):
+        self.assertFalse(self.needs('ci-passed') & {'macos', 'ios'})
+        self.assertLessEqual({'macos', 'ios'}, self.needs('release'))
 
     def test_it_is_the_name_the_ruleset_requires(self):
         self.assertRegex(job('ci-passed'), r'(?m)^    name: CI passed$')
@@ -331,7 +335,8 @@ class CiPassed(unittest.TestCase):
         self.assertIn('[ "$result" = success ] || exit 1', body)
 
     def test_releases_wait_for_it_and_so_for_every_package(self):
-        self.assertEqual(self.needs('release'), {'ci-passed'})
+        # Apple checks are advisory for a pull request, but not for a release.
+        self.assertEqual(self.needs('release'), {'ci-passed', 'macos', 'ios'})
         self.assertEqual(self.needs('release-arm'), {'release'})
         self.assertEqual(self.needs('release-armhf'), {'release'})
         # It publishes, so every other package must be attached before it.

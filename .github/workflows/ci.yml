@@ -164,10 +164,10 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     # A newer push to main replaces an older push's job here, waiting or
-    # running: that run's CI passed fails, and the newer run releases what it
-    # would have, since due() counts every commit since the last tag. Pull
-    # requests cancel whole runs (above); weekly and manual runs release, so
-    # each gets a group of its own.
+    # running: that run's release waits on this job and is skipped when it is
+    # cancelled, and the newer run releases what it would have, since due()
+    # counts every commit since the last tag. Pull requests cancel whole runs
+    # (above); weekly and manual runs release, so each gets a group of its own.
     concurrency:
       group: ci-macos-${{ github.event_name == 'push' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
@@ -689,16 +689,20 @@ jobs:
         run: '"$RUNNER_TEMP/actionlint" -color'
 
   # The one check the ruleset needs from this workflow: it fails unless every
-  # job above succeeded, so a new job is required as soon as it is listed
-  # here, and a skipped or cancelled one cannot pass for green.
+  # non-Apple job above succeeded, so a new such job is required as soon as it
+  # is listed here, and a skipped or cancelled one cannot pass for green. The
+  # macOS and iOS jobs are deliberately absent: their hosted runners queue for
+  # too long, so they must not hold up a pull request. They still run on every
+  # pull request, and `release` still needs both, so an Apple failure delays a
+  # release, never a merge.
   ci-passed:
     name: CI passed
-    needs: [check, lint, macos, windows, ios, freebsd, alpine, debian-package, debian-package-arm, debian-package-armhf, fedora-package, arch-package, nix]
+    needs: [check, lint, windows, freebsd, alpine, debian-package, debian-package-arm, debian-package-armhf, fedora-package, arch-package, nix]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check every job succeeded
+      - name: Check every non-Apple job succeeded
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
@@ -708,9 +712,10 @@ jobs:
           done
 
   release:
-    needs: [ci-passed]
+    needs: [ci-passed, macos, ios]
     # release.sh decides whether this run releases: weekly, or a push with a
-    # security fix or after a missed week.
+    # security fix or after a missed week. The Apple jobs are here, not in
+    # ci-passed, so a release still waits for them while a merge does not.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     # Builds the Debian and RPM packages after the version bump, on the same
     # old glibc as the debian-package job.

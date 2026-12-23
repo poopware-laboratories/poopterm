@@ -248,7 +248,7 @@ impl Pen for RoundRects {
 		self.0.push((rect, radius));
 	}
 
-	fn glyph(&mut self, _: &Glyph, _: Ink, _: (i32, i32), _: (i32, i32, i32, i32), _: bool, _: u32) {}
+	fn glyph(&mut self, _: &Glyph, _: Ink, _: (i32, i32), _: (i32, i32, i32, i32), _: u32) {}
 
 	fn placement(&mut self, _: ImageRect, _: &Placement, _: (isize, isize), _: (usize, usize)) {}
 }

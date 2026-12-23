@@ -128,7 +128,7 @@ fn line(
 			(fonts.glyph(ch, px), Ink::Ui(ch, px))
 		};
 		let origin = (cursor_x + glyph.metrics.xmin, glyph_top(glyph, y, ascent));
-		pen.glyph(glyph, ink, origin, clip, false, color);
+		pen.glyph(glyph, ink, origin, clip, color);
 		cursor_x += glyph.metrics.advance_width.ceil() as i32;
 		if cursor_x >= clip_right {
 			break;

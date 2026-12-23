@@ -42,8 +42,10 @@ cd fuzz && cargo fuzz run tokenizer     # one fuzz target (needs cargo install c
   iOS app (a fat LTO release build) in another, side by side; release
   builds in the Debian (amd64, arm64 and armhf), Fedora and Arch package jobs; `nix flake check` (the PGO and BOLT
   package, tests, clippy, rustfmt) on x86-64 and arm64; and the tests and
-  a debug build in a FreeBSD VM and on Alpine (musl). All must
-  pass: the ruleset requires `CI passed`, which waits for every job.
+  a debug build in a FreeBSD VM and on Alpine (musl). The ruleset requires
+  `CI passed`, which waits for every job except the macOS and iOS ones: they
+  still run on every pull request, but only a release on `main` waits for
+  them. A queued or failed Apple job must not hold up a merge.
 - **Platform-gated code** (`#[cfg(target_os = ...)]`) is not compiled on your
   host. Before committing such changes, check the other targets too:
   `rustup target add aarch64-apple-darwin x86_64-unknown-freebsd`, then
@@ -238,9 +240,10 @@ change, however small, goes through a branch and a pull request.
    The body explains *why*, links the issue, and carries the evidence:
    benchmark numbers for performance work, screenshots for rendering
    changes. Add no tool footers ("Generated with …") or session links.
-4. **Required checks** must all pass: CI (Linux, macOS, FreeBSD, Alpine,
-   and the Debian, Fedora and Arch packages), CodeQL, and the pull request rules (title and 3:1 ratio). No
-   approval is required; ask for review when a second pair of eyes helps.
+4. **Required checks** must all pass: CI on Linux, FreeBSD, Alpine, and the
+   Debian, Fedora and Arch packages, CodeQL, and the pull request rules (title
+   and 3:1 ratio). The macOS and iOS jobs run too but must not hold up a
+   merge; the release on `main` still waits for them. No approval is required; ask for review when a second pair of eyes helps.
 5. **Merge by squashing** once green: `gh pr merge --squash --delete-branch`.
    Squash is the only merge method; history on `main` stays linear, one
    commit per pull request.

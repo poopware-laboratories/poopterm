@@ -30,7 +30,7 @@ pub(crate) fn encode(quad: &Quad) -> Option<[u32; QUAD]> {
 			(TRANSLUCENT, [0, 0])
 		}
 		Fill::Solid => (SOLID, [0, 0]),
-		Fill::Coverage(slot) => (COVERAGE | u32::from(quad.italic) << 8, place(slot)),
+		Fill::Coverage(slot) => (COVERAGE, place(slot)),
 		Fill::Color(slot) => (COLOR, place(slot)),
 		Fill::Image(_, source) => {
 			let [x, y, width, height] =

@@ -43,6 +43,7 @@ pub(crate) mod quads;
 #[cfg(test)]
 mod quads_tests;
 mod raster;
+pub(crate) use raster::{SMALL_TEXT_LIMIT, darken_edges};
 mod read;
 mod sbix;
 #[cfg(test)]
@@ -72,17 +73,70 @@ use crate::{
 /// The font that ships inside the binary.
 pub(crate) const BUNDLED: &[u8] = include_bytes!("../../assets/font.ttf");
 
-pub(crate) fn load_fonts() -> (Font, Vec<Font>) {
+/// The style a cell asks for: SGR bold and italic, which may come from a
+/// real face or be synthesized when the family has no such cut.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct FontStyle {
+	pub bold: bool,
+	pub italic: bool,
+}
+
+impl FontStyle {
+	pub(crate) const REGULAR: Self = Self {
+		bold: false,
+		italic: false,
+	};
+	#[cfg(test)]
+	pub(crate) const BOLD: Self = Self {
+		bold: true,
+		italic: false,
+	};
+	#[cfg(test)]
+	pub(crate) const ITALIC: Self = Self {
+		bold: false,
+		italic: true,
+	};
+	#[cfg(test)]
+	pub(crate) const BOLD_ITALIC: Self = Self {
+		bold: true,
+		italic: true,
+	};
+
+	/// A stable key for caches and the GPU atlas.
+	pub(crate) fn bits(self) -> u32 {
+		u32::from(self.bold) | u32::from(self.italic) << 1
+	}
+}
+
+/// The primary family's real cuts, when it has them. A missing cut is
+/// synthesized from the regular face instead.
+#[derive(Default)]
+pub(crate) struct Styles {
+	pub bold: Option<Font>,
+	pub italic: Option<Font>,
+	pub bold_italic: Option<Font>,
+}
+
+pub(crate) fn load_fonts() -> (Font, Vec<Font>, Styles) {
 	let source = font_source(
 		env::var("POOPTERM_FONT").ok(),
 		read_config_value("font_path"),
 		read_config_value("font_family"),
 	);
+	let db = system_fonts();
 	let primary_name = source.as_ref().map(source_name);
+	let family = source.as_ref().and_then(|source| match source {
+		FontSource::Family(family) => Some(family.clone()),
+		FontSource::File(path) => db.family(path, 0).map(str::to_owned),
+	});
 	let bundled = || Font::from_bytes(BUNDLED, 0).expect("bundled font is valid");
-	let (font, mut fallback_fonts) = match source.and_then(locate) {
+	let mut styles = Styles::default();
+	let (font, mut fallback_fonts) = match source.and_then(|source| locate(source, &db)) {
 		Some((path, index)) => match load_font(&path, index) {
 			Ok(font) => {
+				if let Some(family) = family.as_deref() {
+					styles = load_styles(family, &db, &path, index);
+				}
 				// The bundled face is the last resort, and named as such.
 				let name = primary_name.unwrap_or_else(|| "Bundled".into());
 				(font.named(name), vec![bundled().named("Bundled")])
@@ -98,7 +152,6 @@ pub(crate) fn load_fonts() -> (Font, Vec<Font>) {
 		None => (bundled().named("Bundled"), Vec::new()),
 	};
 
-	let db = system_fonts();
 	for (path, index) in symbols::symbol_fonts(&db, 8) {
 		let name = db
 			.name(&path, index)
@@ -108,7 +161,30 @@ pub(crate) fn load_fonts() -> (Font, Vec<Font>) {
 			fallback_fonts.push(font.named(name));
 		}
 	}
-	(font, fallback_fonts)
+	(font, fallback_fonts, styles)
+}
+
+/// The primary family's real bold and italic faces, when the database has
+/// them: a missing or unreadable cut stays `None`, for the renderer to
+/// synthesize.
+fn load_styles(family: &str, db: &db::Cache, path: &Path, index: u32) -> Styles {
+	let load = |weight, italic| {
+		let (style_path, style_index) = db.find_styled(family, weight, italic)?;
+		if style_path == path && style_index == index {
+			return None;
+		}
+		let name = db.name(style_path, style_index).map(str::to_owned);
+		let font = load_font(style_path, style_index).ok()?;
+		Some(match name {
+			Some(name) => font.named(name),
+			None => font,
+		})
+	};
+	Styles {
+		bold: load(700, false),
+		italic: load(400, true),
+		bold_italic: load(700, true),
+	}
 }
 
 /// The name shown for a configured font: its family, or its file's name.
@@ -160,11 +236,11 @@ fn font_source(
 
 /// The file and collection index of a font source; a family missing from
 /// the database is reported and falls back to the bundled font.
-fn locate(source: FontSource) -> Option<(PathBuf, u32)> {
+fn locate(source: FontSource, db: &db::Cache) -> Option<(PathBuf, u32)> {
 	match source {
 		FontSource::File(path) => Some((path, 0)),
 		FontSource::Family(family) => {
-			let found = system_fonts()
+			let found = db
 				.find(&family, 400, false)
 				.map(|(path, index)| (path.to_owned(), index));
 			if found.is_none() {
@@ -327,7 +403,10 @@ mod tests {
 	fn a_font_file_is_located_without_the_database() {
 		// Whether it exists is only known when it is loaded.
 		let path = PathBuf::from("/nowhere/Mono.ttf");
-		assert_eq!(locate(FontSource::File(path.clone())), Some((path, 0)));
+		assert_eq!(
+			locate(FontSource::File(path.clone()), &db::Cache::default()),
+			Some((path, 0))
+		);
 	}
 
 	/// Installed faces of `families`, one file each, at 400 unless named
@@ -625,5 +704,207 @@ mod naming_tests {
 			)),
 			"JetBrainsMono-Regular"
 		);
+	}
+}
+
+#[cfg(test)]
+mod style_tests {
+	use super::*;
+	use crate::fonts::{
+		db::{Cache, FontFile, Stamp},
+		sfnt::FaceInfo,
+	};
+	use std::{fs, path::PathBuf};
+
+	fn scratch(name: &str) -> PathBuf {
+		let dir = std::env::temp_dir().join(format!("poopterm-styles-{}-{name}", std::process::id()));
+		let _ = fs::remove_dir_all(&dir);
+		fs::create_dir_all(&dir).unwrap();
+		dir
+	}
+
+	fn face(index: u32, name: &str, weight: u16, italic: bool) -> FaceInfo {
+		FaceInfo {
+			index,
+			family: "Mono".into(),
+			style: String::new(),
+			full_name: name.into(),
+			postscript: String::new(),
+			weight,
+			italic,
+			monospace: true,
+			drawable: true,
+			color: false,
+			coverage: [(0x20, 0x7e)].into(),
+		}
+	}
+
+	fn file(path: &Path, faces: Vec<FaceInfo>) -> FontFile {
+		fs::write(path, BUNDLED).unwrap();
+		FontFile {
+			path: path.into(),
+			stamp: Stamp::default(),
+			faces,
+		}
+	}
+
+	#[test]
+	fn style_bits_are_stable_and_unique() {
+		let styles = [
+			FontStyle::REGULAR,
+			FontStyle::BOLD,
+			FontStyle::ITALIC,
+			FontStyle::BOLD_ITALIC,
+		];
+		let mut bits: Vec<u32> = styles.iter().map(|style| style.bits()).collect();
+		bits.sort_unstable();
+		bits.dedup();
+		assert_eq!(bits, [0, 1, 2, 3]);
+		assert_eq!(FontStyle::BOLD.bits(), 1);
+		assert_eq!(FontStyle::ITALIC.bits(), 2);
+		assert_eq!(FontStyle::BOLD_ITALIC.bits(), 3);
+		assert_eq!(FontStyle::default(), FontStyle::REGULAR);
+	}
+
+	#[test]
+	fn style_faces_are_loaded_by_their_database_name() {
+		let dir = scratch("named");
+		let regular = dir.join("regular.ttf");
+		let bold = dir.join("bold.ttf");
+		let italic = dir.join("italic.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				file(&bold, vec![face(0, "Mono Bold", 700, false)]),
+				file(&italic, vec![face(0, "Mono Italic", 400, true)]),
+			],
+		};
+		let styles = load_styles("Mono", &cache, &regular, 0);
+		assert_eq!(styles.bold.unwrap().name(), Some("Mono Bold"));
+		assert_eq!(styles.italic.unwrap().name(), Some("Mono Italic"));
+		assert!(styles.bold_italic.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn a_family_without_cuts_loads_no_style_faces() {
+		let dir = scratch("regular");
+		let regular = dir.join("regular.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![file(&regular, vec![face(0, "Mono Regular", 400, false)])],
+		};
+		let styles = load_styles("Mono", &cache, &regular, 0);
+		assert!(styles.bold.is_none() && styles.italic.is_none() && styles.bold_italic.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn a_bold_italic_cut_is_loaded_when_the_family_has_one() {
+		let dir = scratch("bold-italic");
+		let regular = dir.join("regular.ttf");
+		let bold_italic = dir.join("bold-italic.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				file(&bold_italic, vec![face(0, "Mono Bold Italic", 700, true)]),
+			],
+		};
+		let styles = load_styles("Mono", &cache, &regular, 0);
+		assert_eq!(styles.bold_italic.unwrap().name(), Some("Mono Bold Italic"));
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn a_family_with_only_bold_or_only_italic_stays_partial() {
+		let dir = scratch("partial");
+		let regular = dir.join("regular.ttf");
+		let bold = dir.join("bold.ttf");
+		let italic = dir.join("italic.ttf");
+		let bold_cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				file(&bold, vec![face(0, "Mono Bold", 700, false)]),
+			],
+		};
+		let styles = load_styles("Mono", &bold_cache, &regular, 0);
+		assert!(styles.bold.is_some() && styles.italic.is_none() && styles.bold_italic.is_none());
+		let italic_cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				file(&italic, vec![face(0, "Mono Italic", 400, true)]),
+			],
+		};
+		let styles = load_styles("Mono", &italic_cache, &regular, 0);
+		assert!(styles.bold.is_none() && styles.italic.is_some() && styles.bold_italic.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn an_unreadable_style_face_is_left_to_the_synth() {
+		let dir = scratch("unreadable");
+		let regular = dir.join("regular.ttf");
+		let bold = dir.join("bold.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				FontFile {
+					path: bold.clone(),
+					stamp: Stamp::default(),
+					faces: vec![face(0, "Mono Bold", 700, false)],
+				},
+			],
+		};
+		fs::write(&bold, b"not a font").unwrap();
+		let styles = load_styles("Mono", &cache, &regular, 0);
+		assert!(styles.bold.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn a_style_face_in_another_collection_index_is_loaded() {
+		let dir = scratch("collection");
+		let collection = dir.join("family.ttc");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![FontFile {
+				path: collection.clone(),
+				stamp: Stamp::default(),
+				faces: vec![
+					face(0, "Mono Regular", 400, false),
+					face(2, "Mono Bold", 700, false),
+				],
+			}],
+		};
+		fs::write(&collection, BUNDLED).unwrap();
+		let styles = load_styles("Mono", &cache, &collection, 0);
+		assert_eq!(styles.bold.unwrap().name(), Some("Mono Bold"));
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn a_style_face_that_is_the_regular_face_is_not_loaded_again() {
+		let dir = scratch("same");
+		let regular = dir.join("regular.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![file(&regular, vec![face(0, "Mono Regular", 700, true)])],
+		};
+		let styles = load_styles("Mono", &cache, &regular, 0);
+		assert!(styles.bold.is_none() && styles.bold_italic.is_none());
+		fs::remove_dir_all(dir).unwrap();
 	}
 }

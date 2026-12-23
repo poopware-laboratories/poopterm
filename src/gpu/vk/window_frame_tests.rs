@@ -30,7 +30,7 @@ fn lettered(
 ) -> Result<Drawn, Error> {
 	pen.begin_frame((40, 30));
 	let ink = Ink::Drawn('a', (3, 2));
-	pen.glyph(&glyph(3, 2, false), ink, (1, 1), (0, 0, 40, 30), false, 0);
+	pen.glyph(&glyph(3, 2, false), ink, (1, 1), (0, 0, 40, 30), 0);
 	if let Some(width) = picture {
 		let bitmap = Arc::new(Bitmap::new(width, 1, vec![0xff00_0000; width]));
 		let whole = Rect {

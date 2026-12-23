@@ -1,5 +1,42 @@
 # Changelog
 
+## 26.12.3 "Frosty Firefly" — 2026-12-23
+
+### Added
+
+- Complete xterm and kitty protocols through 2026 (#464) (vt).
+- Write the dec host-writable status line (#467) (parser).
+- Load dec soft character sets (#468) (parser).
+- Answer xterm's remaining reports and aliases (#469) (parser).
+- Hide the pointer while typing and let shift select (#470) (input).
+- Add extended reverse wraparound and report fixed modes (#471) (parser).
+- Follow the portal's button layout changes (#476) (decorations).
+- Show X11 windows through our own presenter (#478) (present).
+- Remember the foreground job's directory and name (#480) (pty).
+- Create shells in their tab's cgroup with clone3 (#477) (cgroup).
+- Say when Vulkan draws on a CPU device (#482) (ui).
+- Show paused output from packet mode (#481) (pty).
+- List shells and cgroups on the diagnostics page (#484) (ui).
+- List fonts on the diagnostics page (#485) (ui).
+- Draw bold text with real or synthetic bold (#489) (render).
+- Add contrast to small text edges (#490) (render).
+
+### Fixed
+
+- Center stepper values between their buttons (#487) (settings).
+- Rasterize synthetic italics from their outlines (#486) (render).
+
+### Maintenance
+
+- Read the whole echo before comparing it (#460) (pty).
+- Time out the test step so a hang keeps its log (#465) (macos).
+- Describe what unsupported sequences really do (#466) (protocols).
+- Describe poopterm as an opinionated xterm (#472).
+- Update the lockfile (#474) (deps).
+- Fuzz every parser of untrusted input (#475) (fuzz).
+- Check text files out with LF on every platform (#463) (repo).
+- Make Apple checks advisory for merges (#488).
+
 ## 26.12.2 "Frosty Firefly" — 2026-12-15
 
 ### Added

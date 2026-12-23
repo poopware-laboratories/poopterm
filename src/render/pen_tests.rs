@@ -14,7 +14,7 @@ use super::{
 	pen::{Ink, Pen},
 };
 use crate::{
-	fonts::Metrics,
+	fonts::{FontStyle, Metrics},
 	graphics::{Placement, Rect},
 };
 use std::ops::Range;
@@ -22,9 +22,10 @@ use std::ops::Range;
 /// Which bitmap a glyph stroke shows.
 #[derive(Clone, Debug, PartialEq)]
 enum InkKey {
-	Char(char, Presentation, f32),
-	/// A joined cluster: its characters in [`GridRecord::chars`], and size.
-	Cluster(Range<usize>, f32),
+	Char(char, Presentation, f32, FontStyle),
+	/// A joined cluster: its characters in [`GridRecord::chars`], size and
+	/// style.
+	Cluster(Range<usize>, f32, FontStyle),
 	/// A character made to fill a cell of this size.
 	Drawn(char, (usize, usize)),
 }
@@ -46,7 +47,6 @@ enum Stroke {
 		metrics: Metrics,
 		origin: (i32, i32),
 		clip: (i32, i32, i32, i32),
-		italic: bool,
 		color: u32,
 	},
 	/// The part of an image inside `clip`, its top-left corner at `at`.
@@ -97,15 +97,16 @@ impl Pen for GridRecord {
 		ink: Ink,
 		origin: (i32, i32),
 		clip: (i32, i32, i32, i32),
-		italic: bool,
 		color: u32,
 	) {
 		let ink = match ink {
-			Ink::Text(Shape::Char(ch, presentation), px) => InkKey::Char(ch, presentation, px),
-			Ink::Text(Shape::Cluster(chars), px) => {
+			Ink::Text(Shape::Char(ch, presentation), px, style) => {
+				InkKey::Char(ch, presentation, px, style)
+			}
+			Ink::Text(Shape::Cluster(chars), px, style) => {
 				let start = self.chars.len();
 				self.chars.extend_from_slice(chars);
-				InkKey::Cluster(start..self.chars.len(), px)
+				InkKey::Cluster(start..self.chars.len(), px, style)
 			}
 			Ink::Drawn(ch, cell) => InkKey::Drawn(ch, cell),
 			Ink::Ui(..) | Ink::Mono(..) | Ink::Icon(..) => {
@@ -117,7 +118,6 @@ impl Pen for GridRecord {
 			metrics: glyph.metrics,
 			origin,
 			clip,
-			italic,
 			color,
 		});
 	}
@@ -149,13 +149,14 @@ fn replay(record: &GridRecord, p: &mut Painter, fonts: &mut FontSet) {
 				metrics,
 				origin,
 				clip,
-				italic,
 				color,
 			} => {
 				let glyph = match *ink {
-					InkKey::Char(ch, presentation, px) => fonts.presented(ch, px, presentation),
-					InkKey::Cluster(ref chars, px) => {
-						fonts.shaped(Shape::Cluster(&record.chars[chars.clone()]), px)
+					InkKey::Char(ch, presentation, px, style) => {
+						fonts.presented_style(ch, px, presentation, style)
+					}
+					InkKey::Cluster(ref chars, px, style) => {
+						fonts.shaped_style(Shape::Cluster(&record.chars[chars.clone()]), px, style)
 					}
 					InkKey::Drawn(ch, cell) => match fonts.drawn(ch, cell) {
 						Some(Drawn::Bitmap { glyph, .. }) => glyph,
@@ -163,7 +164,7 @@ fn replay(record: &GridRecord, p: &mut Painter, fonts: &mut FontSet) {
 					},
 				};
 				assert_eq!(glyph.metrics, *metrics, "{ink:?}");
-				p.glyph(glyph, *origin, *clip, *italic, *color);
+				p.glyph(glyph, *origin, *clip, *color);
 			}
 			Stroke::Image {
 				clip,
@@ -214,6 +215,59 @@ fn inks(input: &str) -> (GridRecord, Vec<InkKey>) {
 }
 
 #[test]
+fn bold_text_is_keyed_as_bold() {
+	let (_, inks) = inks("\x1b[1mH");
+	assert_eq!(
+		inks,
+		[InkKey::Char(
+			'H',
+			Presentation::Default,
+			13.0,
+			FontStyle::BOLD
+		)]
+	);
+}
+
+#[test]
+fn bold_italic_text_keeps_both_style_bits() {
+	let (_, inks) = inks("\x1b[1;3mH");
+	assert_eq!(
+		inks,
+		[InkKey::Char(
+			'H',
+			Presentation::Default,
+			13.0,
+			FontStyle::BOLD_ITALIC
+		)]
+	);
+}
+
+#[test]
+fn an_italic_glyph_may_lean_past_its_cell_on_both_sides() {
+	let (record, _) = inks("\x1b[3mH");
+	let italic: Vec<_> = (record.strokes.iter())
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Char('H', _, _, FontStyle::ITALIC),
+				clip,
+				..
+			} => Some(*clip),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(italic.len(), 1, "{italic:?}");
+	let (left, _, right, _) = italic[0];
+	assert!(
+		left < ORIGIN.0 as i32,
+		"clip {italic:?} starts after the cell"
+	);
+	assert!(
+		right > (ORIGIN.0 + CELL.0) as i32,
+		"clip {italic:?} ends at the cell edge"
+	);
+}
+
+#[test]
 fn glyphs_are_keyed_by_character_presentation_and_size() {
 	let (record, inks) = inks("a\u{301}❤\u{fe0f}╭─");
 	// Right to left: the arc (lines are rectangles, not glyphs), the heart,
@@ -222,9 +276,9 @@ fn glyphs_are_keyed_by_character_presentation_and_size() {
 		inks,
 		[
 			InkKey::Drawn('╭', CELL),
-			InkKey::Char('❤', Presentation::Emoji, 13.0),
-			InkKey::Char('a', Presentation::Default, 13.0),
-			InkKey::Char('\u{301}', Presentation::Default, 13.0),
+			InkKey::Char('❤', Presentation::Emoji, 13.0, FontStyle::REGULAR),
+			InkKey::Char('a', Presentation::Default, 13.0, FontStyle::REGULAR),
+			InkKey::Char('\u{301}', Presentation::Default, 13.0, FontStyle::REGULAR),
 		]
 	);
 	let line = (record.strokes.iter()).filter(
@@ -234,11 +288,49 @@ fn glyphs_are_keyed_by_character_presentation_and_size() {
 }
 
 #[test]
+fn bold_scaled_text_keeps_its_style_and_scaled_size() {
+	let input = "\x1b[1;3m\x1b]66;s=2;B\x07";
+	let (_, inks) = inks(input);
+	let key = InkKey::Char('B', Presentation::Default, 26.0, FontStyle::BOLD_ITALIC);
+	assert_eq!(inks, [key.clone(), key]);
+}
+
+#[test]
+fn bold_and_regular_clusters_keep_different_keys() {
+	let (_, regular) = inks("1\u{fe0f}\u{20e3}");
+	let (_, bold) = inks("\x1b[1m1\u{fe0f}\u{20e3}");
+	assert_ne!(regular, bold);
+	assert!(matches!(
+		bold.as_slice(),
+		[InkKey::Cluster(_, _, FontStyle { bold: true, .. })]
+	));
+}
+
+#[test]
+fn a_joined_cluster_keeps_its_bold_style() {
+	let (_, inks) = inks("\x1b[1m1\u{fe0f}\u{20e3}");
+	assert!(
+		matches!(
+			inks.as_slice(),
+			[InkKey::Cluster(
+				_,
+				13.0,
+				FontStyle {
+					bold: true,
+					italic: false
+				}
+			)]
+		),
+		"{inks:?}"
+	);
+}
+
+#[test]
 fn joined_clusters_keep_their_characters_beside_the_strokes() {
 	let (record, inks) = inks("1\u{fe0f}\u{20e3} ❤\u{fe0f}\u{200d}🔥 ok");
 	let clusters: Vec<_> = (inks.iter())
 		.filter_map(|ink| match ink {
-			InkKey::Cluster(chars, px) => Some((&record.chars[chars.clone()], *px)),
+			InkKey::Cluster(chars, px, _) => Some((&record.chars[chars.clone()], *px)),
 			_ => None,
 		})
 		.collect();
@@ -262,7 +354,7 @@ fn glyphs_too_wide_for_their_cell_are_keyed_at_the_size_drawn() {
 	let sizes: Vec<f32> = (record.strokes.iter())
 		.filter_map(|stroke| match stroke {
 			Stroke::Glyph {
-				ink: InkKey::Char('W', _, px),
+				ink: InkKey::Char('W', _, px, _),
 				..
 			} => Some(*px),
 			_ => None,
@@ -279,8 +371,8 @@ fn scaled_text_is_keyed_at_its_scaled_size_and_presentation() {
 	let (_, inks) = inks(input);
 	// Each character is a block two rows tall; each row draws its slice of
 	// the blocks, right to left like every cell.
-	let heart = InkKey::Char('❤', Presentation::Emoji, 26.0);
-	let a = InkKey::Char('a', Presentation::Default, 26.0);
+	let heart = InkKey::Char('❤', Presentation::Emoji, 26.0, FontStyle::REGULAR);
+	let a = InkKey::Char('a', Presentation::Default, 26.0, FontStyle::REGULAR);
 	assert_eq!(inks, [a.clone(), heart.clone(), a, heart]);
 	assert_same(&view(&frame(input)), "scaled emoji");
 }
