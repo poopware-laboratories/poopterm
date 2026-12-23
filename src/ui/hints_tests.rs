@@ -408,6 +408,46 @@ fn rows_of_separators_or_brackets_alone_have_no_targets() {
 }
 
 #[test]
+fn control_characters_split_words() {
+	assert_eq!(found("a/b\x07c/d\x00e/f"), ["a/b", "c/d", "e/f"]);
+}
+
+#[test]
+fn unmatched_brackets_are_trimmed_and_matched_ones_kept() {
+	assert_eq!(found("(https://a.b/x)"), ["https://a.b/x"]);
+	assert_eq!(found("https://a.b/x)"), ["https://a.b/x"]);
+	assert_eq!(found("(https://a.b/x"), ["https://a.b/x"]);
+	assert_eq!(found("https://a.b/(x)"), ["https://a.b/(x)"]);
+	assert_eq!(found("https://a.b/x]"), ["https://a.b/x"]);
+}
+
+#[test]
+fn paths_need_a_letter_and_three_characters() {
+	assert_eq!(found("a/b a/ 1/2 /1/ ab/"), ["a/b", "ab/"]);
+}
+
+#[test]
+fn a_whole_label_is_picked_before_a_longer_one() {
+	let hint = |label: &str, text: &str| Hint {
+		label: label.into(),
+		target: Target {
+			row: 0,
+			cols: (0, 0),
+			text: text.into(),
+		},
+	};
+	let hints = [hint("a", "/short"), hint("aa", "/long")];
+	assert_eq!(pick(&hints, "a"), Pick::Chosen("/short"));
+	assert_eq!(pick(&hints, "aa"), Pick::Chosen("/long"));
+	assert_eq!(pick(&hints, "A"), Pick::Chosen("/short"));
+	match pick(&hints, "") {
+		Pick::Narrowed(left) => assert_eq!(left.len(), 2),
+		other => panic!("{other:?}"),
+	}
+	assert_eq!(pick(&[], ""), Pick::Nothing);
+}
+
+#[test]
 fn schemes_hold_dots_dashes_and_pluses_but_start_with_a_letter() {
 	assert_eq!(
 		found("[x](com.example-app+v2://open)"),

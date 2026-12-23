@@ -328,6 +328,190 @@ mod tests {
 	}
 
 	#[test]
+	fn only_web_schemes_open_as_urls() {
+		for target in ["http://example.com", "https://example.com/x?y=1#z"] {
+			assert_eq!(
+				link_action(target),
+				Some(LinkAction::OpenUrl(target.into())),
+				"{target}"
+			);
+		}
+		// Other schemes with a slash are text, copied rather than opened.
+		for target in ["ftp://example.com/x", "ssh://git@host/repo"] {
+			assert_eq!(
+				link_action(target),
+				Some(LinkAction::CopyPath(target.into())),
+				"{target}"
+			);
+		}
+		assert_eq!(link_action("mailto:a@b.c"), None, "no slash to copy");
+		assert_eq!(link_action("https:"), None, "a scheme without its slashes");
+	}
+
+	#[test]
+	fn file_uris_are_percent_decoded() {
+		let guard = TempDir(temp_dir("percent"));
+		let dir = guard.0.clone();
+		let spaced = dir.join("notes one.txt");
+		fs::write(&spaced, "hi").unwrap();
+		let plain = spaced.display().to_string().replace('\\', "/");
+		let uri = format!("file:///{}", plain.replace(' ', "%20"));
+		assert_eq!(
+			link_action(&uri),
+			Some(LinkAction::OpenPath(spaced.canonicalize().unwrap()))
+		);
+		// Escapes spell UTF-8 bytes, in either case.
+		let unicode = dir.join("é.txt");
+		fs::write(&unicode, "hi").unwrap();
+		let plain = unicode.display().to_string().replace('\\', "/");
+		assert_eq!(
+			link_action(&format!("file:///{}", plain.replace('é', "%c3%a9"))),
+			Some(LinkAction::OpenPath(unicode.canonicalize().unwrap()))
+		);
+	}
+
+	#[test]
+	fn malformed_or_control_encoded_file_uris_are_not_links() {
+		for target in [
+			"file:///x%2",
+			"file:///x%zz",
+			"file:///x%00y",
+			"file:///x%0Ay",
+			"file:///x%7Fy",
+			"file:///x%C3",
+			"file://",
+			"file://localhost",
+		] {
+			assert_eq!(link_action(target), None, "{target}");
+		}
+	}
+
+	#[test]
+	fn unc_targets_are_copied_as_decoded_text() {
+		assert_eq!(
+			link_action("file://%5C%5Cserver%5Cshare%5Cdoc.txt"),
+			Some(LinkAction::CopyPath(r"\\server\share\doc.txt".into()))
+		);
+		#[cfg(windows)]
+		{
+			// Reserved device names never reach an opener either.
+			for target in ["NUL", "nul", "COM1", r"C:\dir\CON.txt"] {
+				assert_eq!(
+					link_action(target),
+					Some(LinkAction::CopyPath(target.into())),
+					"{target}"
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn directories_named_like_launchers_are_copied() {
+		let guard = TempDir(temp_dir("dirlaunch"));
+		let dir = guard.0.clone();
+		for name in ["Tool.app", "page.desktop", "folder.exe"] {
+			let path = dir.join(name);
+			fs::create_dir(&path).unwrap();
+			let uri = format!("file://{}", path.display());
+			assert_eq!(
+				link_action(&uri),
+				Some(LinkAction::CopyPath(path.display().to_string())),
+				"{name}"
+			);
+		}
+		// A dot in a directory name is not an extension it can launch.
+		let plain = dir.join("v1.2");
+		fs::create_dir(&plain).unwrap();
+		let uri = format!("file://{}", plain.display());
+		assert_eq!(
+			link_action(&uri),
+			Some(LinkAction::OpenPath(plain.canonicalize().unwrap()))
+		);
+	}
+
+	#[test]
+	fn launchable_extensions_ignore_case() {
+		let guard = TempDir(temp_dir("case"));
+		let dir = guard.0.clone();
+		for name in ["EVIL.EXE", "Run.CmD", "page.DeSkToP", "x.Ps1"] {
+			let path = dir.join(name);
+			fs::write(&path, "x").unwrap();
+			let uri = format!("file://{}", path.display());
+			assert_eq!(
+				link_action(&uri),
+				Some(LinkAction::CopyPath(path.display().to_string())),
+				"{name}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_file_without_an_extension_opens() {
+		let guard = TempDir(temp_dir("noext"));
+		let path = guard.0.join("plainfile");
+		fs::write(&path, "x").unwrap();
+		let uri = format!("file://{}", path.display());
+		assert_eq!(
+			link_action(&uri),
+			Some(LinkAction::OpenPath(path.canonicalize().unwrap()))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_path_spellings_resolve_to_the_same_file() {
+		let guard = TempDir(temp_dir("spellings"));
+		let dir = guard.0.clone();
+		let doc = dir.join("notes.txt");
+		fs::write(&doc, "hi").unwrap();
+		let real = doc.canonicalize().unwrap();
+		let plain = doc.display().to_string();
+		let forward = plain.replace('\\', "/");
+		assert_eq!(
+			link_action(&forward),
+			Some(LinkAction::OpenPath(real.clone())),
+			"forward slashes"
+		);
+		let localhost = format!("file://localhost/{forward}");
+		assert_eq!(
+			link_action(&localhost),
+			Some(LinkAction::OpenPath(real.clone())),
+			"localhost"
+		);
+		let encoded = format!("file:///{}", forward.replace(':', "%3A"));
+		assert_eq!(
+			link_action(&encoded),
+			Some(LinkAction::OpenPath(real)),
+			"an encoded drive colon"
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_paths_need_a_drive_or_a_share() {
+		// Relative paths spelled with backslashes are not links.
+		assert_eq!(link_action(r"src\main.rs"), None);
+		assert_eq!(link_action("C:"), None);
+		assert_eq!(link_action("C:foo"), None);
+		// A drive path that does not exist is still spelled out for copying.
+		for target in [r"C:\no\such\poopterm\file.txt", "C:/no/such/file.txt"] {
+			assert_eq!(
+				link_action(target),
+				Some(LinkAction::CopyPath(target.into())),
+				"{target}"
+			);
+		}
+	}
+
+	#[test]
+	fn pathext_entries_may_lack_their_dots_and_be_empty() {
+		assert!(pathext_contains("COM;EXE;BAT", "bat"));
+		assert!(pathext_contains(";.EXE;;", "exe"));
+		assert!(!pathext_contains(";;", "exe"));
+		assert!(!pathext_contains(".EXE", "exe2"));
+	}
+
+	#[test]
 	fn missing_files_and_plain_paths_are_copied() {
 		assert_eq!(
 			link_action("file:///no/such/file"),
