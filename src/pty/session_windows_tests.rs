@@ -209,19 +209,23 @@ fn session_with(
 	.unwrap()
 }
 
-/// Waits up to thirty seconds for the terminal to satisfy `ready`.
+/// Waits up to ninety seconds for the terminal to satisfy `ready`.
 fn wait_until(session: &Session, what: &str, mut ready: impl FnMut(&Term) -> bool) {
 	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
 	loop {
 		if ready(&session.term()) {
 			return;
 		}
-		assert!(std::time::Instant::now() < deadline, "never saw {what}");
+		assert!(
+			std::time::Instant::now() < deadline,
+			"never saw {what}: {:?}",
+			term_text(&session.term())
+		);
 		thread::sleep(std::time::Duration::from_millis(20));
 	}
 }
 
-/// Waits up to thirty seconds for the session's screen to contain `needle`.
+/// Waits up to ninety seconds for the session's screen to contain `needle`.
 pub(super) fn wait_for(session: &Session, needle: &str) -> String {
 	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
 	loop {

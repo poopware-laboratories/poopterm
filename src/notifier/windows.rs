@@ -62,10 +62,14 @@ pub(crate) struct Windows {
 
 impl Windows {
 	pub(crate) fn new(report: Report) -> Self {
+		Self::with_shell(report, true)
+	}
+
+	fn with_shell(report: Report, shell: bool) -> Self {
 		let (commands, queue) = mpsc::channel();
 		let thread = thread::Builder::new()
 			.name("notifications".into())
-			.spawn(move || pump(queue, report))
+			.spawn(move || pump(queue, report, shell))
 			.ok();
 		Self { commands, thread }
 	}
@@ -100,11 +104,14 @@ struct State {
 	/// The next icon id; ids are reused only after `u32` notifications.
 	next_id: u32,
 	icon: Handle,
+	/// Whether the real notification area is driven: tests drive their own
+	/// events and keep the shell out of the picture.
+	shell: bool,
 }
 
 /// Creates the hidden window and its icon, then pumps its messages until a
 /// `Quit` destroys it.
-fn pump(queue: mpsc::Receiver<Command>, report: Report) {
+fn pump(queue: mpsc::Receiver<Command>, report: Report, shell: bool) {
 	let class_name = wide("PooptermNotification");
 	// SAFETY: asks the module of this executable; it has one.
 	let instance = unsafe { GetModuleHandleW(ptr::null()) };
@@ -153,6 +160,7 @@ fn pump(queue: mpsc::Receiver<Command>, report: Report) {
 		commands: queue,
 		next_id: 1,
 		icon,
+		shell,
 	}));
 	// SAFETY: the state lives until it is taken back below, after the window
 	// is destroyed; the window is ours.
@@ -232,18 +240,24 @@ fn handle_commands(state: &mut State, window: Handle) {
 			Command::Show { key, notification } => {
 				let id = state.next_id;
 				state.next_id = state.next_id.wrapping_add(1).max(1);
-				show_balloon(window, id, &notification, state.icon);
+				if state.shell {
+					show_balloon(window, id, &notification, state.icon);
+				}
 				state.shown.push((id, key));
 			}
 			Command::Close(key) => {
 				if let Some(index) = state.shown.iter().position(|(_, shown)| *shown == key) {
 					let (id, _) = state.shown.remove(index);
-					delete_icon(window, id);
+					if state.shell {
+						delete_icon(window, id);
+					}
 				}
 			}
 			Command::Quit => {
 				for (id, _) in state.shown.drain(..) {
-					delete_icon(window, id);
+					if state.shell {
+						delete_icon(window, id);
+					}
 				}
 				// SAFETY: destroys the window this thread made; WM_DESTROY
 				// ends the message loop.
@@ -257,7 +271,9 @@ fn handle_commands(state: &mut State, window: Handle) {
 /// Removes `id`'s icon and returns the key it named, if it was shown.
 fn take_balloon(state: &mut State, window: Handle, id: u32) -> Option<u64> {
 	let key = take_shown(&mut state.shown, id)?;
-	delete_icon(window, id);
+	if state.shell {
+		delete_icon(window, id);
+	}
 	Some(key)
 }
 
@@ -623,9 +639,12 @@ mod tests {
 	impl Tester {
 		fn new() -> Self {
 			let (send, events) = mpsc::channel();
-			let notifier = Windows::new(Box::new(move |key, event| {
-				let _ = send.send((key, event));
-			}));
+			let notifier = Windows::with_shell(
+				Box::new(move |key, event| {
+					let _ = send.send((key, event));
+				}),
+				false,
+			);
 			let window = hidden_window();
 			Self {
 				notifier,
@@ -742,6 +761,7 @@ mod tests {
 			commands: queue,
 			next_id: 1,
 			icon: ptr::null_mut(),
+			shell: false,
 		};
 		for key in [51, 52] {
 			send
@@ -782,6 +802,7 @@ mod tests {
 			commands: queue,
 			next_id: 1,
 			icon: ptr::null_mut(),
+			shell: false,
 		};
 		for key in [101, 102, 103] {
 			send
@@ -808,6 +829,7 @@ mod tests {
 			commands: queue,
 			next_id: u32::MAX,
 			icon: ptr::null_mut(),
+			shell: false,
 		};
 		for key in [61, 62] {
 			send
