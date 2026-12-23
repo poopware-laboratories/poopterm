@@ -50,3 +50,32 @@ fn the_view_is_shared_and_keeps_the_file_alive() {
 	let thread = std::thread::spawn(move || second.len());
 	assert_eq!(thread.join().unwrap(), 12);
 }
+
+#[test]
+fn a_path_outside_ascii_maps_the_same_file() {
+	let path = scratch("fonte-é-日本語.bin", b"unicode path");
+	let mapped = Mapped::open(&path).unwrap();
+	assert_eq!(&*mapped, b"unicode path");
+	drop(mapped);
+	std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn many_threads_read_the_same_view() {
+	let path = scratch("threads.bin", b"0123456789");
+	let mapped = std::sync::Arc::new(Mapped::open(&path).unwrap());
+	let readers: Vec<_> = (0..4)
+		.map(|_| {
+			let mapped = std::sync::Arc::clone(&mapped);
+			std::thread::spawn(move || mapped.iter().map(|&byte| byte as u32).sum::<u32>())
+		})
+		.collect();
+	for reader in readers {
+		assert_eq!(
+			reader.join().unwrap(),
+			(b'0'..=b'9').map(u32::from).sum::<u32>()
+		);
+	}
+	drop(mapped);
+	std::fs::remove_file(path).unwrap();
+}
