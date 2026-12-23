@@ -315,6 +315,77 @@ fn the_child_sees_the_size_the_console_was_resized_to() {
 }
 
 #[test]
+fn a_resize_while_the_program_runs_reaches_it() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg(concat!(
+			"'W=' + [Console]::WindowWidth; ",
+			"Start-Sleep -Milliseconds 1500; ",
+			"'W2=' + [Console]::WindowWidth"
+		));
+	let mut child = spawn(&command, &pair).unwrap();
+	let mut reader = pair.reader().unwrap();
+	let mut buffer = [0u8; 4096];
+	let mut seen = Vec::new();
+	while !String::from_utf8_lossy(&seen).contains("W=80") {
+		let read = reader.read(&mut buffer).unwrap();
+		assert!(read > 0, "the program ended before it printed its size");
+		seen.extend_from_slice(&buffer[..read]);
+	}
+	set_size(&pair.master, WindowSize::of(132, 43, (0, 0))).unwrap();
+	let mut rest = String::new();
+	reader.read_to_string(&mut rest).unwrap();
+	child.wait().unwrap();
+	assert!(rest.contains("W2=132"), "{rest:?}");
+}
+
+#[test]
+fn the_child_has_console_modes_to_read_and_set() {
+	// A real console for the child means the standard handles answer
+	// GetConsoleMode: input with the console's own flags, output with the
+	// processed-output bit that lets programs write VT text.
+	let script = concat!(
+		"$src = @'\n",
+		"using System;\n",
+		"using System.Runtime.InteropServices;\n",
+		"public static class PooptermConsole {\n",
+		"  [DllImport(\"kernel32.dll\")] static extern IntPtr GetStdHandle(int n);\n",
+		"  [DllImport(\"kernel32.dll\")] static extern bool GetConsoleMode(IntPtr h, out uint m);\n",
+		"  public static string Out() { uint m; bool ok = GetConsoleMode(GetStdHandle(-11), out m); return ok + \":\" + m; }\n",
+		"  public static string In() { uint m; bool ok = GetConsoleMode(GetStdHandle(-10), out m); return ok + \":\" + m; }\n",
+		"}\n",
+		"'@\n",
+		"Add-Type -TypeDefinition $src\n",
+		"'OUT=' + [PooptermConsole]::Out(); 'IN=' + [PooptermConsole]::In()\n",
+	);
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let command = Command::new("powershell.exe")
+		.arg("-NoProfile")
+		.arg("-NonInteractive")
+		.arg("-Command")
+		.arg(script);
+	let (exit, output) = run(&mut pair, &command);
+	assert_eq!(exit, Exit::Code(0));
+	assert!(output.contains("OUT=True:"), "{output:?}");
+	assert!(output.contains("IN=True:"), "{output:?}");
+	let processed = |prefix: &str| -> u32 {
+		let at = output.find(prefix).unwrap() + prefix.len();
+		let digits: String = output[at..]
+			.chars()
+			.take_while(char::is_ascii_digit)
+			.collect();
+		digits
+			.parse()
+			.unwrap_or_else(|_| panic!("no mode after {prefix:?}: {:?}", &output[at..]))
+	};
+	assert_eq!(processed("OUT=True:") & 1, 1, "processed output is on");
+	assert_eq!(processed("IN=True:") & 1, 1, "processed input is on");
+}
+
+#[test]
 fn a_program_that_does_not_exist_fails_to_start() {
 	let pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
 	let command = Command::new("poopterm-no-such-program.exe");
@@ -434,5 +505,26 @@ fn a_program_running_in_the_shell_becomes_the_foreground() {
 	let shell = foreground(&pair.master).unwrap();
 	let running = foreground_other_than(&pair.master, shell);
 	assert_ne!(running, shell, "ping should descend from the shell");
+	child.hang_up().unwrap();
+}
+
+#[test]
+fn the_shell_is_the_foreground_again_after_the_program_ends() {
+	let mut pair = open(WindowSize::of(80, 24, (0, 0))).unwrap();
+	let child = spawn(&Command::new("cmd.exe"), &pair).unwrap();
+	let shell = foreground(&pair.master).unwrap();
+	let mut writer = pair.writer().unwrap();
+	writer.write_all(b"ping -n 2 127.0.0.1\r\n").unwrap();
+	let running = foreground_other_than(&pair.master, shell);
+	assert_ne!(running, shell, "ping should be the foreground");
+	let mut found = running;
+	for _ in 0..200 {
+		if found == shell {
+			break;
+		}
+		std::thread::sleep(std::time::Duration::from_millis(20));
+		found = foreground(&pair.master).unwrap();
+	}
+	assert_eq!(found, shell, "the shell takes the foreground back");
 	child.hang_up().unwrap();
 }
