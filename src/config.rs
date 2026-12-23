@@ -561,6 +561,19 @@ mod tests {
 		);
 	}
 
+	#[test]
+	fn off_ios_the_config_override_is_used_exactly_as_given() {
+		let path = PathBuf::from("/custom/config.toml");
+		assert_eq!(
+			config_override(Some(path.clone()), Some(Path::new("/home/me")), false),
+			Some(path)
+		);
+		assert_eq!(
+			config_override(None, Some(Path::new("/home/me")), false),
+			None
+		);
+	}
+
 	#[cfg(unix)]
 	#[test]
 	fn ios_only_uses_config_overrides_inside_its_container() {
@@ -678,6 +691,40 @@ mod tests {
 		assert_eq!(
 			windows_dir("LOCALAPPDATA", "poopterm-state", known, |_| None),
 			Some(PathBuf::from(r"C:\Users\me\AppData\Local\poopterm-state"))
+		);
+	}
+
+	#[test]
+	fn a_relative_environment_base_is_kept_as_given() {
+		// Only empty values are rejected; nothing resolves or drops the rest.
+		let none = || None;
+		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from("relative"));
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm", none, env),
+			Some(PathBuf::from("relative").join("poopterm"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_trailing_separator_on_the_environment_base_does_not_double() {
+		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from(r"C:\Local\"));
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm", || None, env),
+			Some(PathBuf::from(r"C:\Local\poopterm"))
+		);
+	}
+
+	#[test]
+	fn an_empty_known_folder_and_an_empty_variable_name_nothing() {
+		assert_eq!(
+			windows_dir(
+				"APPDATA",
+				"poopterm",
+				|| Some(PathBuf::new()),
+				|_| Some(OsString::new())
+			),
+			None
 		);
 	}
 

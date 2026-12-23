@@ -432,6 +432,42 @@ mod tests {
 
 	#[cfg(windows)]
 	#[test]
+	fn windows_font_directories_join_without_doubling_a_trailing_separator() {
+		assert_eq!(
+			windows_font_roots(Some(r"C:\Windows\".into()), Some(r"C:\Local\".into())),
+			[
+				PathBuf::from(r"C:\Windows\Fonts"),
+				PathBuf::from(r"C:\Local\Microsoft\Windows\Fonts"),
+			]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_user_font_directory_stands_alone_without_the_system_one() {
+		assert_eq!(
+			windows_font_roots(None, Some(r"C:\Users\me\AppData\Local".into())),
+			[PathBuf::from(
+				r"C:\Users\me\AppData\Local\Microsoft\Windows\Fonts"
+			)]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn relative_font_directories_are_kept_as_given() {
+		// Only empty values are dropped; nothing resolves or rejects the rest.
+		assert_eq!(
+			windows_font_roots(Some("win".into()), Some("local".into())),
+			[
+				PathBuf::from(r"win\Fonts"),
+				PathBuf::from(r"local\Microsoft\Windows\Fonts"),
+			]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
 	fn windows_font_directories_ignore_the_xdg_roots() {
 		let given = font_roots(
 			Some(r"C:\Users\me".into()),
