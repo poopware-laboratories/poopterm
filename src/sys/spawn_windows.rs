@@ -302,11 +302,16 @@ fn block_entries(vars: &[(OsString, OsString)]) -> Vec<&(OsString, OsString)> {
 	entries
 }
 
-/// `command`'s environment as the NUL-separated, double-NUL-terminated block
-/// `CreateProcessW` takes with `CREATE_UNICODE_ENVIRONMENT`.
+/// `command`'s environment as the block `CreateProcessW` takes.
 fn environment_block(command: &Command) -> Vec<u16> {
+	encode_environment(&command.environment())
+}
+
+/// `vars` as the NUL-separated, double-NUL-terminated block
+/// `CreateProcessW` takes with `CREATE_UNICODE_ENVIRONMENT`.
+fn encode_environment(vars: &[(OsString, OsString)]) -> Vec<u16> {
 	let mut block = Vec::new();
-	for (name, value) in block_entries(&command.environment()) {
+	for (name, value) in block_entries(vars) {
 		block.extend(name.encode_wide());
 		block.push(b'=' as u16);
 		block.extend(value.encode_wide());
@@ -467,6 +472,31 @@ mod tests {
 	}
 
 	#[test]
+	fn a_leading_equals_keeps_the_rest_of_the_name_whole() {
+		let vars = pairs(&[
+			("=C:", r"C:\"),
+			("=A:", r"A:\"),
+			("=A=B", "kept"),
+			("A=B", "dropped"),
+		]);
+		let names: Vec<&str> = block_entries(&vars)
+			.iter()
+			.map(|(name, _)| name.to_str().unwrap())
+			.collect();
+		assert_eq!(names, ["=A:", "=A=B", "=C:"]);
+	}
+
+	#[test]
+	fn sorting_equal_names_keeps_all_of_them_in_input_order() {
+		let vars = pairs(&[("b", "1"), ("A", "2"), ("a", "3"), ("B", "4"), ("a", "5")]);
+		let values: Vec<&str> = block_entries(&vars)
+			.iter()
+			.map(|(_, value)| value.to_str().unwrap())
+			.collect();
+		assert_eq!(values, ["2", "3", "5", "1", "4"]);
+	}
+
+	#[test]
 	fn entries_drop_empty_and_embedded_equals_names() {
 		let vars = pairs(&[("", "x"), ("A=B", "y"), ("GOOD", "z"), ("=D:", r"D:\")]);
 		let kept: Vec<(OsString, OsString)> = block_entries(&vars)
@@ -497,6 +527,26 @@ mod tests {
 	fn wide_strings_end_with_a_nul() {
 		let wide = wide(OsStr::new("café")).unwrap();
 		assert_eq!(wide, [b'c' as u16, b'a' as u16, b'f' as u16, 0xE9, 0]);
+	}
+
+	#[test]
+	fn an_empty_wide_string_is_only_its_terminator() {
+		assert_eq!(wide(OsStr::new("")).unwrap(), [0]);
+	}
+
+	#[test]
+	fn a_nul_is_refused_at_any_position_as_invalid_input() {
+		let leading = OsString::from_wide(&[0, b'a' as u16]);
+		assert_eq!(
+			wide(&leading).unwrap_err().kind(),
+			io::ErrorKind::InvalidInput
+		);
+	}
+
+	#[test]
+	fn wide_keeps_units_that_are_not_unicode() {
+		let name = OsString::from_wide(&[0xD800, b'x' as u16]);
+		assert_eq!(wide(&name).unwrap(), [0xD800, b'x' as u16, 0]);
 	}
 
 	/// `CommandLineToArgvW`'s reading of a command line, argument by
@@ -596,6 +646,97 @@ mod tests {
 		assert_eq!(quoted(r"C:\Windows"), "C:\\Windows ");
 	}
 
+	/// Expected command lines derived by hand from `CommandLineToArgvW`'s
+	/// documented algorithm, not from our writer.
+	#[test]
+	fn quoting_matches_hand_derived_command_lines() {
+		let cases = [
+			("", "\"\" "),
+			("plain", "plain "),
+			("a b", r#""a b" "#),
+			("a\tb", "\"a\tb\" "),
+			("\t", "\"\t\" "),
+			("a\"b", r#""a\"b" "#),
+			("a\\", r#"a\ "#),
+			("a\\\\", r#"a\\ "#),
+			("a b\\", r#""a b\\" "#),
+			("a b\\\\", r#""a b\\\\" "#),
+			("\\", r#"\ "#),
+			("\"", r#""\"" "#),
+			("a\\ b", r#""a\ b" "#),
+			("a\\\\\"b", r#""a\\\\\"b" "#),
+			(r"C:\Windows", r#"C:\Windows "#),
+			("a\\b", r#"a\b "#),
+			("café ☕", "\"café ☕\" "),
+		];
+		for (arg, expected) in cases {
+			assert_eq!(quoted(arg), expected, "{arg:?}");
+		}
+	}
+
+	/// Every argument up to four units of the awkward alphabet: the parser
+	/// oracle must read back exactly what the writer quoted.
+	#[test]
+	fn every_short_argument_round_trips_through_the_parser() {
+		let alphabet = ['a', ' ', '\t', '\\', '"'];
+		for length in 0..=4 {
+			for mut n in 0..alphabet.len().pow(length as u32) {
+				let mut arg = String::new();
+				for _ in 0..length {
+					arg.push(alphabet[n % alphabet.len()]);
+					n /= alphabet.len();
+				}
+				let line = quoted(&arg);
+				assert_eq!(split(&line), [arg.clone()], "{arg:?} quoted as {line:?}");
+			}
+		}
+	}
+
+	#[test]
+	fn every_pair_of_awkward_arguments_keeps_its_boundary() {
+		let args = [
+			"",
+			"a",
+			"a b",
+			"a\\",
+			"\\",
+			"\"",
+			"a\\\"b",
+			"\\\"",
+			"café 🦀",
+		];
+		for first in args {
+			for second in args {
+				let mut line = Vec::new();
+				push_arg(&mut line, OsStr::new(first));
+				push_arg(&mut line, OsStr::new(second));
+				assert_eq!(
+					split(&text(&line)),
+					[first, second],
+					"{first:?} then {second:?}"
+				);
+			}
+		}
+	}
+
+	/// `OsStr` on Windows is UTF-16: units that are not Unicode (a lone
+	/// surrogate) pass through, and quoting counts them like any other unit.
+	#[test]
+	fn non_unicode_arguments_are_quoted_by_their_wide_units() {
+		let lone = OsString::from_wide(&[0xD800]);
+		let mut line = Vec::new();
+		push_arg(&mut line, &lone);
+		assert_eq!(line, [0xD800, b' ' as u16]);
+
+		let spaced = OsString::from_wide(&[0xD800, b' ' as u16]);
+		line.clear();
+		push_arg(&mut line, &spaced);
+		assert_eq!(
+			line,
+			[b'"' as u16, 0xD800, b' ' as u16, b'"' as u16, b' ' as u16]
+		);
+	}
+
 	#[test]
 	fn a_command_keeps_its_program_arguments_environment_and_directory() {
 		let command = Command::new("cmd.exe")
@@ -611,6 +752,26 @@ mod tests {
 	}
 
 	#[test]
+	fn a_new_command_starts_with_no_arguments_environment_or_directory() {
+		let command = Command::new("cmd.exe");
+		assert!(command.args.is_empty());
+		assert!(command.env.is_empty());
+		assert!(command.cwd.is_none());
+	}
+
+	#[test]
+	fn a_command_environment_has_one_path_under_its_override_spelling() {
+		let command = Command::new("cmd.exe").env("Path", "overridden");
+		let environment = command.environment();
+		let paths: Vec<&(OsString, OsString)> = environment
+			.iter()
+			.filter(|(name, _)| same_name(name, OsStr::new("PATH")))
+			.collect();
+		assert_eq!(paths.len(), 1);
+		assert_eq!(paths[0].1, OsString::from("overridden"));
+	}
+
+	#[test]
 	fn later_overrides_replace_earlier_ones_and_keep_their_order() {
 		let merged = merge_environment(
 			pairs(&[("One", "1"), ("Two", "2"), ("THREE", "3")]),
@@ -620,11 +781,55 @@ mod tests {
 	}
 
 	#[test]
+	fn an_override_replaces_every_spelling_of_its_name() {
+		let merged = merge_environment(
+			pairs(&[("PATH", "a"), ("Path", "b"), ("path", "c"), ("KEEP", "k")]),
+			&pairs(&[("pAtH", "new")]),
+		);
+		assert_eq!(merged, pairs(&[("KEEP", "k"), ("pAtH", "new")]));
+	}
+
+	#[test]
+	fn a_repeated_override_replaces_the_earlier_override_too() {
+		let merged = merge_environment(
+			pairs(&[("A", "inherited"), ("B", "b")]),
+			&pairs(&[("A", "first"), ("B", "over"), ("a", "second")]),
+		);
+		assert_eq!(merged, pairs(&[("B", "over"), ("a", "second")]));
+	}
+
+	#[test]
+	fn a_non_unicode_name_is_replaced_only_by_the_same_units() {
+		let lone = OsString::from_wide(&[0xD800]);
+		let other = OsString::from_wide(&[0xD801]);
+		let merged = merge_environment(
+			vec![
+				(lone.clone(), OsString::from("old")),
+				(other.clone(), OsString::from("other")),
+			],
+			&[(lone.clone(), OsString::from("new"))],
+		);
+		assert_eq!(
+			merged,
+			vec![
+				(other, OsString::from("other")),
+				(lone, OsString::from("new"))
+			]
+		);
+	}
+
+	#[test]
 	fn names_that_are_not_unicode_compare_exactly() {
 		let lone = OsString::from_wide(&[0xD800]);
 		let other = OsString::from_wide(&[0xDC00]);
 		assert!(same_name(&lone, &lone.clone()));
 		assert!(!same_name(&lone, &other));
+	}
+
+	#[test]
+	fn a_lossy_lookalike_is_not_the_same_name() {
+		let lone = OsString::from_wide(&[0xD800]);
+		assert!(!same_name(&lone, OsStr::new("\u{FFFD}")));
 	}
 
 	#[test]
@@ -671,9 +876,31 @@ mod tests {
 	}
 
 	#[test]
+	fn the_encoded_block_is_the_sorted_entries_with_their_values_whole() {
+		let vars = vec![
+			(OsString::from("B"), OsString::from("2")),
+			(OsString::from("=C:"), OsString::from(r"C:\work")),
+			(OsString::from("A"), OsString::from("café 🦀")),
+			(OsString::from("A=B"), OsString::from("dropped")),
+			(OsString::new(), OsString::from("dropped")),
+		];
+		let expected: Vec<u16> = "=C:=C:\\work\0A=café 🦀\0B=2\0\0".encode_utf16().collect();
+		assert_eq!(encode_environment(&vars), expected);
+	}
+
+	#[test]
 	fn fatal_status_codes_are_signals_even_at_the_boundary() {
 		assert_eq!(exit_of(0x8000_0000), Exit::Signal(6));
 		assert_eq!(exit_of(0xC000_0006), Exit::Signal(6));
 		assert_eq!(exit_of(0x4000_0000), Exit::Code(0x4000_0000u32 as i32));
+	}
+
+	#[test]
+	fn codes_next_to_the_named_ones_classify_by_severity() {
+		assert_eq!(exit_of(0x8000_0001), Exit::Signal(6));
+		assert_eq!(exit_of(0xFFFF_FFFF), Exit::Signal(6));
+		assert_eq!(exit_of(0xC000_0004), Exit::Signal(6));
+		assert_eq!(exit_of(0xC000_0096), Exit::Signal(4));
+		assert_eq!(exit_of(0xC000_00FE), Exit::Signal(6));
 	}
 }
