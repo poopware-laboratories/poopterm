@@ -2,12 +2,14 @@
 
 Status: **in progress, unreleased.** The port is implemented (workstreams
 1–11 below), is not merged, and has not been verified on a clean
-`windows-latest` runner with a real window. Until then it should be read
-as a review branch, not a supported platform: the Vulkan path is opt-in
-(`renderer = "gpu"`), `Auto` stays on the software renderer there, and the
-ConPTY behaviour listed under "Known gaps" is not closed. The plan was
-workstream-per-pull-request; the review branch is being split back into
-those slices, each with its own tests and `pr_check.py` pass.
+`windows-latest` runner. It has been run with a real window on one Windows
+machine, through both the software presenter and the Vulkan renderer (an
+NVIDIA device), but that is one machine, not a CI matrix. Until then it
+should be read as a review branch, not a supported platform: the Vulkan
+path is opt-in (`renderer = "gpu"`), `Auto` stays on the software renderer
+there, and the ConPTY behaviour listed under "Known gaps" is not closed.
+The plan was workstream-per-pull-request; the review branch is being split
+back into those slices, each with its own tests and `pr_check.py` pass.
 
 ## The shape of the port
 
@@ -151,8 +153,9 @@ The PTY tests run against a real ConPTY, next to the POSIX ones:
 - **Notifications are balloons.** Title, body and urgency reach the
   notification area, and a click focuses the session, but the balloon has
   no buttons, icons or expiry of its own, and the app name is the icon's.
-- **The GPU path is unverified.** `renderer = "gpu"` is opt-in; tests that
-  require a real Vulkan device are skipped/fail on hosts with no device.
+- **The GPU path is verified on one machine only.** `renderer = "gpu"` is
+  opt-in; it drew the real window on an NVIDIA machine, while
+  `windows-latest` has no GPU, so CI only checks that it builds.
 
 ## Non-goals for the first port
 
