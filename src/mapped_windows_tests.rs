@@ -130,3 +130,63 @@ fn a_write_through_the_file_is_seen_by_the_view() {
 	assert_eq!(&*mapped, b"changed now!");
 	std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn two_mappings_of_different_files_keep_their_own_bytes() {
+	let short = scratch("short.bin", b"short font");
+	let long = scratch("long.bin", b"a much longer font file");
+	let first = Mapped::open(&short).unwrap();
+	let second = Mapped::open(&long).unwrap();
+	// Each view has its own file's length, not the other's.
+	assert_eq!(
+		(first.len(), second.len()),
+		(b"short font".len(), b"a much longer font file".len())
+	);
+	assert_eq!(&*first, b"short font");
+	assert_eq!(&*second, b"a much longer font file");
+	std::fs::remove_file(short).unwrap();
+	std::fs::remove_file(long).unwrap();
+}
+
+#[test]
+fn a_mapping_keeps_its_length_when_the_file_grows_after_it() {
+	let original = b"mapped bytes";
+	let path = scratch("grows.bin", original);
+	let mapped = Mapped::open(&path).unwrap();
+	// Another handle appends: the file on disk is now longer...
+	let mut file = std::fs::OpenOptions::new()
+		.append(true)
+		.open(&path)
+		.unwrap();
+	std::io::Write::write_all(&mut file, b" written later").unwrap();
+	drop(file);
+	assert_eq!(
+		std::fs::metadata(&path).unwrap().len(),
+		(original.len() + b" written later".len()) as u64
+	);
+	// ...but the section was made at the old size: the view still ends
+	// there, with its bytes unchanged.
+	assert_eq!(mapped.len(), original.len());
+	assert_eq!(&*mapped, original);
+	std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_mapping_keeps_reading_after_its_directory_is_renamed() {
+	let dir = std::env::temp_dir().join(format!("poopterm-mapped-renamed-{}", std::process::id()));
+	let moved = std::env::temp_dir().join(format!("poopterm-mapped-moved-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&dir);
+	let _ = std::fs::remove_dir_all(&moved);
+	std::fs::create_dir_all(&dir).unwrap();
+	let path = dir.join("font.bin");
+	std::fs::write(&path, b"kept through a rename").unwrap();
+	let mapped = Mapped::open(&path).unwrap();
+	// The view names the file itself, not its path: the directory can move.
+	std::fs::rename(&dir, &moved).unwrap();
+	assert_eq!(&*mapped, b"kept through a rename");
+	assert_eq!(
+		std::fs::read(moved.join("font.bin")).unwrap(),
+		b"kept through a rename"
+	);
+	std::fs::remove_dir_all(&moved).unwrap();
+}

@@ -324,6 +324,20 @@ mod tests {
 	}
 
 	#[test]
+	fn a_text_that_is_only_a_nul_reads_back_empty() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		// The first NUL is the terminator, so a block holding nothing else
+		// is empty text, as an empty write is.
+		if with_retries(|| write("\0")).is_some() {
+			assert_eq!(with_retries(read).as_deref(), Some(""));
+		}
+		restore(&previous);
+	}
+
+	#[test]
 	fn a_multiline_selection_round_trips_exactly() {
 		let _clipboard = clipboard_tests();
 		let Some(previous) = with_retries(read) else {
@@ -336,6 +350,21 @@ mod tests {
 			return;
 		}
 		assert_eq!(with_retries(read).as_deref(), Some(selection));
+		restore(&previous);
+	}
+
+	#[test]
+	fn mixed_line_endings_round_trip_exactly() {
+		let _clipboard = clipboard_tests();
+		let Some(previous) = with_retries(read) else {
+			return;
+		};
+		// CF_UNICODETEXT is not converted like CF_TEXT: a lone LF or CR stays
+		// as written, next to CRLF and blank lines.
+		let text = "crlf\r\nlf\ncr\r\n\r\nlast line\n";
+		if with_retries(|| write(text)).is_some() {
+			assert_eq!(with_retries(read).as_deref(), Some(text));
+		}
 		restore(&previous);
 	}
 
