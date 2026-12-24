@@ -17,7 +17,10 @@ const ROLE: &str = "POOPTERM_TEST_CONSOLE_ROLE";
 #[test]
 fn the_windowed_program() {
 	match std::env::var(ROLE).as_deref() {
-		Ok("attach") => println!("attached={} marker-out", attach_to_parent()),
+		Ok("attach") => {
+			println!("attached={} marker-out", attach_to_parent());
+			eprintln!("marker-err");
+		}
 		Ok("silent") => println!("marker-out"),
 		_ => {}
 	}
@@ -37,10 +40,10 @@ fn windowed_copy(to: &Path) {
 }
 
 /// What a console shows, and `out.txt` holds, after a batch file started the
-/// windowed program as `role` with `redirect`. A batch file waits for it,
+/// windowed program as `role` with `redirect`, for the test `name`. A batch file waits for it,
 /// which a prompt does not.
-fn shown(role: &str, redirect: &str) -> (String, String) {
-	let dir = Scratch::new("console", role);
+fn shown(name: &str, role: &str, redirect: &str) -> (String, String) {
+	let dir = Scratch::new("console", name);
 	windowed_copy(&dir.join("windowed.exe"));
 	let script = format!(
 		"@set {ROLE}={role}\r\n@cd /d \"%~dp0\"\r\n@windowed.exe --exact \
@@ -61,20 +64,45 @@ fn shown(role: &str, redirect: &str) -> (String, String) {
 
 #[test]
 fn a_windowed_program_prints_on_the_console_it_was_started_from() {
-	let (screen, _) = shown("attach", "");
+	let (screen, _) = shown("prompt", "attach", "");
 	assert!(screen.contains("attached=true marker-out"), "{screen:?}");
+	assert!(screen.contains("marker-err"), "{screen:?}");
 }
 
 #[test]
 fn without_attaching_its_output_is_lost() {
 	// Why the call exists; if this fails, Windows no longer needs it.
-	let (screen, _) = shown("silent", "");
+	let (screen, _) = shown("lost", "silent", "");
 	assert!(!screen.contains("marker-out"), "{screen:?}");
 }
 
 #[test]
 fn redirected_output_still_goes_to_the_file() {
-	let (screen, file) = shown("attach", "> out.txt");
+	let (screen, file) = shown("file", "attach", "> out.txt");
 	assert!(file.contains("marker-out"), "{file:?} {screen:?}");
 	assert!(!screen.contains("marker-out"), "{screen:?}");
+	// Only what was redirected: errors are still seen.
+	assert!(screen.contains("marker-err"), "{screen:?}");
+}
+
+#[test]
+fn redirected_errors_leave_the_output_on_the_console() {
+	let (screen, file) = shown("errors", "attach", "2> out.txt");
+	assert!(file.contains("marker-err"), "{file:?} {screen:?}");
+	assert!(!screen.contains("marker-err"), "{screen:?}");
+	assert!(screen.contains("marker-out"), "{screen:?}");
+}
+
+#[test]
+fn piped_output_reaches_the_next_program() {
+	let (screen, file) = shown("pipe", "attach", "| findstr marker-out > out.txt");
+	assert!(file.contains("marker-out"), "{file:?} {screen:?}");
+	assert!(!screen.contains("marker-out"), "{screen:?}");
+}
+
+#[test]
+fn discarded_output_stays_off_the_console() {
+	// NUL is a device, as a console is, but not one to print on.
+	let (screen, _) = shown("nul", "attach", "> NUL 2>&1");
+	assert!(!screen.contains("marker-"), "{screen:?}");
 }
