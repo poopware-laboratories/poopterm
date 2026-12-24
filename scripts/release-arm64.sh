@@ -35,7 +35,7 @@ if [[ $arm64 == yes ]]; then
   exit 0
 fi
 # Builds the package and tries it on Debian 13, so a broken one is never attached.
-bash scripts/package-deb-arm64.sh dist
+bash scripts/package-deb-container.sh arm64 dist
 deb="dist/poopterm_${version}-1_arm64.deb"
 if [[ ! -f "$deb" ]]; then
   echo "expected ${deb}, which the build did not make" >&2

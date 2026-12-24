@@ -457,26 +457,43 @@ jobs:
           test "$status" = 1
           grep -q 'needs an x86-64-v2 CPU.*lacks SSE4.2, POPCNT' refused.txt
 
+  # The amd64 package: built in a container with an older glibc than the
+  # runner's, so it installs on Debian 12, then installed and run on Debian
+  # 13. The PGO and BOLT build releases ship when the build itself changed.
   debian-package:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
+          # The merge commit and its first parent, for build-changed.sh.
+          fetch-depth: 2
 
-      - name: Install Linux and Debian packaging libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev dpkg-dev ncurses-bin
+      - name: See whether the full builds are needed
+        id: changed
+        shell: bash
+        run: sh scripts/build-changed.sh >> "$GITHUB_OUTPUT"
 
-      - name: Install nightly Rust
-        run: rustup toolchain install --profile minimal
+      - name: Build the package and try it on Debian 13
+        env:
+          BUILD: ${{ steps.changed.outputs.full == 'true' && 'dist' || 'release' }}
+        run: bash scripts/package-deb-container.sh amd64 "$BUILD"
 
-      - name: Build release binary
-        run: cargo build --release --locked
+      # dist falls back when BOLT or PGO fails; a release must not find out.
+      - name: Check the full build kept every optimization
+        if: steps.changed.outputs.full == 'true'
+        run: python3 scripts/pgo.py describe | grep 'profile-guided optimization and BOLT'
 
-      - name: Build Debian package
-        run: bash scripts/package-deb.sh
+      # For fedora-package, which packages it as releases do.
+      - name: Hand the binary to the Fedora job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: poopterm-linux-amd64
+          path: target/release/poopterm
+          if-no-files-found: error
+          retention-days: 1
 
       # For trying out a pull request's package; releases build their own.
       # Uploaded as the .deb itself, named after it, so it installs as is.
@@ -492,7 +509,7 @@ jobs:
   # container with the amd64 package's older glibc, then installed and run on
   # a clean Debian 13.
   debian-package-arm:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -501,7 +518,7 @@ jobs:
           persist-credentials: false
 
       - name: Build the arm64 package and try it on Debian 13
-        run: bash scripts/package-deb-arm64.sh
+        run: bash scripts/package-deb-container.sh arm64
 
       # For trying out a pull request's package; releases build their own.
       - name: Upload arm64 Debian package
@@ -539,10 +556,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Builds and installs the RPM on current Fedora. Releases package the
-  # Ubuntu-built PGO binary instead, whose older glibc Fedora also runs.
+  # Packages the Debian job's binary as an RPM, as releases do, and installs
+  # it on current Fedora, which also runs that binary's older glibc.
   fedora-package:
-    runs-on: ubuntu-latest
+    needs: [debian-package]
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     container: registry.fedoraproject.org/fedora:latest
     steps:
@@ -551,15 +569,18 @@ jobs:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
 
-      - name: Install Fedora packaging libraries and nightly Rust
-        run: |
-          dnf install -y gcc pkgconf-pkg-config libX11-devel libxkbcommon-devel wayland-devel rpm-build ncurses cpio python3 curl
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh
-          sh /tmp/rustup.sh -y --default-toolchain none --profile minimal
-          . "$HOME/.cargo/env" && rustup toolchain install --profile minimal
+      - name: Install Fedora packaging tools
+        run: dnf install -y rpm-build ncurses cpio python3
 
-      - name: Build release binary
-        run: . "$HOME/.cargo/env" && cargo build --release --locked
+      - name: Take the binary from the Debian job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: poopterm-linux-amd64
+          path: target/release
+
+      # Artifacts keep no file modes.
+      - name: Make the binary executable
+        run: chmod +x target/release/poopterm
 
       - name: Test the RPM packaging script
         run: python3 -m unittest tests.test_package_rpm
@@ -717,9 +738,10 @@ jobs:
     # security fix or after a missed week. The Apple jobs are here, not in
     # ci-passed, so a release still waits for them while a merge does not.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    # Builds the Debian and RPM packages after the version bump, on the same
-    # old glibc as the debian-package job.
-    runs-on: ubuntu-22.04
+    # Builds the Debian and RPM packages after the version bump, in the same
+    # container as the debian-package job. No caches: what ships is built
+    # from the tag and pinned downloads alone.
+    runs-on: ubuntu-26.04
     # The PGO build compiles three times and trains in between.
     timeout-minutes: 60
     permissions:
@@ -741,14 +763,10 @@ jobs:
           # main is protected; this write deploy key is the ruleset's only
           # bypass, so the release commits can land there.
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
-      - name: Install Linux, Debian and RPM packaging libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev dpkg-dev ncurses-bin rpm
-      - name: Install nightly Rust and its LLVM tools
-        # llvm-tools holds the llvm-profdata that matches rustc's LLVM.
-        run: |
-          rustup toolchain install --profile minimal
-          rustup component add llvm-tools
-      # Ubuntu 22.04 ships Python 3.10; the release scripts need tomllib (3.11).
+      # Rust and LLVM are installed in the container.
+      - name: Install RPM packaging tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ncurses-bin rpm
+      # The same Python as every other job; the release scripts need tomllib.
       - name: Install Python for the release scripts
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

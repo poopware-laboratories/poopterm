@@ -65,10 +65,10 @@ fi
 if [[ $deb == no || $rpm == no ]]; then
   # Package the release commit itself, so the packages and the binary in them carry
   # the new version; a failed build stops before the GitHub release exists.
-  # Releases ship the PGO build, bolted on Linux when llvm-bolt is
-  # installed, or a plain one if training fails.
-  bash scripts/pgo.sh dist
-  bash scripts/package-deb.sh
+  # Releases ship the PGO build laid out by BOLT, or what `pgo.py dist` falls
+  # back to. Built in a container for its older glibc, and tried on Debian
+  # 13; the RPM holds the same binary.
+  bash scripts/package-deb-container.sh amd64 dist
   bash scripts/package-rpm.sh
   shopt -s nullglob
   debs=(dist/poopterm_"${version}"-1_*.deb)
@@ -82,6 +82,10 @@ fi
 # since immutable releases refuse new assets after publication.
 if [[ $state == none ]]; then
   python3 -c 'from pathlib import Path; s=Path("CHANGELOG.md").read_text(); print("## " + s.split("\n## ", 2)[1])' > "$work/release-notes.md"
+  # How the x86-64 packages were optimized; notes without it still publish.
+  if built=$(python3 scripts/pgo.py describe); then
+    printf '\n### Build\n\n- x86-64 packages: %s\n' "$built" >> "$work/release-notes.md"
+  fi
   gh release create "v${version}" --draft --verify-tag --title "Poopterm ${version} \"${codename}\"" --notes-file "$work/release-notes.md"
 fi
 # The APT feed polls this release asset and republishes it from GitHub Pages.

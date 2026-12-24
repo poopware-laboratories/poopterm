@@ -1,15 +1,15 @@
 # Windows port
 
-Status: **in progress, unreleased.** The port is implemented (workstreams
-1–11 below), is not merged, and has not been verified on a clean
-`windows-latest` runner. It has been run with a real window on one Windows
-machine, through both the software presenter and the Vulkan renderer (an
-NVIDIA device), but that is one machine, not a CI matrix. Until then it
-should be read as a review branch, not a supported platform: the Vulkan
-path is opt-in (`renderer = "gpu"`), `Auto` stays on the software renderer
-there, and the ConPTY behaviour listed under "Known gaps" is not closed.
-The plan was workstream-per-pull-request; the review branch is being split
-back into those slices, each with its own tests and `pr_check.py` pass.
+Status: **supported, built from source.** The port is merged (workstreams
+1–11 below), and CI tests, lints and builds it on Windows for every pull
+request. There is no Windows package yet. The Vulkan path is opt-in
+(`renderer = "gpu"`) and has drawn a real window on one machine (an NVIDIA
+device); `Auto` stays on the software renderer there. What is still missing
+is under "Known gaps".
+
+For an optimized binary, `python scripts/pgo.py dist` makes a profile-guided
+build at `target\release\poopterm.exe` (after `rustup component add
+llvm-tools`); BOLT does not exist for Windows.
 
 ## The shape of the port
 
@@ -48,7 +48,7 @@ Each is one pull request, in this order; the later ones assume the earlier
 ones are green.
 
 1. **Build skeleton.** `#[cfg(windows)]` paths for the modules that are
-   POSIX-only today, stubs behind the `sys` contract, and a `windows-latest`
+   POSIX-only today, stubs behind the `sys` contract, and a Windows
    `cargo check` job in CI. No behavior yet; the job proves the core compiles.
 2. **`sys` contract.** Write down what the rest of the program asks the
    platform for, and make the POSIX backend satisfy it without changing
@@ -112,7 +112,7 @@ ones are green.
     only `renderer = "gpu"` (or `POOPTERM_RENDERER=gpu`) tries Vulkan,
     because the headless Vulkan tests are not a substitute for a real
     window and loader check.
-11. **CI and tests.** `windows-latest` runs `cargo test`, a release build and
+11. **CI and tests.** The Windows runner runs `cargo test`, a release build and
     `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D
     warnings`. The pure suites (`vt`, `inflate`, `fonts`, `width`, `parser`)
     must pass unchanged: they are the differential oracles. Tests that need
@@ -196,7 +196,7 @@ reach the desktop:
   no buttons, icons or expiry of its own, and the app name is the icon's.
 - **The GPU path is verified on one machine only.** `renderer = "gpu"` is
   opt-in; it drew the real window on an NVIDIA machine, while
-  `windows-latest` has no GPU, so CI only checks that it builds.
+  the Windows runner has no GPU, so CI only checks that it builds.
 
 ## Non-goals for the first port
 
@@ -214,7 +214,7 @@ reach the desktop:
 
 ## Acceptance
 
-- `cargo test` on `windows-latest` runs the pure suites and a real ConPTY
+- `cargo test` on the Windows runner runs the pure suites and a real ConPTY
   session, including resize, exit codes and Ctrl-C.
 - A window opens and draws the grid, images and chrome through the software
   renderer; a resize and a font change redraw correctly.
