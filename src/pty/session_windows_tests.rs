@@ -458,6 +458,9 @@ fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
 			})
 		})
 		.expect("the hooked prompt never appeared");
+	// Let PowerShell finish drawing the prompt before typing into its line
+	// editor; a busy runner can still be answering the console's queries.
+	thread::sleep(std::time::Duration::from_millis(250));
 	let marks = session.term().shell.markers.len();
 	// A command is marked as it starts and finishes, with its exit code.
 	session.write(b"cmd /d /c exit 3\r\n");
@@ -469,6 +472,7 @@ fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
 		term.shell.phase == Phase::Prompt && term.shell.markers.len() > marks
 	});
 	// Changing directory is reported back: OSC 7 names the new one.
+	thread::sleep(std::time::Duration::from_millis(250));
 	session.write(b"cd C:\\Windows\r\n");
 	wait_until(&session, "the new cwd", |term| {
 		term.cwd_generation > 0
