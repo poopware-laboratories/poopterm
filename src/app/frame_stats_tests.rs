@@ -358,6 +358,7 @@ mod recorder {
 		std::fs::remove_file(path).unwrap();
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_path_that_is_not_utf8_is_kept_byte_for_byte() {
 		use std::os::unix::ffi::OsStringExt;

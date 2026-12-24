@@ -172,7 +172,7 @@ fn the_fuzz_crate_uses_the_product_facade() {
 	assert!(product.contains("fuzzing = [\"dep:vte\"]"));
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn the_dbus_corpus_decodes_without_panicking() {
 	seeds("dbus", fuzzing::dbus_message);

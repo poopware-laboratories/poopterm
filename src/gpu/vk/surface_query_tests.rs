@@ -11,10 +11,12 @@ use super::{
 	surface_driver_tests::{WAYLAND, XLIB, gpu, present, surface, window_instance},
 	surface_types::RawSurface,
 	swapchain_plan::{
-		Capabilities, FIFO, MAILBOX, OPAQUE, PRE_MULTIPLIED, Plan, SRGB_NONLINEAR, SurfaceFormat, Unfit,
+		Capabilities, FIFO, FIFO_LATEST_READY, MAILBOX, OPAQUE, PRE_MULTIPLIED, Plan, SRGB_NONLINEAR,
+		SurfaceFormat, Unfit,
 	},
 	types::RawPhysicalDevice,
 };
+use crate::render::translucency::PER_PIXEL;
 use std::rc::Rc;
 
 pub(super) const BGRA: SurfaceFormat = SurfaceFormat {
@@ -157,7 +159,7 @@ fn a_mesa_wayland_surface_plans_mailbox_bgra_at_the_windows_size() {
 		images: 4,
 		transform: 1,
 		// A window drawn per pixel takes the pre-multiplied alpha offered.
-		alpha: PRE_MULTIPLIED,
+		alpha: if PER_PIXEL { PRE_MULTIPLIED } else { OPAQUE },
 	};
 	assert_eq!(made, Ok(expected));
 	let driver = finish();
@@ -195,10 +197,38 @@ fn what_the_driver_reports_reaches_the_plan() {
 		images: 2,
 		transform: 1,
 		// A window drawn per pixel takes the pre-multiplied alpha offered.
-		alpha: PRE_MULTIPLIED,
+		alpha: if PER_PIXEL { PRE_MULTIPLIED } else { OPAQUE },
 	};
 	assert_eq!(made, expected);
 	finish();
+}
+
+#[test]
+fn fifo_latest_ready_is_planned_only_when_the_device_was_made_able_to() {
+	// The surface lists the mode whether or not the device supports it;
+	// `plan` must not pick it without support, and must prefer it over
+	// plain FIFO when it has it.
+	let cases = [
+		(vec![FIFO_LATEST_READY], true, FIFO_LATEST_READY),
+		(vec![FIFO_LATEST_READY], false, FIFO),
+		(vec![FIFO_LATEST_READY, FIFO], false, FIFO),
+		(vec![FIFO_LATEST_READY, FIFO], true, FIFO_LATEST_READY),
+		(vec![FIFO_LATEST_READY, MAILBOX], true, MAILBOX),
+	];
+	for (modes, latest_ready, expected) in cases {
+		let mut driver = showing();
+		driver.present_modes = Some(modes.clone());
+		let instance = window_instance(install(driver), Platform::Wayland);
+		let made = surface(&instance, WAYLAND).unwrap();
+		let physical = instance.physical_devices().unwrap()[0];
+		let planned = made.plan(physical, [10, 10], latest_ready).unwrap();
+		assert_eq!(
+			planned.mode, expected,
+			"{modes:?}, latest_ready = {latest_ready}"
+		);
+		drop((made, instance));
+		finish();
+	}
 }
 
 #[test]
@@ -279,6 +309,44 @@ fn unfit_surfaces_read_as_why_the_gpu_is_not_used() {
 }
 
 #[test]
+fn every_plan_reads_the_surface_again_instead_of_reusing_the_last() {
+	// The window may have been resized or minimized since: the surface is
+	// asked anew for every plan.
+	let instance = window_instance(install(showing()), Platform::Wayland);
+	let made = surface(&instance, WAYLAND).unwrap();
+	let physical = instance.physical_devices().unwrap()[0];
+	let first = made.plan(physical, [10, 10], false).unwrap();
+	let second = made.plan(physical, [20, 30], false).unwrap();
+	assert_eq!((first.extent, second.extent), ([10, 10], [20, 30]));
+	drop((made, instance));
+	let driver = finish();
+	let one_plan = [
+		"vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
+		"vkGetPhysicalDeviceSurfaceFormatsKHR",
+		"vkGetPhysicalDeviceSurfaceFormatsKHR",
+		"vkGetPhysicalDeviceSurfacePresentModesKHR",
+		"vkGetPhysicalDeviceSurfacePresentModesKHR",
+	];
+	assert_eq!(driver.surface_queries, [one_plan, one_plan].concat());
+}
+
+#[test]
+fn a_surface_listing_no_formats_is_unfit_and_no_modes_falls_back_to_fifo() {
+	let mut driver = showing();
+	driver.surface_formats = Some(Vec::new());
+	let made = planned(driver, Platform::Wayland, [10, 10]);
+	assert_eq!(made, Err(Error::Unfit(Unfit::Format)));
+	finish();
+
+	let mut driver = showing();
+	driver.present_modes = Some(Vec::new());
+	let made = planned(driver, Platform::Wayland, [10, 10]).unwrap();
+	// FIFO is always supported, so a driver listing nothing still gets it.
+	assert_eq!(made.mode, FIFO);
+	finish();
+}
+
+#[test]
 fn the_fake_driver_reports_queries_on_surfaces_not_live() {
 	let instance: Rc<Instance> = window_instance(install(showing()), Platform::Headless);
 	let made: Surface = surface(&instance, Window::Headless).unwrap();
@@ -290,6 +358,26 @@ fn the_fake_driver_reports_queries_on_surfaces_not_live() {
 	let invalid = with(|driver| std::mem::take(&mut driver.invalid));
 	let rule = "vkGetPhysicalDeviceSurfaceCapabilitiesKHR on a surface not live";
 	assert_eq!(invalid, [rule]);
+	drop((made, instance));
+	finish();
+}
+
+#[test]
+fn a_win32_surface_plans_fifo_latest_ready_only_when_the_device_was_made_able_to() {
+	// The surface lists the mode whether or not the device supports it.
+	let mut driver = showing();
+	driver.instance_extensions = Some(vec!["VK_KHR_surface", "VK_KHR_win32_surface"]);
+	driver.present_modes = Some(vec![FIFO_LATEST_READY]);
+	let instance = window_instance(install(driver), Platform::Win32);
+	let window = Window::Win32 {
+		hinstance: 0x0040_0000,
+		hwnd: 0x0012_3456,
+	};
+	let made = surface(&instance, window).unwrap();
+	let physical = instance.physical_devices().unwrap()[0];
+	assert_eq!(made.plan(physical, [10, 10], false).unwrap().mode, FIFO);
+	let latest = made.plan(physical, [10, 10], true).unwrap();
+	assert_eq!(latest.mode, FIFO_LATEST_READY);
 	drop((made, instance));
 	finish();
 }

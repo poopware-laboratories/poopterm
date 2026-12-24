@@ -77,8 +77,8 @@ with `font_path` or `POOPTERM_FONT`.
   in the prompt reach the shell as SGR mouse reports instead, as fish 4 asks.
   kitty's `cmdline=` and `cmdline_url=` on `C` name the running command. Poopterm
   retains the latest 256 markers and shows the running command or exit status
-  in the status bar. Poopterm's own hooks for zsh, bash, fish and nushell load
-  automatically (see [Shell integration](configuration.md#shell-integration)). The hooks also emit
+  in the status bar. Poopterm's own hooks for zsh, bash, fish, nushell and
+  PowerShell load automatically (see [Shell integration](configuration.md#shell-integration)). The hooks also emit
   OSC 7 so BSD shells can report their working directory. Bash 4.4 or later
   reports the running command from its history, so commands history skips
   (`ignorespace`, `ignoredups`) show none.

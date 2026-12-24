@@ -2,10 +2,12 @@
 //! the cache file format, and face matching.
 use super::db::*;
 use super::sfnt::FaceInfo;
+#[cfg(unix)]
+use std::time::SystemTime;
 use std::{
 	fs,
 	path::{Path, PathBuf},
-	time::{Duration, SystemTime},
+	time::Duration,
 };
 
 const BUNDLED: &[u8] = include_bytes!("../../assets/font.ttf");
@@ -20,10 +22,19 @@ fn scratch(name: &str) -> PathBuf {
 
 /// Sets a directory's mtime, as adding a file a few seconds later would.
 /// File timestamps come from a coarse clock, so tests cannot rely on time
-/// passing between two writes.
+/// passing between two writes. Windows cannot open a directory to set its
+/// time, so there the clock has to pass instead.
+#[cfg(unix)]
 fn touch(dir: &Path, seconds: u64) {
 	let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + seconds);
 	fs::File::open(dir).unwrap().set_modified(time).unwrap();
+}
+
+#[cfg(windows)]
+fn touch(_dir: &Path, _seconds: u64) {
+	// NTFS timestamps move with every write, and their resolution is far
+	// finer than this.
+	std::thread::sleep(Duration::from_millis(20));
 }
 
 #[test]
@@ -256,6 +267,163 @@ fn the_cache_keeps_the_color_flag_apart_from_drawable() {
 	assert_eq!(decode(&text.replace("fonts 7", "fonts 5")), None);
 	// Version 6 recorded COLR emoji fonts as not color.
 	assert_eq!(decode(&text.replace("fonts 7", "fonts 6")), None);
+}
+
+#[test]
+fn an_empty_cache_is_just_the_header_and_end() {
+	let cache = Cache::default();
+	let text = encode(&cache);
+	assert_eq!(text, "poopterm-fonts 7\nend\n");
+	assert_eq!(decode(&text), Some(cache));
+}
+
+#[test]
+fn malformed_cache_records_are_refused() {
+	let good = "poopterm-fonts 7\nF\t1\t2\t/f.ttf\nf\t0\t400\t0\t1\t1\t0\t20-7e\tMono\tRegular\tMono\tMono\nend\n";
+	assert!(decode(good).is_some());
+	let bad = [
+		// An unknown record.
+		"poopterm-fonts 7\nX\t1\nend\n",
+		// No end marker.
+		"poopterm-fonts 7\nF\t1\t2\t/f.ttf\n",
+		// A face before its file.
+		"poopterm-fonts 7\nf\t0\t400\t0\t1\t1\t0\t20-7e\tMono\tRegular\tMono\tMono\nend\n",
+		// A broken escape.
+		"poopterm-fonts 7\nR\tbad\\qescape\nend\n",
+		// Numbers that are not numbers.
+		"poopterm-fonts 7\nD\tnow\t/dir\nend\n",
+		"poopterm-fonts 7\nF\t1\t2\t/f.ttf\nf\tx\t400\t0\t1\t1\t0\t20-7e\tMono\tRegular\tMono\tMono\nend\n",
+		"poopterm-fonts 7\nF\t1\tx\t/f.ttf\nend\n",
+		// Coverage that is not a range list, or refers to nothing yet.
+		"poopterm-fonts 7\nF\t1\t2\t/f.ttf\nf\t0\t400\t0\t1\t1\t0\tzz\tMono\tRegular\tMono\tMono\nend\n",
+		"poopterm-fonts 7\nF\t1\t2\t/f.ttf\nf\t0\t400\t0\t1\t1\t0\t=0\tMono\tRegular\tMono\tMono\nend\n",
+		// One field short.
+		"poopterm-fonts 7\nF\t1\t2\t/f.ttf\nf\t0\t400\t0\t1\t1\t0\t20-7e\tMono\tRegular\tMono\nend\n",
+	];
+	for text in bad {
+		assert_eq!(decode(text), None, "{text:?}");
+	}
+}
+
+#[test]
+fn only_font_files_are_scanned_in_a_stable_order() {
+	let root = scratch("extensions");
+	// A directory named like a font is descended into, not read.
+	fs::create_dir(root.join("folder.ttf")).unwrap();
+	for name in [
+		"b.OTF",
+		"d.oTc",
+		"a.ttf",
+		"c.ttc",
+		"e.woff",
+		"f.ttf.bak",
+		"g",
+		"h.woff2",
+	] {
+		fs::write(root.join(name), BUNDLED).unwrap();
+	}
+	let (cache, parsed) = refresh(std::slice::from_ref(&root), None);
+	assert_eq!(parsed, 4, "the four font extensions, whatever their case");
+	let names: Vec<_> = cache
+		.files
+		.iter()
+		.map(|file| file.path.file_name().unwrap().to_str().unwrap())
+		.collect();
+	assert_eq!(names, ["a.ttf", "b.OTF", "c.ttc", "d.oTc"]);
+	fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_root_that_does_not_exist_yet_is_noticed_when_created() {
+	let parent = scratch("appears");
+	let root = parent.join("fonts");
+	let (cache, parsed) = refresh(std::slice::from_ref(&root), None);
+	assert_eq!(parsed, 0);
+	assert_eq!(cache.roots, std::slice::from_ref(&root));
+	assert_eq!(cache.dirs, [(root.clone(), Stamp::default())]);
+	assert!(cache.files.is_empty());
+	assert!(is_fresh(&cache, std::slice::from_ref(&root)));
+	fs::create_dir_all(&root).unwrap();
+	assert!(
+		!is_fresh(&cache, std::slice::from_ref(&root)),
+		"now it exists"
+	);
+	let (cache, _) = refresh(std::slice::from_ref(&root), Some(cache));
+	assert_ne!(cache.dirs[0].1, Stamp::default());
+	fs::remove_dir_all(parent).unwrap();
+}
+
+#[test]
+fn a_saved_cache_is_reused_without_reading_fonts() {
+	let root = scratch("saved");
+	fs::write(root.join("one.ttf"), BUNDLED).unwrap();
+	let dir = scratch("saved-cache");
+	let path = dir.join("nested/fonts.db");
+	let first = load(std::slice::from_ref(&root), &path);
+	assert_eq!(first.faces().count(), 1);
+	assert!(path.is_file(), "the cache directory is created");
+	assert_eq!(
+		decode(&fs::read_to_string(&path).unwrap()),
+		Some(first.clone())
+	);
+	// Rewriting the font's bytes leaves its directory alone, so the next
+	// load must come from the cache: a rescan would find no face in zeros.
+	fs::write(root.join("one.ttf"), vec![0; BUNDLED.len()]).unwrap();
+	assert_eq!(load(std::slice::from_ref(&root), &path), first);
+	fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_corrupt_cache_file_is_ignored_and_replaced() {
+	let root = scratch("corrupt");
+	fs::write(root.join("one.ttf"), BUNDLED).unwrap();
+	let dir = scratch("corrupt-cache");
+	let path = dir.join("fonts.db");
+	fs::write(&path, "poopterm-fonts 7\nF\tnot-a-number\n").unwrap();
+	let cache = load(std::slice::from_ref(&root), &path);
+	assert_eq!(cache.faces().count(), 1);
+	assert_eq!(decode(&fs::read_to_string(&path).unwrap()), Some(cache));
+	fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_new_font_makes_the_saved_cache_stale() {
+	let root = scratch("stale");
+	fs::write(root.join("one.ttf"), BUNDLED).unwrap();
+	let dir = scratch("stale-cache");
+	let path = dir.join("fonts.db");
+	assert_eq!(load(std::slice::from_ref(&root), &path).faces().count(), 1);
+	fs::write(root.join("two.ttf"), BUNDLED).unwrap();
+	touch(&root, 1);
+	// NTFS may update a directory's stamp a little after the entry lands.
+	let mut faces = load(std::slice::from_ref(&root), &path).faces().count();
+	for _ in 0..100 {
+		if faces == 2 {
+			break;
+		}
+		std::thread::sleep(Duration::from_millis(20));
+		faces = load(std::slice::from_ref(&root), &path).faces().count();
+	}
+	assert_eq!(faces, 2);
+	fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_weight_tie_goes_heavier_for_bold_and_lighter_for_regular() {
+	let nearest = |faces: &[FaceInfo], weight| {
+		let cache = synthetic(faces);
+		cache
+			.find("Tie", weight, false)
+			.map(|(path, _)| path.to_owned())
+	};
+	let light = [face("Tie", 300, false, true), face("Tie", 500, false, true)];
+	// 400 is as far from each: the lighter for a regular request...
+	assert_eq!(nearest(&light, 400), Some("/fonts/0.ttf".into()));
+	// ...and an exact match still wins.
+	assert_eq!(nearest(&light, 500), Some("/fonts/1.ttf".into()));
+	let heavy = [face("Tie", 500, false, true), face("Tie", 700, false, true)];
+	// 600 is as far from each: the heavier for a bold request.
+	assert_eq!(nearest(&heavy, 600), Some("/fonts/1.ttf".into()));
 }
 
 #[test]

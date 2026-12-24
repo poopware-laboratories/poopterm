@@ -224,6 +224,65 @@ jobs:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
+  # The native Windows build: ConPTY shells, the software presenter and
+  # the optional Vulkan renderer, tested and linted on windows-latest.
+  # The Python release tools are not run there; the check job covers them.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ci-windows-${{ github.event_name == 'push' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes: keep the token out of .git/config.
+          persist-credentials: false
+
+      # The dated nightly rust-toolchain.toml names, read from the checkout.
+      # rustup ignores --component and --target on an install without a
+      # toolchain name, so they are added to it afterwards.
+      - name: Install nightly Rust for Windows
+        run: |
+          rustup toolchain install --profile minimal
+          rustup component add rustfmt clippy
+
+      # Some Rust tests run Python scripts.
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+
+      - name: Restore the Rust build
+        id: rust-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: windows-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-cargo-${{ hashFiles('rust-toolchain.toml') }}-
+
+      - name: Run fmt
+        run: cargo fmt --check
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Run clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      # The release binary starts, like the macOS job's.
+      - name: Build and run the binary
+        run: |
+          cargo build --release --locked
+          ./target/release/poopterm.exe --version
+
+      - name: Save the Rust build
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
   # The unsigned iPhone and iPad app, and the release tools' tests, some of
   # which patch and build ports with Apple's tools.
   ios:
@@ -638,7 +697,7 @@ jobs:
   # release, never a merge.
   ci-passed:
     name: CI passed
-    needs: [check, lint, freebsd, alpine, debian-package, debian-package-arm, debian-package-armhf, fedora-package, arch-package, nix]
+    needs: [check, lint, windows, freebsd, alpine, debian-package, debian-package-arm, debian-package-armhf, fedora-package, arch-package, nix]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

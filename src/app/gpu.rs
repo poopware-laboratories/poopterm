@@ -10,7 +10,7 @@ use crate::gpu::mtl::{
 	device::Error,
 	window::{Drawn, MetalWindow as GpuWindow},
 };
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 use crate::gpu::vk::{
 	call::Error,
 	entry::Entry,
@@ -23,7 +23,7 @@ use crate::{
 	render::{damage::GridDamage, glyphs::FontSet, scene::Scene},
 	ui::diagnostics::{Drawing, Reason},
 };
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -53,14 +53,14 @@ pub(super) fn host_view(window: RawWindowHandle) -> Option<std::ptr::NonNull<std
 
 /// Whether a Vulkan device drawn by the CPU may be used: only when the GPU
 /// is asked for by name, as our software renderer is faster.
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 pub(super) const fn allows_cpu_device(preference: RendererPreference) -> bool {
 	matches!(preference, RendererPreference::Gpu)
 }
 
 /// Vulkan's view of the window with these handles: Wayland and Xlib
 /// windows only.
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 pub(super) fn surface_window(
 	window: RawWindowHandle,
 	display: RawDisplayHandle,
@@ -78,6 +78,11 @@ pub(super) fn surface_window(
 				window: window.window,
 			})
 		}
+		#[cfg(windows)]
+		(RawWindowHandle::Win32(window), RawDisplayHandle::Windows(_)) => Some(surface::Window::Win32 {
+			hinstance: window.hinstance.map_or(0, |h| h.get() as usize),
+			hwnd: window.hwnd.get() as usize,
+		}),
 		_ => None,
 	}
 }
@@ -203,7 +208,7 @@ impl<W> Gpu<W> {
 	}
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 impl Gpu {
 	// pr-check: window glue: only a real window has handles, and Vulkan's loader
 	pub(super) fn new(window: &Arc<Window>, preference: RendererPreference) -> Result<Self, String> {
@@ -218,7 +223,7 @@ impl Gpu {
 	// pr-check: end window glue
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 impl<W> Gpu<W> {
 	/// The GPU drawing in `window`, which has these `handles`, through the
 	/// Vulkan that `load` loads: on a device drawn by the CPU only when
@@ -280,7 +285,7 @@ impl<W> Gpu<W> {
 	/// background shows through: never on macOS, which fades the whole
 	/// window instead.
 	pub(super) fn translucent(&self) -> bool {
-		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+		#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 		return self.gpu.translucent();
 		#[cfg(target_vendor = "apple")]
 		false
@@ -311,7 +316,7 @@ impl<W> Gpu<W> {
 		let size = [size.0, size.1].map(|n| u32::try_from(n).unwrap_or(u32::MAX));
 		#[cfg(target_vendor = "apple")]
 		return next(self.gpu.draw(&mut self.pen, size, self.scale));
-		#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+		#[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
 		next(self.gpu.draw(&mut self.pen, size))
 	}
 
@@ -322,24 +327,24 @@ impl<W> Gpu<W> {
 	}
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd", windows)))]
 #[path = "gpu_frame_tests.rs"]
 mod frame_tests;
-#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd", windows)))]
 #[path = "gpu_headless_tests.rs"]
 mod headless_tests;
 #[cfg(all(test, target_vendor = "apple"))]
 #[path = "gpu_metal_tests.rs"]
 mod metal_tests;
-#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd", windows)))]
 #[path = "gpu_open_tests.rs"]
 mod open_tests;
 #[cfg(test)]
 #[path = "gpu_outcome_tests.rs"]
 mod outcome_tests;
-#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd", windows)))]
 #[path = "gpu_scene_tests.rs"]
 mod scene_tests;
-#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd", windows)))]
 #[path = "gpu_tests.rs"]
 mod tests;

@@ -27,7 +27,7 @@ mod font_bench;
 #[cfg(test)]
 mod font_tests;
 mod fontconfig;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod fontconfig_tests;
 mod glyf;
 mod gsub;
@@ -63,6 +63,9 @@ use std::{
 
 pub(crate) use font::{Font, Metrics};
 
+#[cfg(not(windows))]
+use crate::config::xdg_base;
+
 #[cfg(test)]
 pub(crate) use gsub::tests::font::{
 	calt_per_character as ligature_test_calt, font_with as ligature_test_font,
@@ -70,7 +73,7 @@ pub(crate) use gsub::tests::font::{
 };
 
 use crate::{
-	config::{cache_dir, read_config_value, xdg_base},
+	config::{cache_dir, read_config_value},
 	session_store::default_cwd,
 };
 
@@ -281,7 +284,7 @@ pub(crate) fn load_ui_font() -> Option<Font> {
 	load_font(&path, index).ok()
 }
 
-/// The installed fonts, from the cache in `$XDG_CACHE_HOME/poopterm`.
+/// The installed fonts, from the cache in the platform cache directory.
 pub(crate) fn system_fonts() -> db::Cache {
 	let home = crate::config::home_dir();
 	let fontconfig = fontconfig::system_dirs(home.as_deref(), |name| env::var_os(name));
@@ -297,9 +300,25 @@ pub(crate) fn system_fonts() -> db::Cache {
 	}
 }
 
+#[cfg(windows)]
+/// Windows font directories: the system Fonts folder and the per-user one,
+/// each only when its base directory is known and not empty (an empty
+/// variable would otherwise become a relative root).
+fn windows_font_roots(windir: Option<OsString>, local_app_data: Option<OsString>) -> Vec<PathBuf> {
+	let mut roots = Vec::new();
+	if let Some(windir) = windir.filter(|dir| !dir.is_empty()) {
+		roots.push(PathBuf::from(windir).join("Fonts"));
+	}
+	if let Some(local) = local_app_data.filter(|dir| !dir.is_empty()) {
+		roots.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
+	}
+	roots
+}
+
 /// Font directories: `fonts` in each XDG data directory, then those
 /// fontconfig's configuration names, then the macOS and legacy (`~/.fonts`)
-/// locations. A directory inside another one is dropped, since scanning
+/// locations; on Windows, `%WINDIR%\Fonts` and the per-user Fonts folder.
+/// A directory inside another one is dropped, since scanning
 /// that one covers it.
 fn font_roots(
 	home: Option<OsString>,
@@ -307,31 +326,39 @@ fn font_roots(
 	data_dirs: Option<OsString>,
 	fontconfig: Vec<PathBuf>,
 ) -> Vec<PathBuf> {
-	let home = home.map(PathBuf::from);
-	let data_dirs = data_dirs.filter(|dirs| !dirs.is_empty());
-	let mut roots: Vec<PathBuf> = env::split_paths(
-		data_dirs
-			.as_deref()
-			.unwrap_or("/usr/local/share:/usr/share".as_ref()),
-	)
-	.chain(xdg_base(data_home, home.as_deref(), ".local/share"))
-	.filter(|dir| dir.is_absolute())
-	.map(|dir| dir.join("fonts"))
-	.chain(fontconfig)
-	.collect();
-	roots.extend(["/Library/Fonts", "/System/Library/Fonts"].map(PathBuf::from));
-	if let Some(home) = home {
-		roots.extend([home.join(".fonts"), home.join("Library/Fonts")]);
+	#[cfg(windows)]
+	{
+		let _ = (home, data_home, data_dirs, fontconfig);
+		windows_font_roots(env::var_os("WINDIR"), env::var_os("LOCALAPPDATA"))
 	}
-	let mut seen = std::collections::HashSet::new();
-	roots.retain(|dir| seen.insert(dir.clone()));
-	let all = roots.clone();
-	roots.retain(|dir| {
-		!all
-			.iter()
-			.any(|other| other != dir && dir.starts_with(other))
-	});
-	roots
+	#[cfg(not(windows))]
+	{
+		let home = home.map(PathBuf::from);
+		let data_dirs = data_dirs.filter(|dirs| !dirs.is_empty());
+		let mut roots: Vec<PathBuf> = env::split_paths(
+			data_dirs
+				.as_deref()
+				.unwrap_or("/usr/local/share:/usr/share".as_ref()),
+		)
+		.chain(xdg_base(data_home, home.as_deref(), ".local/share"))
+		.filter(|dir| dir.is_absolute())
+		.map(|dir| dir.join("fonts"))
+		.chain(fontconfig)
+		.collect();
+		roots.extend(["/Library/Fonts", "/System/Library/Fonts"].map(PathBuf::from));
+		if let Some(home) = home {
+			roots.extend([home.join(".fonts"), home.join("Library/Fonts")]);
+		}
+		let mut seen = std::collections::HashSet::new();
+		roots.retain(|dir| seen.insert(dir.clone()));
+		let all = roots.clone();
+		roots.retain(|dir| {
+			!all
+				.iter()
+				.any(|other| other != dir && dir.starts_with(other))
+		});
+		roots
+	}
 }
 
 #[cfg(test)]
@@ -356,6 +383,37 @@ mod tests {
 		);
 		assert_eq!(source(None, some(""), some(" ")), None);
 		assert_eq!(source(None, None, None), None);
+	}
+
+	#[test]
+	fn a_home_relative_font_path_starts_at_home() {
+		assert_eq!(
+			font_source(Some(" ~/fonts/Mono.ttf ".into()), None, None),
+			Some(FontSource::File(default_cwd().join("fonts/Mono.ttf")))
+		);
+		// font_path expands the same way when the environment names nothing.
+		assert_eq!(
+			font_source(None, Some("~/Mono.ttf".into()), Some("Iosevka".into())),
+			Some(FontSource::File(default_cwd().join("Mono.ttf")))
+		);
+		// Only a leading "~/" is home; "~" and "~user" are ordinary names.
+		for literal in ["~", "~other/x.ttf", "fonts/~x.ttf"] {
+			assert_eq!(
+				font_source(Some(literal.into()), None, None),
+				Some(FontSource::File(literal.into())),
+				"{literal}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_font_file_is_located_without_the_database() {
+		// Whether it exists is only known when it is loaded.
+		let path = PathBuf::from("/nowhere/Mono.ttf");
+		assert_eq!(
+			locate(FontSource::File(path.clone()), &db::Cache::default()),
+			Some((path, 0))
+		);
 	}
 
 	/// Installed faces of `families`, one file each, at 400 unless named
@@ -404,6 +462,15 @@ mod tests {
 	}
 
 	#[test]
+	fn a_blank_configured_ui_family_falls_back_to_the_platform_list() {
+		let db = installed(&["DejaVu Sans"]);
+		assert_eq!(
+			ui_font_file(&db, Some("   "), &["Inter", "DejaVu Sans"]),
+			Some(("/DejaVu Sans.ttf".into(), 0))
+		);
+	}
+
+	#[test]
 	fn a_family_without_a_regular_face_still_draws_in_its_closest() {
 		let db = installed(&["Inter:700", "Inter:300", "Inter:400i"]);
 		assert_eq!(
@@ -417,6 +484,106 @@ mod tests {
 		);
 	}
 
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_directories_are_the_system_and_user_fonts() {
+		assert_eq!(
+			windows_font_roots(
+				Some(r"C:\Windows".into()),
+				Some(r"C:\Users\me\AppData\Local".into())
+			),
+			[
+				PathBuf::from(r"C:\Windows\Fonts"),
+				PathBuf::from(r"C:\Users\me\AppData\Local\Microsoft\Windows\Fonts"),
+			]
+		);
+		assert_eq!(
+			windows_font_roots(Some(r"D:\Win".into()), None),
+			[PathBuf::from(r"D:\Win\Fonts")]
+		);
+		assert!(windows_font_roots(None, None).is_empty());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_directories_ignore_empty_environment_values() {
+		// An empty variable reads as Some(""), which is no directory:
+		// joining to it would make a relative "Fonts" root.
+		assert!(windows_font_roots(Some("".into()), Some("".into())).is_empty());
+		assert_eq!(
+			windows_font_roots(Some(r"C:\Windows".into()), Some("".into())),
+			[PathBuf::from(r"C:\Windows\Fonts")]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_directories_join_without_doubling_a_trailing_separator() {
+		assert_eq!(
+			windows_font_roots(Some(r"C:\Windows\".into()), Some(r"C:\Local\".into())),
+			[
+				PathBuf::from(r"C:\Windows\Fonts"),
+				PathBuf::from(r"C:\Local\Microsoft\Windows\Fonts"),
+			]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_user_font_directory_stands_alone_without_the_system_one() {
+		assert_eq!(
+			windows_font_roots(None, Some(r"C:\Users\me\AppData\Local".into())),
+			[PathBuf::from(
+				r"C:\Users\me\AppData\Local\Microsoft\Windows\Fonts"
+			)]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn relative_font_directories_are_kept_as_given() {
+		// Only empty values are dropped; nothing resolves or rejects the rest.
+		assert_eq!(
+			windows_font_roots(Some("win".into()), Some("local".into())),
+			[
+				PathBuf::from(r"win\Fonts"),
+				PathBuf::from(r"local\Microsoft\Windows\Fonts"),
+			]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_directories_ignore_the_xdg_roots() {
+		let given = font_roots(
+			Some(r"C:\Users\me".into()),
+			Some(r"C:\data".into()),
+			Some(r"C:\data2".into()),
+			vec![PathBuf::from(r"C:\fontconfig")],
+		);
+		assert_eq!(given, font_roots(None, None, None, Vec::new()));
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_real_system_fonts_are_found() {
+		let roots = font_roots(None, None, None, Vec::new());
+		assert!(
+			roots.iter().any(|dir| dir.is_dir()),
+			"none of {roots:?} exists"
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_real_font_roots_are_the_environment_font_directories() {
+		assert_eq!(
+			font_roots(None, None, None, Vec::new()),
+			windows_font_roots(std::env::var_os("WINDIR"), std::env::var_os("LOCALAPPDATA"))
+		);
+	}
+
+	#[cfg(unix)]
 	#[test]
 	fn font_directories_follow_xdg_data_variables() {
 		let roots = font_roots(
@@ -449,6 +616,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn fontconfig_directories_follow_the_xdg_ones_without_repeats() {
 		let fontconfig = [
@@ -475,6 +643,7 @@ mod tests {
 		assert_eq!((count("/usr/share/fonts"), count("/h/.fonts")), (1, 1));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn directories_inside_another_root_are_not_scanned_twice() {
 		let fontconfig = [
@@ -527,6 +696,21 @@ mod naming_tests {
 		assert_eq!(file_name(Path::new("/fonts/.hidden")), ".hidden");
 		assert_eq!(file_name(Path::new("font.ttf")), "font");
 		assert_eq!(file_name(Path::new("no-extension")), "no-extension");
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_font_paths_are_named_by_their_file_stem() {
+		assert_eq!(
+			file_name(Path::new(r"C:\Windows\Fonts\consola.ttf")),
+			"consola"
+		);
+		assert_eq!(
+			source_name(&FontSource::File(
+				r"C:\Users\me\fonts\JetBrainsMono-Regular.ttf".into()
+			)),
+			"JetBrainsMono-Regular"
+		);
 	}
 }
 

@@ -5,7 +5,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-FILE_WIDE = re.compile(r'^#!\[allow\(unsafe_code\b', re.MULTILINE)
+FILE_WIDE = re.compile(
+    r'^#!\[(?:cfg_attr\((?:[^()]|\([^()]*\))*?,\s*)?allow\(unsafe_code\b',
+    re.MULTILINE,
+)
 ON_MOD = re.compile(r'^#\[allow\(unsafe_code\)\]\n(?:#\[[^\n]*\]\n)*(?:pub(?:\([a-z]+\))? )?mod (\w+);', re.MULTILINE)
 # The attribute may be wrapped over several lines.
 ON_FN = re.compile(r'#\[allow\(\s*unsafe_code\b[^\]]*\]\n(?:\s*#\[[^\n]*\n)*\s*(?:pub(?:\([a-z]+\))? )?fn (\w+)')
@@ -95,3 +98,9 @@ class Parsing(unittest.TestCase):
         self.assertTrue(FILE_WIDE.search(text))
         self.assertEqual(ON_MOD.findall(text), [])
         self.assertEqual(ON_FN.findall(text), [])
+
+    def test_a_file_wide_allow_written_as_a_cfg_attr_is_found(self):
+        text = ('//! A module.\n'
+                '#![cfg_attr(windows, allow(unsafe_code, reason = "kernel calls"))]\n'
+                'fn f() {}\n')
+        self.assertTrue(FILE_WIDE.search(text))

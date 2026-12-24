@@ -94,6 +94,31 @@ static CHECK_FIRST: extern "C" fn() = {
 	first
 };
 
+/// The Windows form of [`CHECK_FIRST`]: a CRT initializer in `.CRT$XIB`,
+/// between the CRT's own start and end markers in `.CRT$XIA` and
+/// `.CRT$XIZ` (user entries belong in between, `XIB`…`XIY`). `.CRT$XI*`
+/// entries are `_PIFV` (`int (*)(void)`), which the CRT runs with
+/// `_initterm_e` and aborts startup when one returns non-zero — hence
+/// `-> i32` returning 0. No claim is made about running before mimalloc:
+/// libmimalloc-sys registers no `.CRT$XIB` entry we could rely on (its
+/// initialization is lazy), so this only guarantees the check runs with
+/// the other CRT initializers, before `main`. Not in tests.
+/// `docs/unsafe.md` lists it.
+#[cfg(all(target_arch = "x86_64", windows, not(test)))]
+#[used]
+// SAFETY: a plain `_PIFV` function pointer in `.CRT$XIB`, which the CRT
+// startup calls once, single-threaded, before `main` and adopts only if
+// it returns 0; the linker orders the `.CRT$XI*` sections by name,
+// between the `__xi_a` and `__xi_z` markers.
+#[unsafe(link_section = ".CRT$XIB")]
+static CHECK_FIRST_WINDOWS: extern "C" fn() -> i32 = {
+	extern "C" fn first() -> i32 {
+		check();
+		0
+	}
+	first
+};
+
 #[cfg(test)]
 #[path = "cpu_baseline_tests.rs"]
 mod tests;

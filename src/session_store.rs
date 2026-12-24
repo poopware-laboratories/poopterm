@@ -74,9 +74,43 @@ pub(crate) fn save_session_dirs(dirs: &[PathBuf]) -> std::io::Result<()> {
 }
 
 pub(crate) fn default_cwd() -> PathBuf {
-	crate::config::home_dir()
-		.or_else(|| env::current_dir().ok())
-		.unwrap_or_else(|| PathBuf::from("/"))
+	#[cfg(windows)]
+	{
+		if let Some(home) = windows_home(
+			env::var_os("USERPROFILE"),
+			env::var_os("HOMEDRIVE"),
+			env::var_os("HOMEPATH"),
+		) {
+			return home;
+		}
+		env::current_dir().unwrap_or_else(|_| PathBuf::from("C:\\"))
+	}
+	#[cfg(not(windows))]
+	{
+		crate::config::home_dir()
+			.or_else(|| env::current_dir().ok())
+			.unwrap_or_else(|| PathBuf::from("/"))
+	}
+}
+
+/// The Windows home directory: the profile when known, else the drive and
+/// path Windows splits it into, else none.
+#[cfg(windows)]
+fn windows_home(
+	profile: Option<std::ffi::OsString>,
+	drive: Option<std::ffi::OsString>,
+	path: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+	if let Some(home) = profile
+		.filter(|profile| !profile.is_empty())
+		.map(PathBuf::from)
+	{
+		return Some(home);
+	}
+	let (drive, path) = (drive?, path?);
+	let mut home = PathBuf::from(drive);
+	home.push(path);
+	Some(home)
 }
 
 pub(crate) fn restored_session_dirs() -> Vec<PathBuf> {
@@ -126,5 +160,194 @@ mod tests {
 			[PathBuf::from("/")]
 		);
 		fs::remove_dir_all(dir).unwrap();
+	}
+
+	/// A directory of one test, named for the process and the test so tests
+	/// running together never share it, and removed with it.
+	struct TempDir(PathBuf);
+
+	impl TempDir {
+		fn new(name: &str) -> Self {
+			let dir = env::temp_dir().join(format!("poopterm-sessions-{}-{name}", std::process::id()));
+			let _ = fs::remove_dir_all(&dir);
+			fs::create_dir_all(&dir).unwrap();
+			Self(dir)
+		}
+
+		/// Writes `text` to `name` here and gives its path.
+		fn file(&self, name: &str, text: &str) -> PathBuf {
+			let path = self.0.join(name);
+			fs::write(&path, text).unwrap();
+			path
+		}
+	}
+
+	impl Drop for TempDir {
+		fn drop(&mut self) {
+			let _ = fs::remove_dir_all(&self.0);
+		}
+	}
+
+	/// `text` as `save_session_dirs` writes it: its bytes as hex pairs.
+	fn hex(text: &str) -> String {
+		text
+			.as_bytes()
+			.iter()
+			.map(|byte| format!("{byte:02x}"))
+			.collect()
+	}
+
+	#[test]
+	fn hex_decodes_in_either_case_to_utf8_text() {
+		assert_eq!(decode_session_path("2f746d70"), Some(PathBuf::from("/tmp")));
+		assert_eq!(decode_session_path("2F746D70"), Some(PathBuf::from("/tmp")));
+		// A character outside ASCII is its whole multi-byte sequence.
+		assert_eq!(decode_session_path("e78cab"), Some(PathBuf::from("猫")));
+		let windows = "C:\\Users\\猫";
+		assert_eq!(decode_session_path(&hex(windows)), Some(windows.into()));
+	}
+
+	#[test]
+	fn odd_lengths_and_non_hex_pairs_decode_to_nothing() {
+		// Half a byte, a bad digit in either position, and a stray space
+		// that is not trimmed.
+		for line in ["2", "2f7", "zz", "2fzz", " 2f", "2f 6d"] {
+			assert_eq!(decode_session_path(line), None, "{line:?}");
+		}
+	}
+
+	#[test]
+	fn bytes_that_are_not_utf8_text_decode_to_nothing() {
+		// 0xff starts no UTF-8 sequence, 猫's first two bytes are cut off,
+		// and 0x80 is a continuation byte on its own.
+		for line in ["ff", "e78c", "80"] {
+			assert_eq!(decode_session_path(line), None, "{line:?}");
+		}
+	}
+
+	#[test]
+	fn no_saved_file_reads_as_no_directories() {
+		assert!(read_session_dirs_from(&[]).is_empty());
+		let missing = env::temp_dir().join("poopterm-sessions-not-written.txt");
+		assert!(read_session_dirs_from(&[&missing]).is_empty());
+	}
+
+	#[test]
+	fn the_first_file_that_exists_is_read_even_when_it_is_empty() {
+		let dir = TempDir::new("first");
+		let (state, legacy) = (
+			dir.file("state.txt", ""),
+			dir.file("legacy.txt", "2f746d70"),
+		);
+		// An empty state file means no tabs, not the old file's tabs.
+		assert!(read_session_dirs_from(&[&state, &legacy]).is_empty());
+	}
+
+	#[test]
+	fn a_file_that_is_not_utf8_text_falls_through_to_the_next() {
+		let dir = TempDir::new("not-utf8");
+		let state = dir.0.join("state.txt");
+		fs::write(&state, [0x2f, 0xff, 0x74]).unwrap();
+		let legacy = dir.file("legacy.txt", "2f746d70");
+		assert_eq!(
+			read_session_dirs_from(&[&state, &legacy]),
+			[PathBuf::from("/tmp")]
+		);
+	}
+
+	#[test]
+	fn malformed_lines_are_skipped_and_the_good_ones_kept() {
+		let dir = TempDir::new("malformed");
+		// A bad digit, half a byte, and a truncated character between two
+		// directories that must both survive.
+		let file = dir.file("sessions.txt", "2f746d70\nzz\n2f7\ne78c\n2f686f6d65");
+		assert_eq!(
+			read_session_dirs_from(&[&file]),
+			[PathBuf::from("/tmp"), PathBuf::from("/home")]
+		);
+	}
+
+	#[test]
+	fn windows_line_endings_and_a_trailing_newline_add_no_extra_tabs() {
+		let dir = TempDir::new("crlf");
+		let file = dir.file("sessions.txt", "2f746d70\r\n2f686f6d65\r\n");
+		assert_eq!(
+			read_session_dirs_from(&[&file]),
+			[PathBuf::from("/tmp"), PathBuf::from("/home")]
+		);
+	}
+
+	#[test]
+	fn the_same_directory_may_be_saved_twice() {
+		// Two tabs in one directory are two tabs, in their order.
+		let dir = TempDir::new("twice");
+		let file = dir.file("sessions.txt", "2f746d70\n2f\n2f746d70");
+		assert_eq!(
+			read_session_dirs_from(&[&file]),
+			[
+				PathBuf::from("/tmp"),
+				PathBuf::from("/"),
+				PathBuf::from("/tmp")
+			]
+		);
+	}
+
+	#[test]
+	fn at_most_twelve_directories_are_read() {
+		let dir = TempDir::new("twelve");
+		let paths: Vec<String> = (0..20).map(|tab| format!("/tab{tab}")).collect();
+		let text = paths
+			.iter()
+			.map(|path| hex(path))
+			.collect::<Vec<_>>()
+			.join("\n");
+		let file = dir.file("sessions.txt", &text);
+		let read = read_session_dirs_from(&[&file]);
+		assert_eq!(read.len(), 12);
+		assert_eq!(read.first(), Some(&PathBuf::from("/tab0")));
+		assert_eq!(read.last(), Some(&PathBuf::from("/tab11")));
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_windows_home_prefers_the_profile() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		assert_eq!(
+			windows_home(os(r"C:\Users\me"), os("D:"), os(r"\other")),
+			Some(PathBuf::from(r"C:\Users\me"))
+		);
+		// Without it, the drive and path are joined, the drive keeping its
+		// colon so the result is absolute.
+		assert_eq!(
+			windows_home(None, os("D:"), os(r"\other")),
+			Some(PathBuf::from(r"D:\other"))
+		);
+		// Both halves are needed, and with neither there is no home.
+		assert_eq!(windows_home(None, os("D:"), None), None);
+		assert_eq!(windows_home(None, None, os(r"\other")), None);
+		assert_eq!(windows_home(None, None, None), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn an_empty_profile_falls_through_to_the_drive_and_path() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		// An empty variable is set but names no directory, so it must not
+		// become an empty home.
+		assert_eq!(
+			windows_home(os(""), os("D:"), os(r"\x")),
+			Some(PathBuf::from(r"D:\x"))
+		);
+		assert_eq!(windows_home(os(""), None, None), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_default_directory_is_this_profiles_home() {
+		let cwd = default_cwd();
+		assert!(cwd.is_absolute(), "{cwd:?}");
+		if let Some(profile) = env::var_os("USERPROFILE") {
+			assert_eq!(cwd, PathBuf::from(profile));
+		}
 	}
 }

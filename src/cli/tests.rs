@@ -106,7 +106,7 @@ fn shell_integration_without_a_shell_says_which_and_shows_how() {
 	let message = parse(args(&["--print-shell-integration"])).unwrap_err();
 	assert_eq!(
 		plain_error(&message),
-		"error: --print-shell-integration needs a shell: zsh, bash, fish or nu\n  \
+		"error: --print-shell-integration needs a shell: zsh, bash, fish, nu or powershell\n  \
 		 For example: poopterm --print-shell-integration zsh >> ~/.zshrc\n"
 	);
 }
@@ -473,4 +473,101 @@ fn output_that_is_not_a_terminal_is_never_colored() {
 	let file = std::fs::File::open(path).unwrap();
 	assert_eq!(Paint::of(&file), Paint(false));
 	assert_eq!(help(Paint::of(&file)), help(Paint(false)));
+}
+
+#[test]
+fn the_first_option_wins_and_later_arguments_are_ignored() {
+	assert_eq!(parse(args(&["--version", "--help"])), Ok(Command::Version));
+	assert_eq!(parse(args(&["-V", "-h"])), Ok(Command::Version));
+	assert_eq!(
+		parse(args(&["--print-shell-integration", "zsh", "bash"])),
+		Ok(Command::ShellIntegration("zsh".into()))
+	);
+	assert_eq!(
+		parse(args(&["--print-terminfo", "small", "full"])),
+		Ok(Command::PrintTerminfo(Terminfo::Small))
+	);
+	assert_eq!(
+		parse(args(&["--help", "--app-id", "dropdown"])),
+		Ok(Command::Help)
+	);
+}
+
+#[test]
+fn values_that_look_like_options_are_values() {
+	assert_eq!(
+		parse(args(&["--print-shell-integration", "--help"])),
+		Ok(Command::ShellIntegration("--help".into()))
+	);
+	assert_eq!(
+		parse(args(&["--print-shell-integration", "-h"])),
+		Ok(Command::ShellIntegration("-h".into()))
+	);
+	// --benchmark hands everything after it to the benchmark untouched.
+	assert_eq!(
+		parse(args(&["--benchmark", "--help", "--version"])),
+		Ok(Command::Benchmark(vec![
+			"--help".into(),
+			"--version".into()
+		]))
+	);
+}
+
+#[test]
+fn only_app_id_accepts_an_equals_sign() {
+	for argument in [
+		"--print-shell-integration=zsh",
+		"--print-terminfo=small",
+		"--help=1",
+	] {
+		let message = parse(args(&[argument])).unwrap_err();
+		assert!(
+			message.starts_with(&format!("unknown option {argument}\n")),
+			"{message}"
+		);
+		assert!(message.contains("Did you mean"), "{argument}: {message}");
+	}
+	assert_eq!(
+		parse(args(&["--print-shell-integration=zsh"])),
+		Err(
+			"unknown option --print-shell-integration=zsh\n\
+			Did you mean `--print-shell-integration`?\n\
+			Run `poopterm --help` to see every option."
+				.into()
+		)
+	);
+}
+
+#[test]
+fn a_terminfo_entry_is_checked_when_parsed() {
+	// Only the two entries are accepted, exactly; a near miss is named.
+	assert_eq!(
+		parse(args(&["--print-terminfo", "SMALL"])).unwrap_err(),
+		"unknown terminfo entry SMALL\nDid you mean `small`?\n\
+		 Run `poopterm --help` to see every terminfo entry."
+	);
+	assert_eq!(
+		parse(args(&["--print-terminfo", ""])).unwrap_err(),
+		"unknown terminfo entry \nRun `poopterm --help` to see every terminfo entry."
+	);
+}
+
+#[test]
+fn a_bad_shell_is_rejected_by_the_printer_not_the_parser() {
+	// Parsing takes the name as it is; printing the hooks checks it.
+	for shell in ["tcsh", "", "ZSH"] {
+		assert_eq!(
+			parse(args(&["--print-shell-integration", shell])),
+			Ok(Command::ShellIntegration(shell.into())),
+			"{shell:?}"
+		);
+		assert!(
+			crate::shell_integration::script(shell).is_err(),
+			"{shell:?}"
+		);
+	}
+	assert_eq!(
+		crate::shell_integration::script("tcsh").unwrap_err(),
+		"unsupported shell: tcsh; choose zsh, bash, fish, nu, or powershell"
+	);
 }

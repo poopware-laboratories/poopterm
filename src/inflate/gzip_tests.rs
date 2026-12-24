@@ -70,6 +70,7 @@ fn every_kind_of_data_decodes_to_what_was_compressed() {
 	}
 }
 
+#[cfg(unix)]
 #[test]
 fn what_the_systems_gzip_writes_decodes() {
 	let data = b"made by gzip(1)\n".repeat(300);

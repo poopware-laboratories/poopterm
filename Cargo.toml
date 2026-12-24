@@ -18,13 +18,15 @@ fuzzing = ["dep:vte"]
 winit = "^0.30"
 softbuffer = "^0.4"
 miniz_oxide = "^0.9"
-# shm_open/mmap and O_NONBLOCK opens for kitty graphics media.
-libc = "^0.2"
 image = { version = "^0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # Global allocator: the system ones (musl above all) cost throughput.
 mimalloc = { version = "^0.1", default-features = false }
 # The reference the tokenizer is fuzzed against, with the `fuzzing` feature.
 vte = { version = "^0.15", optional = true }
+
+# shm_open/mmap and O_NONBLOCK opens for kitty graphics media.
+[target.'cfg(unix)'.dependencies]
+libc = "^0.2"
 
 # File dialogs: desktop platforms only; iOS has no such dialogs.
 [target.'cfg(not(target_os = "ios"))'.dependencies]

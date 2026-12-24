@@ -48,7 +48,8 @@ of the module as `#[cfg(test)] mod name_tests;`. The larger suites:
 | `src/input/*` | Exact byte sequences for keys, mouse reports, paste and scrolling. |
 | `src/app/settings.rs`, `src/ui/*` | Hit-testing and layout as pure functions. |
 | `src/pty/*` | Output queue backpressure and the non-blocking writer (real pipes and threads). |
-| `src/shell_integration/*_tests.rs`, `tests.rs` | The shipped zsh, bash and fish hooks, run in real shells. |
+| `src/sys/pty_windows_tests.rs`, `src/pty/session*_windows_tests.rs` | Real ConPTY consoles and whole sessions on Windows: spawning, resize, draining, the output queue and parser into the terminal, the shell hooks end to end, and real file work in the shell. |
+| `src/shell_integration/*_tests.rs`, `tests.rs` | The shipped zsh, bash, fish, nushell and PowerShell hooks, run in real shells (PowerShell on Windows). |
 | `src/vt/tests.rs`, `src/vt/utf8_tests.rs` | Tokenizer events against vte; the UTF-8 validator's tables against a scalar model and every variant against `str::from_utf8`. |
 | `src/parser/print_tests.rs`, `narrow_tests.rs`, `cluster_tests.rs` | The printing fast paths against per-character printing. |
 | `src/term/scrollback_tests.rs`, `history_tests.rs`, `fill_tests.rs`, `width_tests.rs` | The scrollback ring; how trimmed history rows are shown, searched and copied; AVX2 fills against the portable fill; widths. |

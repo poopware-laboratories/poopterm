@@ -14,6 +14,10 @@ pub(crate) mod corpus;
 pub(crate) mod images;
 pub(crate) mod mark;
 pub(crate) mod memory;
+#[cfg(unix)]
+pub(crate) mod pty;
+#[cfg(windows)]
+#[path = "pty_windows.rs"]
 pub(crate) mod pty;
 pub(crate) mod replies;
 pub(crate) mod report;
@@ -301,7 +305,7 @@ pub(crate) fn print_corpus(mut args: impl Iterator<Item = String>) -> Result<(),
 	Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
 	use super::*;
 
@@ -695,5 +699,168 @@ mod tests {
 			};
 			assert_eq!(screen(7), screen(READ), "{}", workload.name);
 		}
+	}
+}
+
+/// Option parsing and workload selection, which need no PTY (the module
+/// above runs only where the terminal stages can).
+#[cfg(test)]
+mod option_tests {
+	use super::*;
+
+	fn parsed(args: &[&str]) -> Result<Options, String> {
+		options(args.iter().map(|arg| arg.to_string())).map_err(|error| error.to_string())
+	}
+
+	#[test]
+	fn defaults_are_sixteen_mib_at_120_by_40_in_a_flood() {
+		let options = parsed(&[]).unwrap();
+		assert_eq!(options.bytes, 16 << 20);
+		assert_eq!(
+			options.size,
+			Size {
+				cols: 120,
+				rows: 40
+			}
+		);
+		assert!(!options.sized);
+		assert!(options.only.is_empty());
+		assert_eq!(options.stages, report::HEADLESS.to_vec());
+		assert_eq!(options.feed.read, 64 << 10);
+		assert_eq!(options.feed.frame_every, 1 << 20);
+		assert_eq!(
+			(options.feed.read, options.feed.frame_every),
+			(Feed::FLOOD.read, Feed::FLOOD.frame_every)
+		);
+		assert_eq!(options.repeat, REPEAT);
+	}
+
+	#[test]
+	fn mib_and_kib_set_the_bytes_and_are_bounded() {
+		assert_eq!(parsed(&["--mib", "2"]).unwrap().bytes, 2 << 20);
+		assert_eq!(parsed(&["--kib", "3"]).unwrap().bytes, 3 << 10);
+		// Zero would measure nothing: the floor is one unit.
+		assert_eq!(parsed(&["--mib", "0"]).unwrap().bytes, 1 << 20);
+		assert_eq!(parsed(&["--kib", "0"]).unwrap().bytes, 1 << 10);
+		// At most 4 GiB either way.
+		assert_eq!(parsed(&["--mib", "99999"]).unwrap().bytes, 4096 << 20);
+		assert_eq!(
+			parsed(&["--kib", "99999999"]).unwrap().bytes,
+			(1 << 22) << 10
+		);
+		// The later of the two wins.
+		assert_eq!(
+			parsed(&["--mib", "2", "--kib", "3"]).unwrap().bytes,
+			3 << 10
+		);
+		assert_eq!(parsed(&["--mib"]).err().unwrap(), "--mib needs a value");
+		assert!(parsed(&["--kib", "many"]).is_err());
+	}
+
+	#[test]
+	fn only_selects_workloads_by_exact_name() {
+		assert_eq!(parsed(&["--only", "log,tui"]).unwrap().only, ["log", "tui"]);
+		// Lists accumulate across repetitions.
+		assert_eq!(
+			parsed(&["--only", "log", "--only", "tui,emoji"])
+				.unwrap()
+				.only,
+			["log", "tui", "emoji"]
+		);
+		assert_eq!(
+			parsed(&["--only", "log,nope"]).err().unwrap(),
+			"unknown workload: nope; try --list"
+		);
+		// No trimming or case folding: a workload is named exactly.
+		assert!(parsed(&["--only", " log"]).is_err());
+		assert!(parsed(&["--only", "LOG"]).is_err());
+	}
+
+	#[test]
+	fn selected_is_every_workload_unless_some_are_named() {
+		assert_eq!(selected(&parsed(&[]).unwrap()).count(), WORKLOADS.len());
+		let names: Vec<_> = selected(&parsed(&["--only", "tui,log"]).unwrap())
+			.map(|workload| workload.name)
+			.collect();
+		// Corpus order, not the order asked.
+		assert_eq!(names, ["log", "tui"]);
+	}
+
+	#[test]
+	fn sizes_are_two_numbers_around_a_lowercase_x() {
+		let size = |value| parsed(&["--size", value]).map(|options| options.size);
+		assert_eq!(size("80x24"), Ok(Size { cols: 80, rows: 24 }));
+		// Each side is bounded to what a grid can be.
+		assert_eq!(
+			size("1x9999"),
+			Ok(Size {
+				cols: 2,
+				rows: 1000
+			})
+		);
+		// The last size given wins.
+		let later = parsed(&["--size", "80x24", "--size", "90x26"])
+			.unwrap()
+			.size;
+		assert_eq!(later, Size { cols: 90, rows: 26 });
+		assert!(size("80X24").is_err(), "an upper-case X is no separator");
+		assert!(size("80x24x2").is_err(), "after the first x is rows");
+		assert!(size("x24").is_err());
+		assert!(size("80x").is_err());
+		assert_eq!(parsed(&["--size"]).err().unwrap(), "--size needs a value");
+	}
+
+	#[test]
+	fn corpus_errors_come_before_anything_is_written() {
+		assert_eq!(
+			print_corpus(std::iter::empty()).err().unwrap().to_string(),
+			"missing workload name; try --benchmark --list"
+		);
+		assert_eq!(
+			print_corpus(["nope".to_string()].into_iter())
+				.err()
+				.unwrap()
+				.to_string(),
+			"unknown workload: nope"
+		);
+		// A known workload with a bad option still fails before printing it.
+		assert!(print_corpus(["log".to_string(), "--bogus".to_string()].into_iter()).is_err());
+	}
+
+	#[test]
+	fn an_unknown_benchmark_option_is_an_error() {
+		let error = run(["--bogus".to_string()].into_iter())
+			.err()
+			.unwrap()
+			.to_string();
+		assert!(
+			error.starts_with("unknown benchmark option --bogus\n"),
+			"{error}"
+		);
+	}
+
+	#[test]
+	fn a_headless_run_renders_every_column_as_markdown() {
+		let options = parsed(&["--only", "log", "--kib", "4", "--repeat", "1", "--markdown"]).unwrap();
+		let table = benchmark(options, None).unwrap();
+		let markdown = table.render(Style::Markdown);
+		let version = env!("CARGO_PKG_VERSION");
+		assert!(
+			markdown.starts_with(&format!(
+				"**poopterm {version}, 120x40, 4 KiB per workload**"
+			)),
+			"{markdown}"
+		);
+		assert!(
+			markdown.contains("| workload | parse | +render |"),
+			"{markdown}"
+		);
+		let row = markdown
+			.lines()
+			.find(|line| line.starts_with("| log |"))
+			.unwrap();
+		// One leading pipe, a separator between the three cells, one at the end.
+		assert_eq!(row.matches('|').count(), 4, "{row}");
+		assert!(markdown.contains("\n| overall |"), "{markdown}");
 	}
 }

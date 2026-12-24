@@ -36,6 +36,9 @@ impl WindowSize {
 	}
 }
 
+/// The side a session keeps: the master descriptor.
+pub(crate) type Master = OwnedFd;
+
 /// Packet mode: reads from the master begin with a status byte, so `^S`
 /// and `^Q` are visible as they happen. Linux only for now: the BSD
 /// `TIOCPKT` request has a different encoding.

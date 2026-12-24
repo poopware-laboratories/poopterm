@@ -2,6 +2,10 @@
 //! (FreeBSD's) drop what a PTY still holds once its program exits, so the
 //! program's exit cannot end the reading: a wrapper prints [`MARK`] after
 //! the program and waits, and the reader ends at the mark instead.
+#![cfg_attr(
+	windows,
+	expect(dead_code, reason = "used by the Unix PTY benchmark stages")
+)]
 
 use std::{
 	io::{self, Read},

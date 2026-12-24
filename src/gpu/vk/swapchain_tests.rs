@@ -18,6 +18,7 @@ use super::{
 	},
 	types::SubresourceRange,
 };
+use crate::render::translucency::PER_PIXEL;
 use std::rc::Rc;
 
 /// A device for windows, and a Wayland surface it shows on, on `driver`.
@@ -348,7 +349,7 @@ fn what_a_surface_reports_plans_a_swapchain_the_driver_takes() {
 		usage: USAGE,
 		transform: 1,
 		// A window drawn per pixel takes the pre-multiplied alpha offered.
-		alpha: PRE_MULTIPLIED,
+		alpha: if PER_PIXEL { PRE_MULTIPLIED } else { OPAQUE },
 		mode: FIFO,
 		clipped: true,
 		old: RawSwapchain::NULL,

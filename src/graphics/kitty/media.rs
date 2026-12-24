@@ -4,14 +4,16 @@
 //! Files are read only when they are regular files outside `/proc`, `/sys`
 //! and `/dev`, without blocking (FIFOs) and up to [`MAX_TRANSFER`] bytes.
 //! Only marked files in temporary directories are deleted.
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
 	fs::{File, OpenOptions},
 	io::{self, Read, Seek, SeekFrom},
-	os::unix::fs::OpenOptionsExt,
 	path::{Path, PathBuf},
 };
 
 use super::{Command, Error, MAX_TRANSFER};
+#[cfg(unix)]
 use crate::sys::mem;
 
 /// Temporary files must contain this in their name to be read and deleted.
@@ -33,7 +35,17 @@ pub(crate) fn load(command: &Command, payload: Vec<u8>) -> Result<Vec<u8>, Error
 			let _ = std::fs::remove_file(&path);
 			data
 		}
-		b's' => read_shared_memory(&payload, command),
+		b's' => {
+			#[cfg(unix)]
+			{
+				read_shared_memory(&payload, command)
+			}
+			#[cfg(not(unix))]
+			{
+				let _ = command;
+				Err(invalid("shared memory is not available on Windows"))
+			}
+		}
 		_ => Err(invalid("unknown transmission medium")),
 	}
 }
@@ -52,8 +64,14 @@ fn io_error(error: &io::Error) -> Error {
 
 /// An absolute path, with symlinks resolved, outside the special file systems.
 fn file_path(payload: &[u8]) -> Result<PathBuf, Error> {
-	let path = std::str::from_utf8(payload)
-		.ok()
+	let text = std::str::from_utf8(payload).ok();
+	// UNC and device paths are refused before anything resolves them:
+	// touching one makes Windows contact that server, and opening a pipe
+	// or console device can block the parser.
+	if text.is_some_and(crate::shell_integration::is_unc_or_device_path) {
+		return Err(invalid("UNC and device paths are not read"));
+	}
+	let path = text
 		.map(Path::new)
 		.filter(|path| path.is_absolute())
 		.ok_or_else(|| invalid("path must be absolute UTF-8"))?;
@@ -108,11 +126,11 @@ fn range(command: &Command, len: usize) -> Result<(usize, usize), Error> {
 
 fn read_file(path: &Path, command: &Command) -> Result<Vec<u8>, Error> {
 	// Non-blocking, so a FIFO swapped in after the checks cannot hang us.
-	let file = OpenOptions::new()
-		.read(true)
-		.custom_flags(libc::O_NONBLOCK)
-		.open(path)
-		.map_err(|error| io_error(&error))?;
+	let mut options = OpenOptions::new();
+	options.read(true);
+	#[cfg(unix)]
+	options.custom_flags(libc::O_NONBLOCK);
+	let file = options.open(path).map_err(|error| io_error(&error))?;
 	let metadata = file.metadata().map_err(|error| io_error(&error))?;
 	if !metadata.is_file() {
 		return Err(invalid("not a regular file"));
@@ -134,6 +152,7 @@ fn read_range(mut file: File, len: usize, command: &Command) -> Result<Vec<u8>, 
 	Ok(data)
 }
 
+#[cfg(unix)]
 fn read_shared_memory(payload: &[u8], command: &Command) -> Result<Vec<u8>, Error> {
 	let name = std::str::from_utf8(payload).map_err(|_| invalid("bad shared memory name"))?;
 	let name = if name.starts_with('/') {
@@ -155,6 +174,10 @@ fn read_shared_memory(payload: &[u8], command: &Command) -> Result<Vec<u8>, Erro
 /// Linux and FreeBSD read shared memory like a file, so a client shrinking
 /// it while we read only shortens the data.
 #[cfg(not(target_os = "macos"))]
+#[cfg_attr(
+	windows,
+	expect(dead_code, reason = "Windows rejects kitty shared-memory transfers")
+)]
 fn read_shared(file: File, len: usize, command: &Command) -> Result<Vec<u8>, Error> {
 	read_range(file, len, command)
 }
@@ -235,6 +258,7 @@ mod tests {
 	/// A shared memory object named `name` holding `bytes`, made the way
 	/// clients do: macOS cannot `write` shared memory, so it is sized and
 	/// mapped.
+	#[cfg(unix)]
 	fn shared_memory(name: &str, bytes: &[u8]) {
 		let c_name = std::ffi::CString::new(name).unwrap();
 		let file = File::from(mem::shm_open(&c_name, true).unwrap());
@@ -245,6 +269,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn shared_memory_is_read_and_unlinked() {
 		let name = format!("/poopterm-kitty-{}", std::process::id());
@@ -257,6 +282,7 @@ mod tests {
 		assert_eq!(code(load(&command("t=s"), b"/a/b".to_vec())), "EINVAL");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn shared_memory_is_read_from_an_offset() {
 		let name = format!("/poopterm-kitty-offset-{}", std::process::id());
@@ -278,7 +304,7 @@ mod tests {
 
 	/// macOS rounds shared memory up to whole pages, so only other systems
 	/// know where the client's data ends.
-	#[cfg(not(target_os = "macos"))]
+	#[cfg(all(unix, not(target_os = "macos")))]
 	#[test]
 	fn shared_memory_reads_stop_at_its_end() {
 		let name = format!("/poopterm-kitty-empty-{}", std::process::id());
@@ -299,6 +325,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn shared_memory_names_take_a_leading_slash_and_have_a_limit() {
 		let name = format!("poopterm-kitty-bare-{}", std::process::id());
@@ -328,12 +355,14 @@ mod tests {
 
 	/// A shared memory object of `len` bytes that are never written, so it
 	/// takes no memory however large.
+	#[cfg(unix)]
 	fn sparse_shared_memory(name: &str, len: usize) {
 		let c_name = std::ffi::CString::new(name).unwrap();
 		let file = File::from(mem::shm_open(&c_name, true).unwrap());
 		file.set_len(len as u64).unwrap();
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn shared_memory_too_large_to_transfer_is_refused_and_still_unlinked() {
 		let name = format!("/poopterm-kitty-large-{}", std::process::id());
@@ -351,5 +380,187 @@ mod tests {
 		sparse_shared_memory(&name, MAX_TRANSFER + 1);
 		let part = load(&command("t=s,O=4096,S=8"), name.into_bytes()).unwrap();
 		assert_eq!(part, [0; 8]);
+	}
+
+	/// An empty file of `len` bytes, which takes no space until written.
+	fn sparse_file(name: &str, len: usize) -> PathBuf {
+		let path = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+		let file = File::create(&path).unwrap();
+		file.set_len(len as u64).unwrap();
+		path
+	}
+
+	#[test]
+	fn direct_transfers_ignore_range_keys() {
+		assert_eq!(
+			load(&command("t=d,O=2,S=1"), b"abc".to_vec()).unwrap(),
+			b"abc"
+		);
+		assert_eq!(load(&command("t=d,O=99"), b"abc".to_vec()).unwrap(), b"abc");
+	}
+
+	#[test]
+	fn ranges_clamp_to_the_data_and_stop_at_the_transfer_limit() {
+		let range = |keys: &str, len| super::range(&command(keys), len);
+		assert_eq!(range("", 10).unwrap(), (0, 10));
+		assert_eq!(range("O=2,S=3", 10).unwrap(), (2, 3));
+		assert_eq!(range("O=8,S=5", 10).unwrap(), (8, 2));
+		assert_eq!(range("O=10,S=5", 10).unwrap(), (10, 0));
+		assert_eq!(range("O=99", 10).unwrap(), (10, 0));
+		assert_eq!(range("O=2,S=0", 10).unwrap(), (2, 8));
+		assert_eq!(range("S=11", 10).unwrap(), (0, 10));
+		// Negative values are 0, and a huge offset is the end.
+		assert_eq!(range("O=-1,S=-1", 10).unwrap(), (0, 10));
+		assert_eq!(range("O=4294967295,S=4294967295", 10).unwrap(), (10, 0));
+		assert_eq!(range("", 0).unwrap(), (0, 0));
+		assert_eq!(range("O=1", 0).unwrap(), (0, 0));
+		// Exactly the limit is allowed; one more is refused.
+		assert_eq!(
+			range(&format!("S={MAX_TRANSFER}"), MAX_TRANSFER).unwrap(),
+			(0, MAX_TRANSFER)
+		);
+		assert_eq!(
+			range(&format!("S={}", MAX_TRANSFER + 1), MAX_TRANSFER + 1)
+				.unwrap_err()
+				.code,
+			"EFBIG"
+		);
+		// A range clamped by the data is small even when S is huge.
+		assert_eq!(range("O=5,S=4294967295", 10).unwrap(), (5, 5));
+	}
+
+	#[test]
+	fn file_ranges_are_clamped_and_oversized_ones_refused() {
+		let path = sparse_file("poopterm-kitty-range", MAX_TRANSFER + 1);
+		let name = path.to_str().unwrap().as_bytes().to_vec();
+		assert_eq!(code(load(&command("t=f"), name.clone())), "EFBIG");
+		assert_eq!(
+			code(load(
+				&command(&format!("t=f,S={}", MAX_TRANSFER + 1)),
+				name.clone()
+			)),
+			"EFBIG"
+		);
+		// Starting at the end leaves nothing to read, whatever S says.
+		assert_eq!(
+			load(
+				&command(&format!("t=f,O={}", MAX_TRANSFER + 1)),
+				name.clone()
+			)
+			.unwrap(),
+			b""
+		);
+		assert_eq!(
+			load(&command(&format!("t=f,O={MAX_TRANSFER},S=9")), name.clone()).unwrap(),
+			[0]
+		);
+		// A part within the limit is read.
+		assert_eq!(load(&command("t=f,O=4096,S=8"), name).unwrap(), [0; 8]);
+		assert!(path.exists(), "t=f keeps its file");
+		std::fs::remove_file(&path).unwrap();
+	}
+
+	#[test]
+	fn temporary_files_are_deleted_even_when_the_read_is_refused() {
+		let path = sparse_file("tty-graphics-protocol-large", MAX_TRANSFER + 1);
+		let name = path.to_str().unwrap().as_bytes().to_vec();
+		assert_eq!(code(load(&command("t=t"), name)), "EFBIG");
+		assert!(!path.exists(), "clients expect the file gone");
+		// A marked temporary file that is already gone reports that.
+		let missing = std::env::temp_dir().join(format!(
+			"tty-graphics-protocol-missing-{}",
+			std::process::id()
+		));
+		assert_eq!(
+			code(load(
+				&command("t=t"),
+				missing.to_str().unwrap().as_bytes().to_vec()
+			)),
+			"ENOENT"
+		);
+	}
+
+	#[test]
+	fn temporary_files_are_read_by_range_and_deleted() {
+		let path = temp_file("tty-graphics-protocol-range", b"0123456789");
+		let name = path.to_str().unwrap().as_bytes().to_vec();
+		assert_eq!(load(&command("t=t,O=2,S=3"), name).unwrap(), b"234");
+		assert!(!path.exists());
+	}
+
+	#[test]
+	fn marked_files_outside_a_temporary_directory_are_refused() {
+		let subdir = std::env::temp_dir().join(format!("poopterm-kitty-sub-{}", std::process::id()));
+		std::fs::create_dir_all(&subdir).unwrap();
+		let nested = subdir.join("tty-graphics-protocol-nested");
+		std::fs::write(&nested, b"x").unwrap();
+		let name = nested.to_str().unwrap().as_bytes().to_vec();
+		assert_eq!(code(load(&command("t=t"), name)), "EINVAL");
+		assert!(nested.exists(), "an unmarked location is left alone");
+		std::fs::remove_dir_all(&subdir).unwrap();
+	}
+
+	#[test]
+	fn paths_must_be_absolute_utf8_and_exist() {
+		for payload in [&b""[..], b"relative/x", b"/tmp/\xff"] {
+			assert_eq!(
+				code(load(&command("t=f"), payload.to_vec())),
+				"EINVAL",
+				"{payload:?}"
+			);
+		}
+		let missing =
+			std::env::temp_dir().join(format!("poopterm-kitty-missing-{}", std::process::id()));
+		assert_eq!(
+			code(load(
+				&command("t=f"),
+				missing.to_str().unwrap().as_bytes().to_vec()
+			)),
+			"ENOENT"
+		);
+	}
+
+	#[test]
+	fn directories_are_not_read_as_files() {
+		let dir = std::env::temp_dir();
+		let result = load(&command("t=f"), dir.to_str().unwrap().as_bytes().to_vec());
+		#[cfg(unix)]
+		assert_eq!(result.unwrap_err().code, "EINVAL");
+		// Windows cannot open a directory for reading at all.
+		#[cfg(windows)]
+		assert_eq!(result.unwrap_err().code, "EPERM");
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn unc_and_device_paths_are_refused_before_they_are_opened() {
+		for path in [
+			r"\\server\share\image.png",
+			r"\\?\C:\image.png",
+			r"\\.\pipe\poopterm",
+			r"C:\dir\NUL",
+		] {
+			let error = load(&command("t=f"), path.as_bytes().to_vec()).unwrap_err();
+			assert_eq!(error.code, "EINVAL", "{path}");
+			assert!(
+				error.message.contains("UNC and device"),
+				"{path}: {}",
+				error.message
+			);
+		}
+	}
+
+	#[cfg(not(unix))]
+	#[test]
+	fn shared_memory_transfers_are_unavailable() {
+		for keys in ["t=s", "t=s,O=1,S=2"] {
+			let error = load(&command(keys), b"/poopterm".to_vec()).unwrap_err();
+			assert_eq!(error.code, "EINVAL", "{keys}");
+			assert!(
+				error.message.contains("not available"),
+				"{keys}: {}",
+				error.message
+			);
+		}
 	}
 }

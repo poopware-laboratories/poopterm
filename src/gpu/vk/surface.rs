@@ -23,6 +23,7 @@ pub(crate) const SURFACE: &CStr = c"VK_KHR_surface";
 pub(crate) enum Platform {
 	Wayland,
 	Xlib,
+	Win32,
 	/// No window system: surfaces that show nothing, which test drawing
 	/// to a window against real drivers.
 	Headless,
@@ -34,6 +35,7 @@ impl Platform {
 		let own = match self {
 			Self::Wayland => c"VK_KHR_wayland_surface",
 			Self::Xlib => c"VK_KHR_xlib_surface",
+			Self::Win32 => c"VK_KHR_win32_surface",
 			Self::Headless => c"VK_EXT_headless_surface",
 		};
 		[SURFACE, own]
@@ -44,6 +46,7 @@ impl Platform {
 		match self {
 			Self::Wayland => "Vulkan on Wayland",
 			Self::Xlib => "Vulkan on X11",
+			Self::Win32 => "Vulkan on Windows",
 			Self::Headless => "Vulkan, headless",
 		}
 	}
@@ -63,6 +66,12 @@ pub(crate) enum Window {
 		display: NonNull<c_void>,
 		window: c_ulong,
 	},
+	Win32 {
+		/// An `HINSTANCE`, as an address.
+		hinstance: usize,
+		/// An `HWND`, as an address.
+		hwnd: usize,
+	},
 	Headless,
 }
 
@@ -71,6 +80,7 @@ impl Window {
 		match self {
 			Self::Wayland { .. } => Platform::Wayland,
 			Self::Xlib { .. } => Platform::Xlib,
+			Self::Win32 { .. } => Platform::Win32,
 			Self::Headless => Platform::Headless,
 		}
 	}
@@ -119,7 +129,7 @@ impl Surface {
 			return Err(Error::Missing(platform.extensions()[1]));
 		}
 		let functions = Functions::load(instance)?;
-		let (wayland, xlib, headless);
+		let (wayland, xlib, win32, headless);
 		let (name, info): (&'static CStr, *const c_void) = match window {
 			Window::Wayland { display, surface } => {
 				wayland = WaylandSurfaceCreateInfo {
@@ -140,6 +150,16 @@ impl Surface {
 					window,
 				};
 				(c"vkCreateXlibSurfaceKHR", (&raw const xlib).cast())
+			}
+			Window::Win32 { hinstance, hwnd } => {
+				win32 = Win32SurfaceCreateInfo {
+					s_type: STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO,
+					next: ptr::null(),
+					flags: 0,
+					hinstance,
+					hwnd,
+				};
+				(c"vkCreateWin32SurfaceKHR", (&raw const win32).cast())
 			}
 			Window::Headless => {
 				headless = HeadlessSurfaceCreateInfo {

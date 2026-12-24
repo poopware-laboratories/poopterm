@@ -101,7 +101,7 @@ fn the_hooks_print_for_nu_and_nushell() {
 	let error = super::script("tcsh").unwrap_err();
 	assert_eq!(
 		error,
-		"unsupported shell: tcsh; choose zsh, bash, fish, or nu"
+		"unsupported shell: tcsh; choose zsh, bash, fish, nu, or powershell"
 	);
 }
 

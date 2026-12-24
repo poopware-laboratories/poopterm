@@ -32,6 +32,10 @@ pub(crate) enum Selection {
 /// One clipboard change: the same content in one or more MIME types.
 #[derive(Clone, Debug)]
 pub(crate) struct ClipboardWrite {
+	#[cfg_attr(
+		all(windows, not(test)),
+		expect(dead_code, reason = "Windows has no primary selection")
+	)]
 	pub selection: Selection,
 	pub items: Vec<(String, Arc<[u8]>)>,
 }

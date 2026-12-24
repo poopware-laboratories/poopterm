@@ -30,7 +30,14 @@ pub(super) fn target(window: RawWindowHandle, display: RawDisplayHandle) -> Opti
 		}
 		(RawWindowHandle::Xlib(window), RawDisplayHandle::Xlib(display)) => {
 			// X window ids are 32 bits, whatever Xlib's `long` holds.
+			#[cfg(unix)]
 			let id = u32::try_from(window.window).ok().filter(|&id| id != 0)?;
+			#[cfg(not(unix))]
+			let id = window.window;
+			#[cfg(not(unix))]
+			if id == 0 {
+				return None;
+			}
 			Some(Target::X11 {
 				display: display.display?.as_ptr(),
 				window: id,

@@ -179,3 +179,44 @@ fn a_closed_standard_error_does_not_stop_the_refusal() {
 	assert!(refuse(&[("SSE3", true, false)], &mut Closed));
 	assert!(!refuse(&[("SSE3", true, true)], &mut Closed));
 }
+
+/// A writer that takes only part of the message, then nothing: the check
+/// still decides, and does not panic on the failed write.
+#[test]
+fn a_partly_written_refusal_still_reports_the_problem() {
+	struct Short {
+		left: usize,
+	}
+	impl std::io::Write for Short {
+		fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+			let written = self.left.min(bytes.len());
+			self.left -= written;
+			Ok(written)
+		}
+		fn flush(&mut self) -> std::io::Result<()> {
+			Ok(())
+		}
+	}
+	let lacking = [("SSE4.1", true, false), ("POPCNT", true, false)];
+	assert!(refuse(&lacking, &mut Short { left: 10 }));
+	assert!(!refuse(&[("SSE4.1", true, true)], &mut Short { left: 0 }));
+}
+
+/// CPUID is what the check reads, so it must agree with what `std` detects
+/// for every feature of the level, not just SSE4.2.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn cpuid_reports_each_level_feature_like_std_detects_it() {
+	let ecx = super::leaf_1_ecx();
+	let detected = [
+		std::arch::is_x86_feature_detected!("sse3"),
+		std::arch::is_x86_feature_detected!("ssse3"),
+		std::arch::is_x86_feature_detected!("cmpxchg16b"),
+		std::arch::is_x86_feature_detected!("sse4.1"),
+		std::arch::is_x86_feature_detected!("sse4.2"),
+		std::arch::is_x86_feature_detected!("popcnt"),
+	];
+	for ((name, _, present), detected) in features(ecx).into_iter().zip(detected) {
+		assert_eq!(present, detected, "{name}");
+	}
+}

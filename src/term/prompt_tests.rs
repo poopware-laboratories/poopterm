@@ -3,7 +3,10 @@
 use crate::{
 	parser::Parser,
 	shell_integration::Phase,
-	term::Term,
+	term::{
+		Term,
+		test_paths::{dir, uri_path},
+	},
 	theme::{Theme, ThemeKind},
 };
 
@@ -235,16 +238,24 @@ fn vscode_markers_work_like_semantic_prompts() {
 #[test]
 fn vscode_properties_report_the_directory() {
 	let mut t = terminal();
-	send(&mut t, "\x1b]633;P;Cwd=/usr/lib\x07");
-	assert_eq!(t.cwd, std::path::Path::new("/usr/lib"));
-	send(&mut t, "\x1b]633;P;Cwd=file://localhost/srv/a%20b\x07");
-	assert_eq!(t.cwd, std::path::Path::new("/srv/a b"));
+	let system = dir("/usr/lib");
+	send(&mut t, &format!("\x1b]633;P;Cwd={}\x07", system.display()));
+	assert_eq!(t.cwd, system);
+	let site = dir("/srv/a b");
+	send(
+		&mut t,
+		&format!(
+			"\x1b]633;P;Cwd=file://localhost{}\x07",
+			uri_path("/srv/a%20b")
+		),
+	);
+	assert_eq!(t.cwd, site);
 	// Another machine's directory is not one here.
 	send(&mut t, "\x1b]633;P;Cwd=file://elsewhere.invalid/opt\x07");
-	assert_eq!(t.cwd, std::path::Path::new("/srv/a b"));
+	assert_eq!(t.cwd, site);
 	// Relative paths, unknown properties and malformed pairs change nothing.
 	for property in ["Cwd=tmp", "IsWindows=True", "Cwd", "Other=/x"] {
 		send(&mut t, &format!("\x1b]633;P;{property}\x07"));
-		assert_eq!(t.cwd, std::path::Path::new("/srv/a b"), "{property}");
+		assert_eq!(t.cwd, site, "{property}");
 	}
 }

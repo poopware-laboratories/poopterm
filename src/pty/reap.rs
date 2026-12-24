@@ -1,31 +1,44 @@
 //! Reaping every shell from one thread instead of one thread per tab: a
 //! [`Reaper`] watches its children through [`Exits`], waits for each as it
 //! ends and hands its [`Exit`] to the code given with it.
+//!
+//! Windows has no `kqueue`/pidfd to watch many processes from one call, so
+//! each child gets a short-lived thread waiting on its process handle; a
+//! terminal has tens of tabs, not thousands.
 
-use super::spawn::{Child, Exit};
+use super::spawn::Child;
+#[cfg(unix)]
+use super::spawn::Exit;
+#[cfg(unix)]
 use crate::sys::exits::Exits;
+#[cfg(unix)]
+use std::io;
+use std::thread;
+#[cfg(unix)]
 use std::{
-	collections::HashMap,
-	io,
 	sync::{Arc, Mutex, PoisonError},
-	thread::{self, JoinHandle},
+	thread::JoinHandle,
 };
 
 /// What to call with a child's end, on the reaper's thread.
+#[cfg(unix)]
 type Then = Box<dyn FnOnce(io::Result<Exit>) + Send>;
 
+#[cfg(unix)]
 /// One thread that reaps every child given to it.
 pub(crate) struct Reaper {
 	shared: Arc<Shared>,
 	thread: Option<JoinHandle<()>>,
 }
 
+#[cfg(unix)]
 struct Shared {
 	exits: Exits,
 	/// The children being watched, by pid, with what to call when each ends.
-	watched: Mutex<HashMap<libc::pid_t, (Child, Then)>>,
+	watched: Mutex<std::collections::HashMap<libc::pid_t, (Child, Then)>>,
 }
 
+#[cfg(unix)]
 impl Reaper {
 	/// Starts the reaper's thread.
 	pub(crate) fn new() -> io::Result<Self> {
@@ -66,6 +79,7 @@ impl Reaper {
 	}
 }
 
+#[cfg(unix)]
 impl Drop for Reaper {
 	fn drop(&mut self) {
 		// Children still running are left to the system once we exit. A
@@ -80,8 +94,11 @@ impl Drop for Reaper {
 	}
 }
 
+#[cfg(unix)]
 impl Shared {
-	fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<libc::pid_t, (Child, Then)>> {
+	fn lock(
+		&self,
+	) -> std::sync::MutexGuard<'_, std::collections::HashMap<libc::pid_t, (Child, Then)>> {
 		self.watched.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 
@@ -98,6 +115,7 @@ impl Shared {
 	}
 }
 
+#[cfg(unix)]
 /// Reaps `child` once it ends, on the process's one reaper, started on
 /// first use; on a thread of its own should the reaper not start.
 pub(crate) fn reap_later(child: Child) {
@@ -108,11 +126,45 @@ pub(crate) fn reap_later(child: Child) {
 	}
 }
 
+#[cfg(unix)]
 /// Reaps a child that has ended and says how to its code.
 fn finish((mut child, then): (Child, Then)) {
 	then(child.wait());
 }
 
-#[cfg(test)]
+#[cfg(windows)]
+/// Reaps `child` on a thread of its own, so the UI thread never waits. A
+/// thread that cannot start must not strand the child unwaited (its
+/// console would never close): reap here instead.
+pub(crate) fn reap_later(child: Child) {
+	use std::sync::{Arc, Mutex};
+	let shared = Arc::new(Mutex::new(Some(child)));
+	let worker = Arc::clone(&shared);
+	let spawned = thread::Builder::new()
+		.name("pty-reaper".into())
+		.spawn(move || {
+			let mut guard = worker
+				.lock()
+				.unwrap_or_else(std::sync::PoisonError::into_inner);
+			if let Some(mut child) = guard.take() {
+				let _ = child.wait();
+			}
+		});
+	if let Err(error) = spawned {
+		crate::warnings::warning!("could not start the reaper thread ({error}); reaping here");
+		let mut guard = shared
+			.lock()
+			.unwrap_or_else(std::sync::PoisonError::into_inner);
+		if let Some(mut child) = guard.take() {
+			let _ = child.wait();
+		}
+	}
+}
+
+#[cfg(all(test, unix))]
 #[path = "reap_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "reap_windows_tests.rs"]
+mod windows_tests;

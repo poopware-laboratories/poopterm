@@ -7,7 +7,7 @@
 //! get `TERM=xterm-256color`.
 use std::path::PathBuf;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod effect_tests;
 #[cfg(test)]
 mod size_tests;
@@ -61,24 +61,35 @@ pub(crate) fn installed_in(dirs: &[PathBuf]) -> bool {
 }
 
 /// System-wide directories ncurses searches, which root and `sudo` see too.
+/// Native Windows programs ignore terminfo, so there is none to find there
+/// and shells get `xterm-256color`.
 fn search_dirs() -> Vec<PathBuf> {
-	[
-		"/etc/terminfo",
-		"/lib/terminfo",
-		"/usr/share/terminfo",
-		"/usr/lib/terminfo",
-		"/usr/local/share/terminfo",
-		"/opt/homebrew/share/terminfo",
-		"/usr/local/opt/ncurses/share/terminfo",
-	]
-	.map(PathBuf::from)
-	.to_vec()
+	#[cfg(unix)]
+	{
+		[
+			"/etc/terminfo",
+			"/lib/terminfo",
+			"/usr/share/terminfo",
+			"/usr/lib/terminfo",
+			"/usr/local/share/terminfo",
+			"/opt/homebrew/share/terminfo",
+			"/usr/local/opt/ncurses/share/terminfo",
+		]
+		.map(PathBuf::from)
+		.to_vec()
+	}
+	#[cfg(not(unix))]
+	{
+		Vec::new()
+	}
 }
 
 #[cfg(test)]
 pub(super) mod tests {
 	use super::*;
-	use std::{env, fs, path::Path, process::Command};
+	#[cfg(unix)]
+	use std::env;
+	use std::{fs, path::Path, process::Command};
 
 	/// The ncurses version a `tic -V` banner names, as (major, minor).
 	pub(super) fn ncurses_version(banner: &str) -> Option<(u32, u32)> {
@@ -146,6 +157,7 @@ pub(super) mod tests {
 		assert!(!installed_in(std::slice::from_ref(&empty.0)));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn only_system_wide_entries_count() {
 		// sudo resets HOME and TERMINFO*, and ssh carries none of them, so an
@@ -158,6 +170,19 @@ pub(super) mod tests {
 				"{dir:?}"
 			);
 		}
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_has_no_terminfo_so_shells_get_xterm_256color() {
+		// Native Windows programs ignore terminfo: there is nowhere to find
+		// the entry, so the fallback is chosen.
+		assert!(search_dirs().is_empty());
+		let env = resolve(None);
+		assert_eq!(env.term, "xterm-256color");
+		assert!(env.extra.is_empty());
+		// An explicit term is still the user's choice.
+		assert_eq!(resolve(Some("xterm-poopterm")).term, "xterm-poopterm");
 	}
 
 	#[test]
@@ -404,6 +429,7 @@ pub(super) mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn sequences_generated_from_the_entry_take_effect() {
 		if !full_tic() || !have("tput") {
@@ -451,6 +477,7 @@ pub(super) mod tests {
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn cursor_color_overline_and_single_insert_take_effect() {
 		if !full_tic() || !have("tput") {
@@ -491,6 +518,7 @@ pub(super) mod tests {
 		assert_eq!(&row[..4], " abc", "ich1 inserts one blank");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn memory_lock_and_title_capabilities_take_effect() {
 		if !full_tic() || !have("tput") {
@@ -528,6 +556,7 @@ pub(super) mod tests {
 		assert_eq!(term.title, "hello");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn cub1_in_the_first_column_wraps_as_bw_says() {
 		if !full_tic() || !have("tput") {
@@ -557,6 +586,7 @@ pub(super) mod tests {
 		assert_eq!((term.cx, term.cy), (9, 1));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn flash_reverses_the_screen_and_puts_it_back() {
 		if !full_tic() || !have("tput") {
@@ -588,6 +618,7 @@ pub(super) mod tests {
 		assert!(!term.reverse_screen, "and back");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn meta_mode_capabilities_switch_alt_between_the_eighth_bit_and_escape() {
 		if !full_tic() || !have("tput") {
@@ -633,6 +664,7 @@ pub(super) mod tests {
 		assert!(!term.keyboard.eight_bit_meta, "and clears the eighth bit");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn setulc_and_setal_set_the_underline_color() {
 		if !full_tic() || !have("tput") {
@@ -664,5 +696,155 @@ pub(super) mod tests {
 		parser.advance(&mut term, b"A");
 		let extra = term.grid[0][0].extra;
 		assert_eq!(term.extras.underline_color(extra), Some(0xff00ff));
+	}
+
+	/// The capability lines of `entry` as (name, value); booleans have none.
+	fn capability_lines(entry: &str) -> Vec<(&str, Option<&str>)> {
+		entry
+			.lines()
+			.filter(|line| line.starts_with('\t'))
+			.map(|line| {
+				let cap = line.trim().trim_end_matches(',');
+				match cap.split_once(['=', '#']) {
+					Some((name, value)) => (name, Some(value)),
+					None => (cap, None),
+				}
+			})
+			.collect()
+	}
+
+	fn capability<'a>(entry: &'a str, name: &str) -> Option<&'a str> {
+		capability_lines(entry)
+			.into_iter()
+			.find(|(cap, _)| *cap == name)
+			.and_then(|(_, value)| value)
+	}
+
+	fn advertised(entry: &str, name: &str) -> bool {
+		capability_lines(entry).iter().any(|(cap, _)| *cap == name)
+	}
+
+	#[test]
+	fn the_entry_advertises_what_the_terminal_honors() {
+		for boolean in [
+			"am", "AX", "bce", "bw", "ccc", "hs", "km", "mir", "msgr", "npc", "OTbs", "Tc", "xenl", "XF",
+			"XT",
+		] {
+			assert!(advertised(SMALL, boolean), "{boolean}");
+			assert_eq!(capability(SMALL, boolean), None, "{boolean} takes no value");
+		}
+		for (name, value) in [
+			("colors", "0x100"),
+			("cols", "80"),
+			("it", "8"),
+			("lines", "24"),
+			("pairs", "0x10000"),
+		] {
+			assert_eq!(capability(SMALL, name), Some(value), "{name}");
+		}
+	}
+
+	#[test]
+	fn every_capability_is_well_formed_and_defined_once() {
+		for (label, entry) in [("small", SMALL), ("full", SOURCE)] {
+			let mut seen = std::collections::HashSet::new();
+			for line in entry.lines().filter(|line| line.starts_with('\t')) {
+				assert!(line.ends_with(','), "{label}: {line:?}");
+				let cap = line.trim().trim_end_matches(',');
+				let name = cap.split(['=', '#']).next().unwrap();
+				assert!(!name.is_empty(), "{label}: {line:?}");
+				assert!(
+					name.chars().all(|c| c.is_ascii_alphanumeric()),
+					"{label}: {name:?}"
+				);
+				assert!(seen.insert(name), "{label}: {name} is defined twice");
+			}
+			assert!(!seen.is_empty(), "{label}");
+		}
+	}
+
+	#[test]
+	fn the_entry_text_holds_no_raw_control_characters() {
+		// Only the line and field separators are literal; every other control
+		// character must be written as an escape or tic would read it as one.
+		for (label, entry) in [("small", SMALL), ("full", SOURCE)] {
+			for (index, c) in entry.chars().enumerate() {
+				assert!(
+					matches!(c, '\n' | '\t') || !c.is_control(),
+					"{label}: control {c:?} at {index}"
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn control_characters_are_written_as_escapes() {
+		assert_eq!(capability(SMALL, "bel"), Some("^G"));
+		assert_eq!(capability(SMALL, "fsl"), Some("^G"));
+		assert_eq!(capability(SMALL, "ht"), Some("^I"));
+		assert_eq!(capability(SMALL, "cub1"), Some("^H"));
+		assert_eq!(capability(SMALL, "kbs"), Some("^?"));
+		// Octal for the BEL that ends a string, and escaped backslashes.
+		assert_eq!(capability(SMALL, "dsl"), Some(r"\E]2;\007"));
+		assert_eq!(capability(SMALL, "Cr"), Some(r"\E]112\E\\"));
+		// Padding and parameterized values survive untouched.
+		assert_eq!(capability(SMALL, "flash"), Some(r"\E[?5h$<100/>\E[?5l"));
+		assert!(capability(SMALL, "cup").unwrap().contains("%i%p1%d;%p2%dH"));
+	}
+
+	#[test]
+	fn choose_term_trims_and_only_lowercase_auto_is_automatic() {
+		for (configured, available, expected) in [
+			(None, true, NAME),
+			(None, false, "xterm-256color"),
+			(Some(""), true, NAME),
+			(Some(""), false, "xterm-256color"),
+			(Some("  "), true, NAME),
+			(Some("auto"), false, "xterm-256color"),
+			(Some(" auto "), true, NAME),
+			(Some("xterm"), true, "xterm"),
+			(Some(" xterm-256color "), false, "xterm-256color"),
+			(Some("AUTO"), false, "AUTO"),
+		] {
+			assert_eq!(
+				choose_term(configured, available),
+				expected,
+				"{configured:?}/{available}"
+			);
+		}
+	}
+
+	#[test]
+	fn resolved_environments_only_set_the_term_variable() {
+		assert_eq!(
+			resolve(Some("vt100")),
+			TermEnv {
+				term: "vt100".into(),
+				extra: Vec::new(),
+			}
+		);
+		let automatic = resolve(None);
+		assert!(matches!(automatic.term.as_str(), "xterm-256color" | NAME));
+		assert!(automatic.extra.is_empty());
+		// Native Windows programs ignore terminfo, so none is looked for.
+		#[cfg(not(unix))]
+		{
+			assert_eq!(automatic.term, "xterm-256color");
+			assert_eq!(resolve(Some("auto")).term, "xterm-256color");
+		}
+	}
+
+	#[test]
+	fn the_full_entry_adds_capabilities_newer_ncurses_can_hold() {
+		assert!(SOURCE.len() > SMALL.len());
+		for name in ["cvvis", "kUP7", "smglr", "xr"] {
+			assert!(capability(SOURCE, name).is_some(), "{name}");
+			assert!(!advertised(SMALL, name), "{name} is full only");
+		}
+		for name in ["meml", "Ss", "Setulc"] {
+			assert!(advertised(SMALL, name), "{name}");
+			assert!(advertised(SOURCE, name), "{name}");
+		}
+		assert!(advertised(SOURCE, "Su") && advertised(SOURCE, "Sxl"));
 	}
 }

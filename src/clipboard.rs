@@ -1,13 +1,20 @@
-//! System clipboard and URL opening through platform helper programs.
-use crate::term::clipboard::{ClipboardWrite, Selection};
+//! System clipboard and URL opening through platform helper programs, or
+//! the Windows clipboard directly.
+use crate::term::clipboard::ClipboardWrite;
+#[cfg(unix)]
+use crate::term::clipboard::Selection;
 #[cfg(all(unix, not(target_os = "macos")))]
 use std::env;
-use std::{
-	io::Write,
-	process::{Command, Stdio},
-	thread,
-};
+#[cfg(windows)]
+#[path = "clipboard_windows.rs"]
+mod windows;
+#[cfg(unix)]
+use std::process::Command;
+use std::thread;
+#[cfg(unix)]
+use std::{io::Write, process::Stdio};
 
+#[cfg(unix)]
 pub(crate) fn clipboard_write_with(
 	program: &str,
 	args: &[&str],
@@ -16,6 +23,7 @@ pub(crate) fn clipboard_write_with(
 	write_bytes_with(program, args, text.as_bytes())
 }
 
+#[cfg(unix)]
 fn write_bytes_with(program: &str, args: &[&str], data: &[u8]) -> std::io::Result<()> {
 	let mut child = Command::new(program)
 		.args(args)
@@ -32,6 +40,7 @@ fn write_bytes_with(program: &str, args: &[&str], data: &[u8]) -> std::io::Resul
 	}
 }
 
+#[cfg(unix)]
 pub(crate) fn clipboard_read_with(program: &str, args: &[&str]) -> std::io::Result<String> {
 	let output = Command::new(program).args(args).output()?;
 	if output.status.success() {
@@ -53,13 +62,18 @@ pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
 	Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
 	let mut child = Command::new("xdg-open").arg(target).spawn()?;
 	thread::spawn(move || {
 		let _ = child.wait();
 	});
 	Ok(())
+}
+
+#[cfg(windows)]
+pub(crate) fn open_external(target: &str) -> std::io::Result<()> {
+	windows::open_external(target)
 }
 
 #[cfg(target_os = "macos")]
@@ -94,18 +108,14 @@ pub(crate) fn clipboard_read() -> std::io::Result<String> {
 		.or_else(|_| clipboard_read_with("xsel", &["--clipboard", "--output"]))
 }
 
-#[cfg(not(unix))]
-pub(crate) fn clipboard_write(_: &str) -> std::io::Result<()> {
-	Err(std::io::Error::other(
-		"clipboard support is unavailable on this platform",
-	))
+#[cfg(windows)]
+pub(crate) fn clipboard_write(text: &str) -> std::io::Result<()> {
+	windows::write(text)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 pub(crate) fn clipboard_read() -> std::io::Result<String> {
-	Err(std::io::Error::other(
-		"clipboard support is unavailable on this platform",
-	))
+	windows::read()
 }
 
 /// Performs a clipboard write a program requested (OSC 52 or 5522) on a
@@ -172,9 +182,73 @@ fn write_selection(write: &ClipboardWrite) -> std::io::Result<()> {
 	})
 }
 
-#[cfg(not(unix))]
-fn write_selection(_: &ClipboardWrite) -> std::io::Result<()> {
-	Err(std::io::Error::other(
-		"clipboard support is unavailable on this platform",
-	))
+#[cfg(windows)]
+fn write_selection(write: &ClipboardWrite) -> std::io::Result<()> {
+	let Some((mime, data)) = preferred(write) else {
+		return Ok(());
+	};
+	if !mime.starts_with("text/plain") {
+		return Err(std::io::Error::other(
+			"only plain text can be copied on Windows",
+		));
+	}
+	windows::write(&String::from_utf8_lossy(data))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::term::clipboard::Selection;
+	use std::sync::Arc;
+
+	fn sample(items: &[(&str, &[u8])]) -> ClipboardWrite {
+		ClipboardWrite {
+			selection: Selection::Clipboard,
+			items: items
+				.iter()
+				.map(|(mime, data)| (mime.to_string(), Arc::from(*data)))
+				.collect(),
+		}
+	}
+
+	#[test]
+	fn a_plain_text_item_is_preferred_over_earlier_types() {
+		let write = sample(&[("image/png", b"png"), ("text/plain", b"plain")]);
+		assert_eq!(preferred(&write), Some(("text/plain", &b"plain"[..])));
+	}
+
+	#[test]
+	fn a_text_type_with_parameters_counts_as_plain_text() {
+		let write = sample(&[
+			("application/octet-stream", b"raw"),
+			("text/plain;charset=utf-8", b"text"),
+		]);
+		assert_eq!(
+			preferred(&write),
+			Some(("text/plain;charset=utf-8", &b"text"[..]))
+		);
+	}
+
+	#[test]
+	fn the_first_text_item_wins_among_several() {
+		let write = sample(&[("text/plain", b"one"), ("text/plain;charset=utf-8", b"two")]);
+		assert_eq!(preferred(&write), Some(("text/plain", &b"one"[..])));
+	}
+
+	#[test]
+	fn without_text_the_first_item_is_taken_and_none_for_nothing() {
+		let write = sample(&[("image/png", b"png"), ("image/jpeg", b"jpg")]);
+		assert_eq!(preferred(&write), Some(("image/png", &b"png"[..])));
+		assert_eq!(preferred(&sample(&[])), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_program_write_offers_only_text_to_the_windows_clipboard() {
+		// Nothing to write succeeds; a non-text type is refused before the
+		// clipboard is touched.
+		assert!(write_selection(&sample(&[])).is_ok());
+		let error = write_selection(&sample(&[("image/png", b"png")])).unwrap_err();
+		assert!(error.to_string().contains("only plain text"), "{error}");
+	}
 }

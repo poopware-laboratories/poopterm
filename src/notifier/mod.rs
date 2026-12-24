@@ -2,14 +2,16 @@
 //! freedesktop.org service on Linux and the BSDs, Notification Center on
 //! macOS. Decides whether to show them at all: the program's occasion and
 //! a rate limit per session.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 mod freedesktop;
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(all(test, unix, not(target_os = "macos")))]
 mod freedesktop_tests;
 #[cfg(target_os = "macos")]
 mod macos;
 mod rate;
 mod routes;
+#[cfg(windows)]
+mod windows;
 
 pub(crate) use rate::RateLimit;
 pub(crate) use routes::Routes;
@@ -22,18 +24,22 @@ pub(crate) type Report = Box<dyn Fn(u64, Event) + Send>;
 
 /// The platform's notification service.
 pub(crate) struct Notifier {
-	#[cfg(not(target_os = "macos"))]
+	#[cfg(all(unix, not(target_os = "macos")))]
 	backend: freedesktop::Freedesktop,
 	#[cfg(target_os = "macos")]
 	backend: macos::Macos,
+	#[cfg(windows)]
+	backend: windows::Windows,
 }
 
 impl Notifier {
 	pub(crate) fn new(report: Report) -> Self {
-		#[cfg(not(target_os = "macos"))]
+		#[cfg(all(unix, not(target_os = "macos")))]
 		let backend = freedesktop::Freedesktop::start(None, report);
 		#[cfg(target_os = "macos")]
 		let backend = macos::Macos::new(report);
+		#[cfg(windows)]
+		let backend = windows::Windows::new(report);
 		Self { backend }
 	}
 

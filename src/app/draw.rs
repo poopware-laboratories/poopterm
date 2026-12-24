@@ -92,7 +92,12 @@ impl App {
 		}
 		// pr-check: end window glue
 		let key = self.draw_key();
-		#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+		#[cfg(any(
+			target_os = "linux",
+			target_os = "freebsd",
+			target_vendor = "apple",
+			windows
+		))]
 		if let renderer::Renderer::Gpu(gpu) = renderer {
 			let showing = Instant::now();
 			self.renderer = self.draw_on_gpu(gpu, key, size);
@@ -181,8 +186,7 @@ impl App {
 
 	/// The selection in rows of the frame being drawn; it is kept in lines.
 	fn selection_rows(&self) -> Option<Selection> {
-		let history_base = self.frame.top_line - self.frame.first_row;
-		self.selection?.in_rows(history_base)
+		selection_rows(&self.frame, self.selection)
 	}
 
 	/// Inputs besides the grid's content that change how it is drawn.
@@ -247,15 +251,14 @@ impl App {
 	/// The space around the grid, inside the border and between the chrome,
 	/// that edge cell backgrounds extend into.
 	pub(super) fn padding_area(&self, width: usize, height: usize) -> crate::graphics::Rect {
-		let x = self.border + self.sidebar_extent();
-		let y = self.padding_top;
-		let bottom = height.saturating_sub(self.status_height + self.border);
-		crate::graphics::Rect {
-			x,
-			y,
-			width: width.saturating_sub(x + self.border),
-			height: bottom.saturating_sub(y),
-		}
+		padding_area(
+			width,
+			height,
+			self.border + self.sidebar_extent(),
+			self.padding_top,
+			self.status_height,
+			self.border,
+		)
 	}
 
 	/// How the window draws `frame` as its grid, edge backgrounds reaching
@@ -380,5 +383,189 @@ impl App {
 		let bar = status_bar(&input, rect, (scale, ui.px * 0.76), &self.theme);
 		drop(term);
 		paint(p, &mut self.ui_fonts, |s, f| draw_status_bar(s, f, &bar));
+	}
+}
+
+/// The space around the grid in a `width`×`height` window, inside the
+/// border: `left` pixels of border and sidebar, `top` pixels of chrome
+/// above it, and `status` plus the border below.
+fn padding_area(
+	width: usize,
+	height: usize,
+	left: usize,
+	top: usize,
+	status: usize,
+	border: usize,
+) -> crate::graphics::Rect {
+	let bottom = height.saturating_sub(status + border);
+	crate::graphics::Rect {
+		x: left,
+		y: top,
+		width: width.saturating_sub(left + border),
+		height: bottom.saturating_sub(top),
+	}
+}
+
+/// `selection`, kept in lines, as rows of `frame`: the lines scrolled into
+/// history are before its first row.
+fn selection_rows(frame: &Frame, selection: Option<Selection>) -> Option<Selection> {
+	let history_base = frame.top_line - frame.first_row;
+	selection?.in_rows(history_base)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::{graphics::Rect, parser::Parser};
+
+	fn rect(x: usize, y: usize, width: usize, height: usize) -> Rect {
+		Rect {
+			x,
+			y,
+			width,
+			height,
+		}
+	}
+
+	#[test]
+	fn the_grid_area_sits_inside_the_border_between_the_chrome() {
+		// An 800×600 window: one pixel of border, five above the grid and
+		// a 26 pixel status bar (and the border) below it.
+		assert_eq!(padding_area(800, 600, 1, 5, 26, 1), rect(1, 5, 798, 568));
+	}
+
+	#[test]
+	fn the_sidebar_and_side_insets_move_the_grid_right_and_narrow_it() {
+		// 220 pixels of vertical tabs, a phone's 33 pixel left inset and the
+		// border.
+		let left = 1 + 220 + 33;
+		assert_eq!(
+			padding_area(800, 600, left, 5, 26, 1),
+			rect(left, 5, 800 - left - 1, 568)
+		);
+	}
+
+	#[test]
+	fn a_window_with_no_room_for_the_grid_saturates_to_nothing() {
+		// Narrower than the sidebar and the border beside it.
+		assert_eq!(padding_area(10, 600, 240, 5, 26, 1), rect(240, 5, 0, 568));
+		// Shorter than the status bar, the chrome above and the border.
+		assert_eq!(padding_area(800, 20, 1, 5, 26, 1), rect(1, 5, 798, 0));
+		// Exactly the chrome on every side: a zero-sized area, not a panic.
+		assert_eq!(padding_area(241, 32, 240, 5, 26, 1), rect(240, 5, 0, 0));
+	}
+
+	#[test]
+	fn the_grid_area_never_leaves_the_window_or_overlaps_the_chrome() {
+		let (left, top, status, border) = (240, 5, 26, 1);
+		for width in 0..600 {
+			let area = padding_area(width, 300, left, top, status, border);
+			assert!(area.width == 0 || area.x + area.width <= width, "{width}");
+		}
+		for height in 0..600 {
+			let area = padding_area(800, height, left, top, status, border);
+			assert!(
+				area.height == 0 || area.y + area.height <= height,
+				"{height}"
+			);
+			if height >= top + status + border {
+				assert_eq!(area.y + area.height + status + border, height, "{height}");
+			}
+		}
+	}
+
+	#[test]
+	fn a_window_with_only_a_border_has_no_chrome_to_clear() {
+		// No status bar and no padding: the grid takes the window inside the rim.
+		assert_eq!(padding_area(100, 50, 1, 0, 0, 1), rect(1, 0, 98, 49));
+		// A zero-sized window is all chrome: nothing left, and no panic.
+		assert_eq!(padding_area(0, 0, 1, 0, 0, 1), rect(1, 0, 0, 0));
+	}
+
+	#[test]
+	fn the_grid_width_and_height_depend_on_their_own_side_only() {
+		let tall = padding_area(800, 600, 1, 5, 26, 1);
+		let narrow = padding_area(100, 600, 1, 5, 26, 1);
+		assert_eq!(tall.height, narrow.height);
+		let short = padding_area(800, 100, 1, 5, 26, 1);
+		assert_eq!(tall.width, short.width);
+	}
+
+	#[test]
+	fn a_wider_window_never_shrinks_the_grid() {
+		let mut previous = 0;
+		for width in 0..200 {
+			let area = padding_area(width, 300, 20, 5, 26, 1);
+			assert!(area.width >= previous, "{width}");
+			previous = area.width;
+		}
+	}
+
+	#[test]
+	fn every_kind_of_selection_maps_with_the_frames_history_base() {
+		let mut frame = Frame::default();
+		frame.top_line = 20;
+		frame.first_row = 4;
+		let base = 16;
+		let at = CellPoint::new;
+		let selections = [
+			Selection {
+				start: at(base, 0),
+				end: at(base + 3, 5),
+				block: false,
+			},
+			Selection {
+				start: at(base - 4, 2),
+				end: at(base + 1, 7),
+				block: false,
+			},
+			Selection {
+				start: at(base - 4, 6),
+				end: at(base + 1, 2),
+				block: true,
+			},
+			Selection {
+				start: at(base - 9, 0),
+				end: at(base - 5, 3),
+				block: false,
+			},
+		];
+		for selection in selections {
+			assert_eq!(
+				selection_rows(&frame, Some(selection)),
+				selection.in_rows(base),
+				"{selection:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_frame_numbers_its_lines_from_the_history_base() {
+		// A three-row terminal with a short scrollback evicts lines as it
+		// prints, so its frame's first row is not line 0.
+		let mut term = Term::new(10, 3, Theme::from_kind(ThemeKind::Poop), "/".into());
+		term.scrollback_limit = 4;
+		let mut parser = Parser::new();
+		for line in 0..12 {
+			parser.advance(&mut term, format!("line {line}\r\n").as_bytes());
+		}
+		let mut frame = Frame::default();
+		term.snapshot(&mut frame);
+		assert!(term.history_base > 0);
+		let history_base = frame.top_line - frame.first_row;
+		assert_eq!(history_base, term.history_base);
+
+		// A selection kept in lines lands one row below the top of the
+		// screen, whatever the history base.
+		let line = history_base + 1;
+		let selection = Selection {
+			start: CellPoint::new(line, 0),
+			end: CellPoint::new(line + 1, 4),
+			block: false,
+		};
+		let rows = selection_rows(&frame, Some(selection)).unwrap();
+		assert_eq!(rows.start, CellPoint::new(1, 0));
+		assert_eq!(rows.end, CellPoint::new(2, 4));
+		assert_eq!(selection_rows(&frame, None), None);
 	}
 }

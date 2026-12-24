@@ -62,6 +62,7 @@ fn an_empty_file_reads_as_empty_bytes_which_no_font_parses() {
 	let path = dir.join("empty.ttf");
 	fs::write(&path, b"").unwrap();
 	let data = read_file(&path).unwrap();
+	assert!(matches!(data, Data::Owned(_)), "nothing to map");
 	assert!(data.is_empty());
 	assert!(Font::from_bytes(data, 0).is_err());
 }
@@ -124,7 +125,10 @@ fn the_configured_font_is_mapped() {
 fn a_configured_font_that_is_missing_reports_why() {
 	let dir = scratch("configured-missing");
 	let error = load_font(&dir.join("gone.ttf"), 0).err().expect("missing");
-	assert!(error.contains("No such file"), "{error}");
+	// The platform's own words for ENOENT: "No such file" on Unix, "The
+	// system cannot find the file specified" on Windows.
+	let expected = std::io::Error::from_raw_os_error(2).to_string();
+	assert_eq!(error, expected);
 }
 
 #[test]
@@ -144,6 +148,7 @@ fn the_bundled_font_stays_in_the_binary_without_a_copy() {
 	assert!(font.is_static());
 }
 
+#[cfg(unix)]
 #[test]
 fn an_unreadable_font_file_is_an_error_not_read_another_way() {
 	use std::os::unix::fs::PermissionsExt;
@@ -211,6 +216,7 @@ fn a_font_keeps_its_own_glyphs_after_its_file_is_replaced() {
 	assert_ne!(reloaded.lookup_glyph_index('漢'), 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_font_reached_through_a_symlink_is_mapped() {
 	let dir = scratch("symlink");

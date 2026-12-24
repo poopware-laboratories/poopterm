@@ -110,6 +110,7 @@ fn without_bracketed_paste_the_text_is_sent_as_it_is() {
 	);
 }
 
+#[cfg(unix)]
 #[test]
 fn desktop_input_drop_preserves_the_whole_path_and_quotes_shell_syntax() {
 	use super::paste::dropped_file;
@@ -134,6 +135,7 @@ fn desktop_input_drop_preserves_the_whole_path_and_quotes_shell_syntax() {
 	}
 }
 
+#[cfg(unix)]
 #[test]
 fn desktop_input_multiple_drops_are_separate_shell_arguments() {
 	let args = ["/tmp/one file", "/tmp/two"]
@@ -175,7 +177,7 @@ fn desktop_input_drop_never_substitutes_a_different_filename() {
 }
 
 /// Paths a shell could expand, split or end a quote in.
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(unix, not(target_os = "ios")))]
 const HOSTILE_PATHS: [&str; 12] = [
 	"/tmp/a b",
 	"/tmp/'a''b'",
@@ -193,7 +195,7 @@ const HOSTILE_PATHS: [&str; 12] = [
 
 /// The arguments `shell` hands `printf` when every hostile path is dropped
 /// on one command line, or nothing when the shell is not installed.
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(unix, not(target_os = "ios")))]
 fn arguments_in(shell: &str) -> Option<Vec<String>> {
 	let mut line = String::from("printf '%s\\0' ");
 	for path in HOSTILE_PATHS {
@@ -215,6 +217,7 @@ fn arguments_in(shell: &str) -> Option<Vec<String>> {
 }
 
 #[cfg(not(target_os = "ios"))]
+#[cfg(unix)]
 #[test]
 fn dropped_paths_round_trip_through_the_shell_as_literal_arguments() {
 	assert_eq!(arguments_in("/bin/sh").unwrap(), HOSTILE_PATHS);
@@ -228,6 +231,7 @@ fn dropped_paths_round_trip_through_the_shell_as_literal_arguments() {
 /// Unlike the POSIX shells, fish reads `\\` and `\'` as escapes between
 /// single quotes, so a backslash left there can end the quote early.
 #[cfg(not(target_os = "ios"))]
+#[cfg(unix)]
 #[test]
 fn dropped_paths_stay_literal_in_fish_too() {
 	if let Some(arguments) = arguments_in("fish") {

@@ -3,7 +3,11 @@ use std::path::PathBuf;
 
 use crate::{
 	parser::Parser,
-	term::{Term, iterm::hostname},
+	term::{
+		Term,
+		iterm::hostname,
+		test_paths::{dir, uri_path},
+	},
 	theme::{Theme, ThemeKind},
 };
 
@@ -35,15 +39,17 @@ fn every_name_for_this_machine_sets_the_directory() {
 	let local = hostname();
 	let upper = local.to_ascii_uppercase();
 	let short = local.split('.').next().unwrap();
-	for (uri, path) in [
-		("file:///a".to_owned(), "/a"),
-		("file://localhost/b".to_owned(), "/b"),
-		("file://LocalHost/c".to_owned(), "/c"),
-		(format!("file://{local}/d"), "/d"),
-		(format!("file://{upper}/e"), "/e"),
-		(format!("file://{short}.lan/f"), "/f"),
+	let lan = format!("{short}.lan");
+	for (host, path) in [
+		("", "/a"),
+		("localhost", "/b"),
+		("LocalHost", "/c"),
+		(local, "/d"),
+		(upper.as_str(), "/e"),
+		(lan.as_str(), "/f"),
 	] {
-		assert_eq!(cwd(&mut t, &uri), PathBuf::from(path), "{uri}");
+		let uri = format!("file://{host}{}", uri_path(path));
+		assert_eq!(cwd(&mut t, &uri), dir(path), "{uri}");
 	}
 	assert_eq!(t.iterm.remote_label(local), None);
 }
@@ -59,7 +65,10 @@ fn another_host_names_the_remote_and_keeps_the_local_directory() {
 	);
 	assert_eq!(t.cwd_generation, generation, "nothing to save or reopen");
 	assert_eq!(t.iterm.remote_label(hostname()), Some(remote));
-	assert_eq!(cwd(&mut t, "file:///back"), PathBuf::from("/back"));
+	assert_eq!(
+		cwd(&mut t, &format!("file://{}", uri_path("/back"))),
+		dir("/back")
+	);
 	assert_eq!(t.iterm.remote_label(hostname()), None, "back home");
 }
 
@@ -70,7 +79,7 @@ fn a_remote_directory_keeps_the_user_remote_host_gave() {
 	send(&mut t, &format!("\x1b]1337;RemoteHost=me@{remote}\x07"));
 	cwd(
 		&mut t,
-		&format!("file://{}/srv", remote.to_ascii_uppercase()),
+		&format!("file://{}{}", remote.to_ascii_uppercase(), uri_path("/srv")),
 	);
 	assert_eq!(
 		t.iterm.remote_host.as_deref(),
@@ -121,6 +130,19 @@ fn uris_without_a_path_or_file_scheme_change_nothing() {
 	cwd(&mut t, &format!("file://{}/srv", other_host()));
 	cwd(&mut t, "file://localhost");
 	assert_eq!(t.iterm.remote_label(hostname()), Some(other_host()));
+}
+
+#[test]
+fn unc_directories_are_never_the_working_directory() {
+	let mut t = terminal();
+	for seq in [
+		"\x1b]1337;CurrentDir=\\\\server\\share\x07",
+		"\x1b]7;file:////server/share\x07",
+		"\x1b]633;P;Cwd=file://server/share\x07",
+	] {
+		send(&mut t, seq);
+		assert_eq!(t.cwd, PathBuf::from("/start"), "{seq:?}");
+	}
 }
 
 #[test]

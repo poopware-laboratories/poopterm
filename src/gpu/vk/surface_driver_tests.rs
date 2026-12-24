@@ -40,6 +40,7 @@ pub(super) fn function(name: &CStr) -> Option<VoidFunction> {
 			erase!(CreateSurface, create_wayland_surface)
 		}
 		b"vkCreateXlibSurfaceKHR" => erase!(CreateSurface, create_xlib_surface),
+		b"vkCreateWin32SurfaceKHR" => erase!(CreateSurface, create_win32_surface),
 		b"vkCreateHeadlessSurfaceEXT" => {
 			erase!(CreateSurface, create_headless_surface)
 		}
@@ -154,6 +155,37 @@ unsafe extern "system" fn create_xlib_surface(
 		};
 		let s_type = info.s_type == STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO;
 		let call = (c"vkCreateXlibSurfaceKHR", "VK_KHR_xlib_surface");
+		create(
+			driver,
+			call,
+			instance,
+			(s_type, info.next, info.flags),
+			made,
+			surface,
+		)
+	})
+}
+
+unsafe extern "system" fn create_win32_surface(
+	instance: RawInstance,
+	info: *const c_void,
+	allocator: *const c_void,
+	surface: *mut RawSurface,
+) -> i32 {
+	// SAFETY: the bindings pass this create info, live across the call.
+	let info = unsafe { &*info.cast::<Win32SurfaceCreateInfo>() };
+	with(|driver| {
+		if !allocator.is_null() {
+			(driver.invalid).push("vkCreateWin32SurfaceKHR: an allocator".into());
+		}
+		let made = MadeSurface {
+			instance,
+			platform: Platform::Win32,
+			display: info.hinstance,
+			window: info.hwnd,
+		};
+		let s_type = info.s_type == STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO;
+		let call = (c"vkCreateWin32SurfaceKHR", "VK_KHR_win32_surface");
 		create(
 			driver,
 			call,
@@ -425,6 +457,86 @@ fn a_surface_needs_an_instance_made_for_its_platform() {
 		.iter()
 		.any(|(_, name)| name.contains("Surface"));
 	assert!(!looked_up, "no surface function is looked up");
+}
+
+#[test]
+fn a_window_of_another_platform_is_refused_before_any_surface_function_is_looked_up() {
+	let windows = [
+		(WAYLAND, Platform::Wayland, c"VK_KHR_wayland_surface"),
+		(XLIB, Platform::Xlib, c"VK_KHR_xlib_surface"),
+		(
+			Window::Win32 {
+				hinstance: 0x0040_0000,
+				hwnd: 0x0012_3456,
+			},
+			Platform::Win32,
+			c"VK_KHR_win32_surface",
+		),
+		(
+			Window::Headless,
+			Platform::Headless,
+			c"VK_EXT_headless_surface",
+		),
+	];
+	let offered = [
+		"VK_KHR_surface",
+		"VK_KHR_wayland_surface",
+		"VK_KHR_xlib_surface",
+		"VK_KHR_win32_surface",
+		"VK_EXT_headless_surface",
+	];
+	for made_for in [
+		Platform::Wayland,
+		Platform::Xlib,
+		Platform::Win32,
+		Platform::Headless,
+	] {
+		for (window, shown_by, own) in windows {
+			if shown_by == made_for {
+				continue;
+			}
+			let context = format!("{made_for:?} showing {shown_by:?}");
+			let mut driver = with_devices(&[]);
+			driver.instance_extensions = Some(offered.to_vec());
+			let instance = window_instance(install(driver), made_for);
+			assert_eq!(
+				surface(&instance, window).err(),
+				Some(Error::Missing(own)),
+				"{context}"
+			);
+			drop(instance);
+			let driver = finish();
+			assert_eq!(driver.surfaces, [], "{context}");
+			let looked_up = driver
+				.lookups
+				.iter()
+				.any(|(_, name)| name.contains("Surface"));
+			assert!(!looked_up, "{context}: a surface function was looked up");
+		}
+	}
+}
+
+#[test]
+fn a_win32_surface_passes_the_instance_and_window_handles() {
+	let mut driver = with_devices(&[]);
+	driver.instance_extensions = Some(vec!["VK_KHR_surface", "VK_KHR_win32_surface"]);
+	let instance = window_instance(install(driver), Platform::Win32);
+	let window = Window::Win32 {
+		hinstance: 0x0040_0000,
+		hwnd: 0x0012_3456,
+	};
+	drop(surface(&instance, window).expect("surface"));
+	drop(instance);
+	let driver = finish();
+	let expected = MadeSurface {
+		instance: RawInstance(0x1010 as _),
+		platform: Platform::Win32,
+		display: 0x0040_0000,
+		window: 0x0012_3456,
+	};
+	assert_eq!(driver.surfaces, [expected]);
+	assert_eq!(driver.released, ["surface 0x50000"]);
+	assert_eq!((driver.live_surfaces, driver.live), (vec![], vec![]));
 }
 
 #[test]
@@ -743,4 +855,110 @@ fn the_fake_driver_reports_surfaces_on_instances_without_their_extension() {
 	with(|driver| driver.live_surfaces.clear());
 	drop(instance);
 	finish();
+}
+
+#[test]
+fn a_win32_window_instance_enables_the_win32_surface_extension() {
+	let mut driver = with_devices(&[]);
+	driver.instance_extensions = Some(vec!["VK_KHR_surface", "VK_KHR_win32_surface"]);
+	drop(window_instance(install(driver), Platform::Win32));
+	let driver = finish();
+	assert_eq!(
+		driver.created[0].extensions,
+		["VK_KHR_surface", "VK_KHR_win32_surface"]
+	);
+	assert_eq!(driver.live, []);
+}
+
+#[test]
+fn a_win32_window_instance_without_the_extension_names_it() {
+	// The fake offers no VK_KHR_win32_surface unless a test says so.
+	let entry = install(with_devices(&[]));
+	let made = entry.create_window_instance(c"poopterm", Platform::Win32);
+	assert_eq!(made.err(), Some(Error::Missing(c"VK_KHR_win32_surface")));
+	assert_eq!(finish().created, [], "no instance is made without it");
+}
+
+#[test]
+fn a_win32_window_needs_an_instance_made_for_win32() {
+	let entry = install(with_devices(&[]));
+	let offscreen = Rc::new(entry.create_instance(c"poopterm").unwrap());
+	let window = Window::Win32 {
+		hinstance: 0x0040_0000,
+		hwnd: 0x0012_3456,
+	};
+	let error = surface(&offscreen, window).err();
+	assert_eq!(error, Some(Error::Missing(c"VK_KHR_win32_surface")));
+	drop(offscreen);
+	let driver = finish();
+	assert_eq!(driver.surfaces, []);
+	let looked_up = driver
+		.lookups
+		.iter()
+		.any(|(_, name)| name.contains("Surface"));
+	assert!(!looked_up, "no surface function is looked up");
+}
+
+#[test]
+fn win32_handles_are_passed_to_their_own_fields_not_swapped() {
+	let mut driver = with_devices(&[]);
+	driver.instance_extensions = Some(vec!["VK_KHR_surface", "VK_KHR_win32_surface"]);
+	let instance = window_instance(install(driver), Platform::Win32);
+	let handles: [(usize, usize); 2] = [(0x1111_2222, 0x3333_4444), (0x3333_4444, 0x1111_2222)];
+	for (hinstance, hwnd) in handles {
+		drop(surface(&instance, Window::Win32 { hinstance, hwnd }).expect("surface"));
+	}
+	drop(instance);
+	let driver = finish();
+	let made: Vec<_> = (driver.surfaces.iter())
+		.map(|made| (made.display, made.window))
+		.collect();
+	assert_eq!(made, handles);
+	assert_eq!(driver.released, ["surface 0x50000", "surface 0x50001"]);
+}
+
+#[test]
+fn present_support_marks_only_the_win32_families_that_show() {
+	let truth = gpu(
+		Kind::Integrated,
+		vec![
+			present(GRAPHICS, true),
+			present(GRAPHICS, false),
+			present(4, true),
+		],
+	);
+	let mut driver = with_devices(std::slice::from_ref(&truth));
+	driver.instance_extensions = Some(vec!["VK_KHR_surface", "VK_KHR_win32_surface"]);
+	let instance = window_instance(install(driver), Platform::Win32);
+	let window = Window::Win32 {
+		hinstance: 0x0040_0000,
+		hwnd: 0x0012_3456,
+	};
+	let made = surface(&instance, window).unwrap();
+	let physical = instance.physical_devices().unwrap()[0];
+	let mut described = instance.describe(physical).unwrap();
+	// Every flag is replaced, true or false, by what the driver says.
+	described.families[1].present = true;
+	made.mark_present(physical, &mut described).unwrap();
+	assert_eq!(described, truth);
+	drop((made, instance));
+	finish();
+}
+
+#[test]
+fn a_win32_surface_function_the_driver_lacks_is_missing_before_anything_is_made() {
+	let mut driver = with_devices(&[]);
+	driver.instance_extensions = Some(vec!["VK_KHR_surface", "VK_KHR_win32_surface"]);
+	driver.lacks = vec![c"vkCreateWin32SurfaceKHR"];
+	let instance = window_instance(install(driver), Platform::Win32);
+	let window = Window::Win32 {
+		hinstance: 0x0040_0000,
+		hwnd: 0x0012_3456,
+	};
+	assert_eq!(
+		surface(&instance, window).err(),
+		Some(Error::Missing(c"vkCreateWin32SurfaceKHR"))
+	);
+	drop(instance);
+	assert_eq!(finish().surfaces, []);
 }

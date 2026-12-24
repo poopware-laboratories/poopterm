@@ -13,7 +13,12 @@ mod closing;
 mod decorations;
 mod diagnostics_data;
 mod draw;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 mod draw_gpu;
 mod draw_panes;
 mod draw_tabs;
@@ -21,7 +26,12 @@ mod draw_vertical_tabs;
 mod effects;
 mod frame_pacer;
 mod frame_stats;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
+#[cfg(any(
+	target_os = "linux",
+	target_os = "freebsd",
+	target_vendor = "apple",
+	windows
+))]
 mod gpu;
 mod handler;
 mod hints;
@@ -215,6 +225,8 @@ pub(crate) struct App {
 	width: u32,
 	height: u32,
 	mods: Modifiers,
+	/// The Tab that finishes an Alt+Tab switch back to this window.
+	switch_tab: crate::input::keys::SwitchTab,
 	/// Modifiers held in the Settings window, which has its own focus.
 	settings_mods: Modifiers,
 	shortcuts: Shortcuts,
@@ -412,15 +424,12 @@ impl App {
 
 	/// Width of the vertical tab sidebar, or 0 when it is not shown.
 	pub(super) fn sidebar_width(&self) -> usize {
-		if self.preferences.show_tabs && self.preferences.vertical_tabs {
-			if self.sidebar_is_rail() {
-				compact_sidebar_width(self.scale())
-			} else {
-				sidebar_width(self.scale())
-			}
-		} else {
-			0
-		}
+		vertical_sidebar_width(
+			self.preferences.show_tabs,
+			self.preferences.vertical_tabs,
+			self.sidebar_is_rail(),
+			self.scale(),
+		)
 	}
 
 	/// Whether the vertical tabs show as the icon rail (`ui::tabs::sidebar_is_rail`).
@@ -450,18 +459,18 @@ impl App {
 	}
 
 	pub(super) fn resize(&mut self, w: u32, h: u32) {
-		if !crate::ui::layout::drawable((w, h)) {
+		let Some((w, h)) = drawable_size(w, h) else {
 			return;
-		}
+		};
 		// Also reached after font, wallpaper and settings changes.
 		self.canvas.invalidate();
 		// pr-check: window glue: a new size reflows the lines a selection points into
-		if (w.max(1), h.max(1)) != (self.width, self.height) {
+		if (w, h) != (self.width, self.height) {
 			self.selection = None;
 		}
 		// pr-check: end window glue
-		self.width = w.max(1);
-		self.height = h.max(1);
+		self.width = w;
+		self.height = h;
 		// pr-check: window glue: the system's insets as the real window reports them
 		#[cfg(target_os = "ios")]
 		if let Some(window) = &self.window {
@@ -586,6 +595,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		width: 0,
 		height: 0,
 		mods: Modifiers::default(),
+		switch_tab: crate::input::keys::SwitchTab::default(),
 		settings_mods: Modifiers::default(),
 		shortcuts: Shortcuts::load(),
 		cursor_pos: (0.0, 0.0),
@@ -648,4 +658,101 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 	crate::ios_scene::register();
 	event_loop.run_app(&mut app)?;
 	Ok(())
+}
+
+/// Width of the vertical tab sidebar in `scale` pixels: none unless tabs
+/// are shown down the side, the icon rail when `rail`, else the full one.
+fn vertical_sidebar_width(shown: bool, vertical: bool, rail: bool, scale: usize) -> usize {
+	if !shown || !vertical {
+		return 0;
+	}
+	if rail {
+		compact_sidebar_width(scale)
+	} else {
+		sidebar_width(scale)
+	}
+}
+
+/// The size to lay the window out for after it reports `w`×`h`: `None` when
+/// there is no room to draw (a minimized window, or one still moving onto
+/// its screen), else at least one pixel each way.
+fn drawable_size(w: u32, h: u32) -> Option<(u32, u32)> {
+	crate::ui::layout::drawable((w, h)).then(|| (w.max(1), h.max(1)))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn only_vertical_tabs_that_show_have_a_sidebar() {
+		for scale in [1, 2, 3] {
+			assert_eq!(vertical_sidebar_width(false, false, false, scale), 0);
+			assert_eq!(
+				vertical_sidebar_width(false, true, false, scale),
+				0,
+				"hidden tabs"
+			);
+			assert_eq!(
+				vertical_sidebar_width(true, false, false, scale),
+				0,
+				"the horizontal strip"
+			);
+		}
+	}
+
+	#[test]
+	fn the_rail_is_narrower_than_the_full_sidebar() {
+		for scale in [0, 1, 2, 3] {
+			let full = vertical_sidebar_width(true, true, false, scale);
+			let rail = vertical_sidebar_width(true, true, true, scale);
+			assert_eq!(full, sidebar_width(scale));
+			assert_eq!(rail, compact_sidebar_width(scale));
+			assert!(rail < full, "{scale}: {rail} < {full}");
+		}
+	}
+
+	#[test]
+	fn the_rail_follows_the_same_show_rule() {
+		for scale in [1, 2, 3] {
+			assert_eq!(vertical_sidebar_width(false, false, true, scale), 0);
+			assert_eq!(vertical_sidebar_width(false, true, true, scale), 0);
+			assert_eq!(vertical_sidebar_width(true, false, true, scale), 0);
+		}
+	}
+
+	#[test]
+	fn the_sidebar_grows_with_the_scale_from_one() {
+		let full = |s| vertical_sidebar_width(true, true, false, s);
+		let rail = |s| vertical_sidebar_width(true, true, true, s);
+		// A scale below one is drawn as one.
+		assert_eq!((full(0), rail(0)), (full(1), rail(1)));
+		for scale in 2..4 {
+			assert!(full(scale) > full(scale - 1), "{scale}");
+			assert!(rail(scale) > rail(scale - 1), "{scale}");
+		}
+	}
+
+	#[test]
+	fn a_window_with_no_room_to_draw_is_left_alone() {
+		// Minimized windows and ones still moving onto their screen report
+		// a zero side: keep the size the terminals were laid out for.
+		for size in [(0, 0), (0, 1080), (1920, 0)] {
+			assert_eq!(drawable_size(size.0, size.1), None, "{size:?}");
+		}
+	}
+
+	#[test]
+	fn one_zero_side_is_enough_to_skip_the_resize() {
+		for size in [(0, 1), (1, 0), (0, u32::MAX), (u32::MAX, 0)] {
+			assert_eq!(drawable_size(size.0, size.1), None, "{size:?}");
+		}
+	}
+
+	#[test]
+	fn a_drawable_window_keeps_its_size_at_one_pixel_or_more() {
+		for size in [(1, 1), (800, 600), (1920, 1080), (u32::MAX, u32::MAX)] {
+			assert_eq!(drawable_size(size.0, size.1), Some(size), "{size:?}");
+		}
+	}
 }

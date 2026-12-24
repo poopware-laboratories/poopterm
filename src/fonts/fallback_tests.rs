@@ -211,6 +211,24 @@ fn files_too_large_to_load_are_not_candidates() {
 }
 
 #[test]
+fn equally_ranked_faces_are_ordered_by_path_then_index() {
+	let fonts = cache(vec![
+		file(
+			"/b.ttf",
+			10,
+			vec![face(2, &[HAN], 400, false), face(0, &[HAN], 400, false)],
+		),
+		file("/a.ttf", 10, vec![face(5, &[HAN], 400, false)]),
+	]);
+	let found: Vec<_> = candidates(&fonts, '中', false)
+		.into_iter()
+		.map(|(path, index)| (path.to_str().unwrap(), index))
+		.collect();
+	// Same weight, size and flags: the path decides, then the face index.
+	assert_eq!(found, [("/a.ttf", 5), ("/b.ttf", 0), ("/b.ttf", 2)]);
+}
+
+#[test]
 fn the_font_database_is_opened_only_when_a_character_is_missing() {
 	let opened = Rc::new(Cell::new(0));
 	let counter = opened.clone();

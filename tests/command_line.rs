@@ -68,9 +68,9 @@ fn shell_integration_needs_a_shell_and_names_the_choices() {
 	let run = poopterm(&["--print-shell-integration"]);
 	assert_eq!(run.status.code(), Some(1));
 	let error = text(&run.stderr);
-	assert!(
-		error.starts_with("error: --print-shell-integration needs a shell: zsh, bash, fish or nu\n")
-	);
+	assert!(error.starts_with(
+		"error: --print-shell-integration needs a shell: zsh, bash, fish, nu or powershell\n"
+	));
 	assert!(error.contains("poopterm --print-shell-integration zsh >> ~/.zshrc"));
 	let run = poopterm(&["--print-shell-integration", "tcsh"]);
 	assert_eq!(run.status.code(), Some(1));
@@ -232,6 +232,7 @@ fn without_rendering_the_markdown_has_one_number_column() {
 	assert!(!report.contains("+render"));
 }
 
+#[cfg(unix)]
 #[test]
 fn pty_stages_run_through_a_real_terminal_in_the_order_given() {
 	let stages = [
@@ -260,6 +261,7 @@ fn pty_stages_run_through_a_real_terminal_in_the_order_given() {
 	}
 }
 
+#[cfg(unix)]
 #[test]
 fn every_pty_stage_has_its_column_and_an_overall_rate() {
 	let stages = [
@@ -477,8 +479,8 @@ fn an_app_id_needs_a_name_and_nothing_after_it() {
 	);
 }
 
-// macOS would open a real window: it needs no display variable.
-#[cfg(not(target_os = "macos"))]
+// macOS and Windows open a real window: they need no display variable.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_good_app_id_gets_as_far_as_opening_the_window() {
 	for args in [

@@ -144,9 +144,10 @@ mod tests {
 
 	#[test]
 	fn an_exited_shell_ends_the_stream() {
-		// Linux reports EIO on the master once the last slave closes.
+		// Linux reports EIO (5 on every Unix we run on) on the master once
+		// the last slave closes; any error ends the stream the same way.
 		let queue = OutputQueue::new(1 << 20);
-		let gone = io::Error::from_raw_os_error(libc::EIO);
+		let gone = io::Error::from_raw_os_error(5);
 		forward(
 			script([Ok(&b"bye"[..]), Err(gone), Ok(b"never")]),
 			&queue,
@@ -357,5 +358,108 @@ mod tests {
 			|| {},
 		);
 		assert_eq!(drained(&queue), b"ab");
+	}
+
+	#[test]
+	fn packet_data_waits_for_the_parser_when_the_queue_is_full() {
+		// Three data bytes behind each status against a queue that holds
+		// four: the reader must block on the queue and still lose nothing.
+		let queue = std::sync::Arc::new(OutputQueue::new(4));
+		let data: Vec<u8> = (0..=255).cycle().take(10_000).collect();
+		// One read per packet: a status byte and three data bytes.
+		let packets = Script(
+			data
+				.chunks(3)
+				.map(|chunk| Ok([&[0u8][..], chunk].concat()))
+				.collect(),
+		);
+		let reader = std::thread::spawn({
+			let queue = queue.clone();
+			move || forward(packets, &queue, true, &paused(), || {})
+		});
+		let taken = drained(&queue);
+		assert_eq!(taken.len(), data.len(), "bytes lost or doubled");
+		assert!(taken == data, "bytes reordered or corrupted");
+		reader.join().unwrap();
+	}
+
+	#[test]
+	fn a_packet_error_ends_the_stream_after_the_data() {
+		let queue = OutputQueue::new(1 << 20);
+		let gone = io::Error::from_raw_os_error(5);
+		forward(
+			script([Ok(&[0, b'o', b'k'][..]), Err(gone), Ok(&[0, b'x'][..])]),
+			&queue,
+			true,
+			&paused(),
+			|| {},
+		);
+		assert_eq!(drained(&queue), b"ok");
+	}
+
+	#[test]
+	fn a_stop_then_a_start_across_reads_wakes_on_each_change() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let paused = AtomicBool::new(false);
+		let wakes = std::cell::Cell::new(0);
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::STOP][..]), Ok(&[super::START][..])]),
+			&queue,
+			true,
+			&paused,
+			|| wakes.set(wakes.get() + 1),
+		);
+		assert!(!paused.load(Ordering::Relaxed));
+		assert_eq!(wakes.get(), 2);
+	}
+
+	#[test]
+	fn a_stop_while_already_paused_wakes_nobody_but_keeps_the_data() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let paused = AtomicBool::new(true);
+		let wakes = std::cell::Cell::new(0);
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::STOP, b'x'][..])]),
+			&queue,
+			true,
+			&paused,
+			|| wakes.set(wakes.get() + 1),
+		);
+		assert!(paused.load(Ordering::Relaxed));
+		assert_eq!(wakes.get(), 0);
+		assert_eq!(drained(&queue), b"x");
+	}
+
+	#[test]
+	fn end_of_file_ends_the_stream_even_if_the_reader_had_more() {
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&b"seen"[..]), Ok(&b""[..]), Ok(b"after")]),
+			&queue,
+			false,
+			&paused(),
+			|| {},
+		);
+		assert_eq!(drained(&queue), b"seen");
+	}
+
+	#[test]
+	fn packet_status_bits_other_than_stop_and_start_are_ignored() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let paused = AtomicBool::new(false);
+		let wakes = std::cell::Cell::new(0);
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[0x02 | 0x10 | 0x80, b'y'][..])]),
+			&queue,
+			true,
+			&paused,
+			|| wakes.set(wakes.get() + 1),
+		);
+		assert!(!paused.load(Ordering::Relaxed));
+		assert_eq!(wakes.get(), 0);
+		assert_eq!(drained(&queue), b"y");
 	}
 }

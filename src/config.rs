@@ -70,6 +70,13 @@ pub struct Preferences {
 		all(target_os = "ios", not(test)),
 		expect(dead_code, reason = "iOS draws no title bar")
 	)]
+	#[cfg_attr(
+		windows,
+		allow(
+			dead_code,
+			reason = "window decoration policy is Linux/FreeBSD-specific"
+		)
+	)]
 	pub(crate) decorations: DecorationPreference,
 	/// Whether the window keeps its frame or is just a square.
 	pub(crate) window_frame: WindowFrame,
@@ -255,8 +262,8 @@ fn at_path(operation: &str, path: &Path, error: io::Error) -> io::Error {
 	)
 }
 
-/// Config file location: `$POOPTERM_CONFIG`, then `$XDG_CONFIG_HOME/poopterm`,
-/// then the platform default.
+/// Config file location: `$POOPTERM_CONFIG`, then the platform config
+/// directory, then `./poopterm/config.toml` as a last resort.
 pub fn config_path() -> PathBuf {
 	let override_path = env::var_os("POOPTERM_CONFIG").map(PathBuf::from);
 	let home = home_dir();
@@ -268,7 +275,7 @@ pub fn config_path() -> PathBuf {
 			.map(|home| ios_config_path(&home))
 			.unwrap_or_else(|| PathBuf::from("./poopterm/config.toml"));
 	}
-	user_dir("XDG_CONFIG_HOME", ".config")
+	config_dir()
 		.unwrap_or_else(|| PathBuf::from("./poopterm"))
 		.join("config.toml")
 }
@@ -281,30 +288,75 @@ fn ios_config_path(home: &Path) -> PathBuf {
 	ios_support_dir(home).join("Poopterm/config.toml")
 }
 
+#[cfg_attr(
+	all(windows, not(test)),
+	allow(dead_code, reason = "only the in-process device uses this on Unix")
+)]
 fn ios_user_dir(home: &Path, xdg: Option<PathBuf>) -> PathBuf {
 	xdg
 		.map(|path| path.join("poopterm"))
 		.unwrap_or_else(|| ios_support_dir(home).join("Poopterm"))
 }
 
+/// Per-user configuration directory.
+fn config_dir() -> Option<PathBuf> {
+	#[cfg(windows)]
+	{
+		windows_dir(
+			"APPDATA",
+			"poopterm",
+			crate::sys::known_folder::roaming_app_data,
+			|name| env::var_os(name),
+		)
+	}
+	#[cfg(not(windows))]
+	user_dir("XDG_CONFIG_HOME", ".config")
+}
+
 /// Per-user data directory for generated files: `$XDG_DATA_HOME/poopterm`
 /// (default `~/.local/share/poopterm`), or the app's `Library/Application Support/Poopterm`
 /// directory on Apple mobile platforms and macOS.
 pub fn data_dir() -> Option<PathBuf> {
+	#[cfg(windows)]
+	{
+		windows_dir(
+			"LOCALAPPDATA",
+			"poopterm",
+			crate::sys::known_folder::local_app_data,
+			|name| env::var_os(name),
+		)
+	}
+	#[cfg(not(windows))]
 	user_dir("XDG_DATA_HOME", ".local/share")
 }
 
-/// Per-user state that is not worth backing up, such as open tabs:
-/// `$XDG_STATE_HOME/poopterm` (default `~/.local/state/poopterm`), or
-/// `~/Library/Application Support/poopterm` on macOS.
+/// Per-user state that is not worth backing up, such as open tabs.
 pub fn state_dir() -> Option<PathBuf> {
+	#[cfg(windows)]
+	{
+		windows_dir(
+			"LOCALAPPDATA",
+			"poopterm-state",
+			crate::sys::known_folder::local_app_data,
+			|name| env::var_os(name),
+		)
+	}
+	#[cfg(not(windows))]
 	user_dir("XDG_STATE_HOME", ".local/state")
 }
 
-/// Regenerable files such as the font database:
-/// `$XDG_CACHE_HOME/poopterm` (default `~/.cache/poopterm`), or
-/// `~/Library/Application Support/poopterm` on macOS.
+/// Regenerable files such as the font database.
 pub fn cache_dir() -> Option<PathBuf> {
+	#[cfg(windows)]
+	{
+		windows_dir(
+			"LOCALAPPDATA",
+			"poopterm-cache",
+			crate::sys::known_folder::local_app_data,
+			|name| env::var_os(name),
+		)
+	}
+	#[cfg(not(windows))]
 	user_dir("XDG_CACHE_HOME", ".cache")
 }
 
@@ -323,6 +375,10 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
 /// folder, made when missing: the one place the Files app shows and the
 /// user's files live, and the sandbox lets the app write. Elsewhere it is
 /// the home directory.
+#[cfg_attr(
+	all(windows, not(test)),
+	allow(dead_code, reason = "only the in-process device uses this on Unix")
+)]
 pub(crate) fn shell_home() -> Option<PathBuf> {
 	let home = home_dir()?;
 	let shell = shell_home_of(&home, cfg!(target_os = "ios"));
@@ -332,6 +388,10 @@ pub(crate) fn shell_home() -> Option<PathBuf> {
 	Some(shell)
 }
 
+#[cfg_attr(
+	all(windows, not(test)),
+	allow(dead_code, reason = "only the in-process device uses this on Unix")
+)]
 pub(crate) fn shell_home_of(home: &Path, ios: bool) -> PathBuf {
 	if ios {
 		home.join("Documents")
@@ -352,9 +412,31 @@ pub(crate) fn preferred_home(
 	}
 }
 
+/// The known folder `known` names, else `%<variable>%`, each with `leaf`
+/// appended. Data, state and cache get different leaves (`poopterm`,
+/// `poopterm-state`, `poopterm-cache`): one shared directory would let
+/// clearing the cache wipe the session state with it.
+#[cfg(any(windows, test))]
+fn windows_dir(
+	variable: &str,
+	leaf: &str,
+	known: fn() -> Option<PathBuf>,
+	lookup: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+	let base = known()
+		.filter(|base| !base.as_os_str().is_empty())
+		.or_else(|| {
+			lookup(variable)
+				.map(PathBuf::from)
+				.filter(|base| !base.as_os_str().is_empty())
+		})?;
+	Some(base.join(leaf))
+}
+
 /// `poopterm` inside an XDG base directory. On macOS, an unset variable
 /// means Application Support instead of `default`; iOS always uses its sandboxed
 /// Application Support directory unless a sandbox-local XDG path is set.
+#[cfg(not(windows))]
 fn user_dir(variable: &str, default: &str) -> Option<PathBuf> {
 	let home = home_dir();
 	if cfg!(target_os = "ios") {
@@ -392,6 +474,10 @@ fn sandbox_path(home: &Path, path: &Path) -> Option<PathBuf> {
 
 /// An XDG base directory: `value` if absolute (the spec says to ignore empty
 /// and relative values), else `default` under `home`.
+#[cfg_attr(
+	windows,
+	allow(dead_code, reason = "used by Unix font root resolution")
+)]
 pub(crate) fn xdg_base(
 	value: Option<OsString>,
 	home: Option<&Path>,
@@ -476,6 +562,20 @@ mod tests {
 	}
 
 	#[test]
+	fn off_ios_the_config_override_is_used_exactly_as_given() {
+		let path = PathBuf::from("/custom/config.toml");
+		assert_eq!(
+			config_override(Some(path.clone()), Some(Path::new("/home/me")), false),
+			Some(path)
+		);
+		assert_eq!(
+			config_override(None, Some(Path::new("/home/me")), false),
+			None
+		);
+	}
+
+	#[cfg(unix)]
+	#[test]
 	fn ios_only_uses_config_overrides_inside_its_container() {
 		let home = Path::new("/sandbox/app");
 		assert_eq!(
@@ -491,6 +591,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn ios_only_uses_xdg_directories_inside_its_container() {
 		let home = Path::new("/sandbox/app");
@@ -538,6 +639,129 @@ mod tests {
 				.to_string()
 				.contains("/container/Library/Application Support/Poopterm/config.toml")
 		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_windows_directory_prefers_the_known_folder_and_joins_its_leaf() {
+		let known = || Some(PathBuf::from(r"C:\Users\me\AppData\Roaming"));
+		let env = |name: &str| (name == "APPDATA").then(|| OsString::from(r"C:\stale"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", known, env),
+			Some(PathBuf::from(r"C:\Users\me\AppData\Roaming\poopterm"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_environment_fills_in_when_the_known_folder_fails() {
+		let none = || None;
+		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from(r"C:\Local"));
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm-cache", none, env),
+			Some(PathBuf::from(r"C:\Local\poopterm-cache"))
+		);
+		// An empty variable names nothing, and no source at all gives none.
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm", none, |_| Some(OsString::new())),
+			None
+		);
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm", none, |_| None),
+			None
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn an_empty_known_folder_falls_back_to_the_environment() {
+		let empty = || Some(PathBuf::new());
+		let env = |name: &str| (name == "APPDATA").then(|| OsString::from(r"C:\Roaming"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", empty, env),
+			Some(PathBuf::from(r"C:\Roaming\poopterm"))
+		);
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", empty, |_| None),
+			None,
+			"an empty folder is no directory"
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_trailing_separator_on_the_base_does_not_double() {
+		let known = || Some(PathBuf::from(r"C:\Users\me\AppData\Local\"));
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm-state", known, |_| None),
+			Some(PathBuf::from(r"C:\Users\me\AppData\Local\poopterm-state"))
+		);
+	}
+
+	#[test]
+	fn a_relative_environment_base_is_kept_as_given() {
+		// Only empty values are rejected; nothing resolves or drops the rest.
+		let none = || None;
+		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from("relative"));
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm", none, env),
+			Some(PathBuf::from("relative").join("poopterm"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_trailing_separator_on_the_environment_base_does_not_double() {
+		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from(r"C:\Local\"));
+		assert_eq!(
+			windows_dir("LOCALAPPDATA", "poopterm", || None, env),
+			Some(PathBuf::from(r"C:\Local\poopterm"))
+		);
+	}
+
+	#[test]
+	fn an_empty_known_folder_and_an_empty_variable_name_nothing() {
+		assert_eq!(
+			windows_dir(
+				"APPDATA",
+				"poopterm",
+				|| Some(PathBuf::new()),
+				|_| Some(OsString::new())
+			),
+			None
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_real_windows_directories_are_absolute_distinct_and_named_for_their_use() {
+		// The system's own folders: every use gets its own directory, so
+		// clearing the cache can never wipe the config or the session state.
+		let config = config_dir().expect("a config directory");
+		let data = data_dir().expect("a data directory");
+		let state = state_dir().expect("a state directory");
+		let cache = cache_dir().expect("a cache directory");
+		for dir in [&config, &data, &state, &cache] {
+			assert!(dir.is_absolute(), "{dir:?}");
+		}
+		let all = [config, data, state, cache];
+		let distinct: std::collections::BTreeSet<_> = all.iter().collect();
+		assert_eq!(distinct.len(), all.len(), "{all:?}");
+		assert!(all[0].ends_with("poopterm"), "{:?}", all[0]);
+		assert!(all[1].ends_with("poopterm"), "{:?}", all[1]);
+		assert!(all[2].ends_with("poopterm-state"), "{:?}", all[2]);
+		assert!(all[3].ends_with("poopterm-cache"), "{:?}", all[3]);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_config_file_is_config_toml_under_the_config_directory() {
+		if std::env::var_os("POOPTERM_CONFIG").is_some() {
+			return; // the environment names the file itself
+		}
+		let path = config_path();
+		assert_eq!(path.file_name().unwrap(), "config.toml");
+		assert_eq!(path.parent(), config_dir().as_deref());
 	}
 
 	#[test]
@@ -799,6 +1023,7 @@ mod tests {
 		assert_eq!(preferences.padding, 7);
 		assert!(preferences.show_tabs);
 	}
+	#[cfg(unix)]
 	#[test]
 	fn xdg_variables_must_be_absolute_paths() {
 		// The XDG Base Directory spec says to ignore empty and relative values.

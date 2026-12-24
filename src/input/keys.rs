@@ -30,6 +30,36 @@ impl Modifiers {
 	}
 }
 
+/// The Tab that finishes an Alt+Tab switch back to this window. Observed
+/// on Windows: leaving with Alt held and returning the same way delivers
+/// that Tab press to the refocused window, where the shell reads it as
+/// name completion (PowerShell silently picks a file). Arming on focus
+/// loss with Alt held and swallowing the first Tab after the return
+/// keeps the switcher's keypress out of the terminal, while the pure
+/// encoder keeps encoding Alt+Tab for programs that ask for it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SwitchTab {
+	armed: bool,
+}
+
+impl SwitchTab {
+	/// The window lost focus: remember whether Alt was held.
+	pub(crate) fn focus_lost(&mut self, alt_held: bool) {
+		self.armed = alt_held;
+	}
+
+	/// Whether `key` is the switch's Tab, consuming it: only the first
+	/// Tab after such a return counts, other keys leave the flag set.
+	pub(crate) fn take(&mut self, key: &Key) -> bool {
+		if self.armed && *key == Key::Named(NamedKey::Tab) {
+			self.armed = false;
+			true
+		} else {
+			false
+		}
+	}
+}
+
 /// Terminal modes that change key encoding.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct KeyModes {
@@ -231,6 +261,55 @@ mod tests {
 	};
 
 	#[test]
+	fn alt_tab_still_encodes_in_the_pure_encoder() {
+		// The encoder knows nothing of window switching: Alt+Tab is the
+		// shell's Escape+Tab here. The switch Tab is swallowed at the
+		// focus layer instead (see `the_switch_tab_is_swallowed_once`).
+		assert_eq!(legacy(named(NamedKey::Tab), ALT), b"\x1b\t");
+		let alt_shift = Modifiers {
+			alt: true,
+			shift: true,
+			..Default::default()
+		};
+		assert_eq!(legacy(named(NamedKey::Tab), alt_shift), b"\x1b\x1b[Z");
+		let kitty = KeyModes {
+			kitty: true,
+			..KeyModes::default()
+		};
+		assert!(encode_key(&named(NamedKey::Tab), ALT, kitty).is_some());
+	}
+
+	#[test]
+	fn the_switch_tab_is_swallowed_once_after_refocus() {
+		let mut guard = SwitchTab::default();
+		// The switch Tab is not swallowed before any switch.
+		assert!(!guard.take(&named(NamedKey::Tab)));
+		guard.focus_lost(true);
+		// Another key first does not consume the switch Tab.
+		assert!(!guard.take(&named(NamedKey::Enter)));
+		assert!(guard.take(&named(NamedKey::Tab)));
+		assert!(!guard.take(&named(NamedKey::Tab)));
+		// Leaving without Alt arms nothing.
+		guard.focus_lost(false);
+		assert!(!guard.take(&named(NamedKey::Tab)));
+	}
+
+	#[test]
+	fn a_second_alt_tab_arms_the_switch_again() {
+		let mut guard = SwitchTab::default();
+		guard.focus_lost(true);
+		assert!(guard.take(&named(NamedKey::Tab)));
+		// Coming back without Alt leaves the next Tab alone.
+		guard.focus_lost(true);
+		guard.focus_lost(false);
+		assert!(!guard.take(&named(NamedKey::Tab)));
+		// Only the named Tab is the switcher's key, not a typed tab.
+		guard.focus_lost(true);
+		assert!(!guard.take(&Key::Character("\t".into())));
+		assert!(guard.take(&named(NamedKey::Tab)));
+	}
+
+	#[test]
 	fn alt_prefixes_characters_with_escape() {
 		assert_eq!(legacy(Key::Character("b".into()), ALT), b"\x1bb");
 		assert_eq!(legacy(named(NamedKey::Backspace), ALT), b"\x1b\x7f");
@@ -283,6 +362,265 @@ mod tests {
 			"Ctrl+M is a carriage return, not Enter"
 		);
 		assert_eq!(legacy(enter, none), b"\r", "without LNM");
+	}
+
+	const SHIFT: Modifiers = Modifiers {
+		ctrl: false,
+		shift: true,
+		alt: false,
+		super_key: false,
+	};
+	const ALL: Modifiers = Modifiers {
+		ctrl: true,
+		shift: true,
+		alt: true,
+		super_key: true,
+	};
+
+	#[test]
+	fn control_chords_follow_xterms_mapping() {
+		let text = |text: &str| Key::Character(text.into());
+		for (key, byte) in [
+			("a", 0x01),
+			("z", 0x1a),
+			("@", 0x00),
+			("2", 0x00),
+			(" ", 0x00),
+			("[", 0x1b),
+			("3", 0x1b),
+			("\\", 0x1c),
+			("]", 0x1d),
+			("^", 0x1e),
+			("_", 0x1f),
+			("/", 0x1f),
+			("?", 0x7f),
+			("8", 0x7f),
+		] {
+			assert_eq!(legacy(text(key), CTRL), [byte], "ctrl+{key}");
+		}
+		// Chords with no C0 control send nothing.
+		for key in ["-", "=", ";", "'", ",", ".", "`", "0", "1", "9"] {
+			assert_eq!(
+				encode_key(&text(key), CTRL, KeyModes::default()),
+				None,
+				"ctrl+{key}"
+			);
+		}
+		// Shift does not change the legacy control byte.
+		assert_eq!(
+			legacy(
+				text("A"),
+				Modifiers {
+					shift: true,
+					..CTRL
+				}
+			),
+			[0x01]
+		);
+	}
+
+	#[test]
+	fn plain_navigation_and_function_keys_use_xterm_defaults() {
+		let cases: [(NamedKey, &[u8]); 11] = [
+			(NamedKey::Home, b"\x1b[H"),
+			(NamedKey::End, b"\x1b[F"),
+			(NamedKey::Insert, b"\x1b[2~"),
+			(NamedKey::Delete, b"\x1b[3~"),
+			(NamedKey::PageUp, b"\x1b[5~"),
+			(NamedKey::PageDown, b"\x1b[6~"),
+			(NamedKey::F5, b"\x1b[15~"),
+			(NamedKey::F10, b"\x1b[21~"),
+			(NamedKey::F12, b"\x1b[24~"),
+			(NamedKey::F1, b"\x1bOP"),
+			(NamedKey::F4, b"\x1bOS"),
+		];
+		for (key, sent) in cases {
+			assert_eq!(legacy(named(key), Modifiers::default()), sent, "{key:?}");
+		}
+	}
+
+	#[test]
+	fn all_modifiers_set_the_parameter_bits() {
+		// 1 + shift + 2·alt + 4·ctrl + 8·super.
+		assert_eq!(legacy(named(NamedKey::ArrowUp), ALL), b"\x1b[1;16A");
+		assert_eq!(legacy(named(NamedKey::F1), ALL), b"\x1b[1;16P");
+		assert_eq!(legacy(named(NamedKey::F5), ALL), b"\x1b[15;16~");
+		assert_eq!(
+			legacy(named(NamedKey::ArrowUp), Modifiers { alt: true, ..SHIFT }),
+			b"\x1b[1;4A"
+		);
+	}
+
+	#[test]
+	fn modify_levels_shape_cursor_and_function_keys() {
+		let cursor = |level: i8| {
+			let mut modes = KeyModes::default();
+			modes.options.modify[CURSOR_KEYS] = level;
+			encode_key(&named(NamedKey::ArrowUp), CTRL, modes).unwrap()
+		};
+		assert_eq!(cursor(0), b"\x1bO5A");
+		assert_eq!(cursor(1), b"\x1b[5A");
+		assert_eq!(cursor(2), b"\x1b[1;5A");
+		assert_eq!(cursor(3), b"\x1b[>1;5A");
+		assert_eq!(cursor(-1), b"\x1b[A", "disabled");
+		let function = |level: i8| {
+			let mut modes = KeyModes::default();
+			modes.options.modify[FUNCTION_KEYS] = level;
+			encode_key(&named(NamedKey::F1), SHIFT, modes).unwrap()
+		};
+		assert_eq!(function(0), b"\x1bO2P");
+		assert_eq!(function(1), b"\x1b[2P");
+		assert_eq!(function(2), b"\x1b[1;2P");
+		assert_eq!(function(3), b"\x1b[>1;2P");
+		assert_eq!(function(-1), b"\x1bOP", "disabled");
+	}
+
+	#[test]
+	fn kitty_mode_forces_modifier_parameters() {
+		let mut kitty = KeyModes {
+			kitty: true,
+			..KeyModes::default()
+		};
+		kitty.options.modify[CURSOR_KEYS] = -1;
+		kitty.options.modify[FUNCTION_KEYS] = -1;
+		assert_eq!(
+			encode_key(&named(NamedKey::ArrowLeft), CTRL, kitty).unwrap(),
+			b"\x1b[1;5D"
+		);
+		assert_eq!(
+			encode_key(&named(NamedKey::F5), SHIFT, kitty).unwrap(),
+			b"\x1b[15;2~"
+		);
+		// Alt is left to the protocol encoder, which has its own flags.
+		assert_eq!(
+			encode_key(&Key::Character("a".into()), ALT, kitty).unwrap(),
+			b"a"
+		);
+	}
+
+	#[test]
+	fn delete_mode_only_changes_the_unmodified_legacy_delete() {
+		let modes = KeyModes {
+			keyboard: KeyboardModes {
+				delete_is_del: true,
+				..Default::default()
+			},
+			..KeyModes::default()
+		};
+		let delete = named(NamedKey::Delete);
+		assert_eq!(
+			encode_key(&delete, Modifiers::default(), modes).unwrap(),
+			[0x7f]
+		);
+		assert_eq!(encode_key(&delete, SHIFT, modes).unwrap(), b"\x1b[3;2~");
+		assert_eq!(encode_key(&delete, CTRL, modes).unwrap(), b"\x1b[3;5~");
+		let kitty = KeyModes {
+			kitty: true,
+			..modes
+		};
+		assert_eq!(
+			encode_key(&delete, Modifiers::default(), kitty).unwrap(),
+			b"\x1b[3~"
+		);
+	}
+
+	#[test]
+	fn meta_modes_decide_the_alt_prefix() {
+		let modes = |eight_bit: bool, meta_escape: bool, alt_escape: bool| KeyModes {
+			keyboard: KeyboardModes {
+				eight_bit_meta: eight_bit,
+				meta_escape,
+				alt_escape,
+				..Default::default()
+			},
+			..KeyModes::default()
+		};
+		let a = || Key::Character("a".into());
+		// ESC when either escape mode is set, even with the eighth bit on.
+		for (meta, alt) in [(true, false), (false, true)] {
+			assert_eq!(
+				encode_key(&a(), ALT, modes(true, meta, alt)).unwrap(),
+				b"\x1ba"
+			);
+		}
+		// The eighth bit is set on a lone byte, then encoded as UTF-8.
+		let eight_bit = modes(true, false, false);
+		assert_eq!(encode_key(&a(), ALT, eight_bit).unwrap(), "á".as_bytes());
+		assert_eq!(
+			encode_key(&named(NamedKey::Backspace), ALT, eight_bit).unwrap(),
+			"ÿ".as_bytes()
+		);
+		// A character of several bytes keeps them: there is no free bit.
+		assert_eq!(
+			encode_key(&Key::Character("é".into()), ALT, eight_bit).unwrap(),
+			"é".as_bytes()
+		);
+		// Neither: Alt changes nothing.
+		assert_eq!(
+			encode_key(&a(), ALT, modes(false, false, false)).unwrap(),
+			b"a"
+		);
+	}
+
+	#[test]
+	fn shifted_tab_and_ctrl_space_are_control_bytes() {
+		let none = Modifiers::default();
+		assert_eq!(legacy(named(NamedKey::Tab), none), b"\t");
+		assert_eq!(legacy(named(NamedKey::Tab), SHIFT), b"\x1b[Z");
+		assert_eq!(legacy(named(NamedKey::Space), none), b" ");
+		assert_eq!(legacy(named(NamedKey::Space), CTRL), b"\0");
+		assert_eq!(legacy(named(NamedKey::Escape), none), b"\x1b");
+		assert_eq!(legacy(named(NamedKey::Escape), ALT), b"\x1b\x1b");
+	}
+
+	#[test]
+	fn multi_byte_characters_are_sent_as_text() {
+		let none = Modifiers::default();
+		// Ctrl only maps one-byte keys.
+		assert_eq!(legacy(Key::Character("é".into()), CTRL), "é".as_bytes());
+		assert_eq!(legacy(Key::Character("漢".into()), CTRL), "漢".as_bytes());
+		// Super is not a terminal modifier.
+		assert_eq!(
+			legacy(
+				Key::Character("a".into()),
+				Modifiers {
+					super_key: true,
+					..none
+				}
+			),
+			b"a"
+		);
+	}
+
+	#[test]
+	fn keys_without_an_encoding_send_nothing() {
+		for key in [
+			NamedKey::Shift,
+			NamedKey::Control,
+			NamedKey::Alt,
+			NamedKey::Super,
+			NamedKey::CapsLock,
+			NamedKey::NumLock,
+			NamedKey::F13,
+		] {
+			assert_eq!(
+				encode_key(&named(key), Modifiers::default(), KeyModes::default()),
+				None,
+				"{key:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn focus_loss_clears_held_modifiers() {
+		use winit::event::WindowEvent;
+		let mut mods = ALL;
+		mods.update(&WindowEvent::Focused(false));
+		assert_eq!(mods, Modifiers::default());
+		let mut mods = CTRL;
+		mods.update(&WindowEvent::Focused(true));
+		mods.update(&WindowEvent::RedrawRequested);
+		assert_eq!(mods, CTRL);
 	}
 
 	#[test]

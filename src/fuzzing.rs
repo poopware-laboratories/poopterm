@@ -249,7 +249,7 @@ pub fn sixel_stream(data: &[u8]) {
 
 /// The D-Bus wire decoder on arbitrary bytes: no panic, and no more values
 /// than the input could hold.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn dbus_message(data: &[u8]) {
 	if let Ok(message) = crate::dbus::message::Message::decode(data) {
 		assert!(
@@ -259,9 +259,9 @@ pub fn dbus_message(data: &[u8]) {
 	}
 }
 
-/// macOS has no D-Bus client (see `src/dbus`), so the target is a no-op
-/// there; the fuzz workflow runs on Linux.
-#[cfg(target_os = "macos")]
+/// macOS, Windows and other targets without a D-Bus client (see `src/dbus`)
+/// keep a no-op; the fuzz workflow runs on Linux.
+#[cfg(not(all(unix, not(target_os = "macos"))))]
 pub fn dbus_message(_data: &[u8]) {}
 
 /// Our font parser and rasterizer on arbitrary bytes: no panic, and every
