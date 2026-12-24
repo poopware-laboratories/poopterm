@@ -271,3 +271,44 @@ fn a_font_without_gsub_offers_no_features() {
 	let font = font_with(&['a'], Vec::new());
 	assert!(font.features().is_empty());
 }
+
+#[test]
+fn a_run_longer_than_a_cluster_keeps_every_glyph() {
+	let font = font_with(&['-', '.'], vec![(b"GSUB", calt_per_character())]);
+	for length in [1, 63, 64, 65, 200, 1024] {
+		let chars = vec!['-'; length];
+		assert_eq!(font.shape(&chars), vec![2; length], "{length}");
+	}
+	assert_eq!(
+		font.shape(&vec!['-'; 5000]).len(),
+		1024,
+		"but not without end"
+	);
+}
+
+#[test]
+fn a_long_run_is_shaped_to_its_end_by_the_last_lookup() {
+	// Many lookups that match nothing before the one that does, as coding
+	// fonts have: work done for one glyph must not use up another's.
+	let mut lookups = vec![lookup(1, 0, vec![single(&[(9, 9)])]); 99];
+	lookups.push(lookup(1, 0, vec![single(&[(1, 2)])]));
+	let all: Vec<u16> = (0..100).collect();
+	let font = font_with(
+		&['-', '.'],
+		vec![(b"GSUB", gsub(&[(b"calt", &all)], lookups))],
+	);
+	for length in [1, 40, 64, 300] {
+		assert_eq!(font.shape(&vec!['-'; length]), vec![2; length], "{length}");
+	}
+}
+
+#[test]
+fn a_long_run_does_not_grow() {
+	let doubled = lookup(2, 0, vec![multiple(&[(1, &[1, 1])])]);
+	let font = font_with(
+		&['-'],
+		vec![(b"GSUB", gsub(&[(b"calt", &[0])], vec![doubled]))],
+	);
+	assert_eq!(font.shape(&['-'; 200]).len(), 200);
+	assert_eq!(font.shape(&['-'; 4]).len(), 8, "a short one may");
+}

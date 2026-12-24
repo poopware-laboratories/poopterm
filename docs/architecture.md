@@ -369,6 +369,11 @@ and position, and placeholder slices row by row.
   from regional indicator pairs and skin-tone modifiers stay in separate
   cells, as wcwidth counts them; `render::cell_joins` lets the first cell
   draw the joined glyph across both, and the second only its background.
+- Programming ligatures and other font features are one glyph per cell.
+  `render::grid` shapes a word at a time: a run ends at a blank, a change of
+  color or style, a decoration, a link, the cursor or a selection, so a
+  ligature looks the same in any window and comes apart only where it is
+  pointed at. Features that substitute single characters apply everywhere.
 - `render::grid::draw_grid` draws a `GridView`: cells right to left (so wide
   glyphs paint over their spacer), cursor, selection, search match, underline
   and strike styles, hyperlinks, combining marks and images.

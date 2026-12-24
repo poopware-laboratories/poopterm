@@ -8,7 +8,7 @@ use super::{
 	colr::{Colr, Layer},
 	data::Data,
 	features, glyf,
-	gsub::{Gsub, MAX_GLYPHS},
+	gsub::{Gsub, MAX_RUN},
 	otl::Gdef,
 	read::Bytes,
 	sbix::Sbix,
@@ -200,7 +200,7 @@ impl Face {
 	}
 
 	/// The glyphs for a cluster of `chars` with the default features; at
-	/// most [`MAX_GLYPHS`].
+	/// most [`MAX_RUN`].
 	pub(crate) fn shape(&self, chars: &[char]) -> Vec<u16> {
 		self.shape_with(chars, &features::DEFAULT)
 	}
@@ -209,7 +209,7 @@ impl Face {
 	pub(crate) fn shape_with(&self, chars: &[char], enabled: &[[u8; 4]]) -> Vec<u16> {
 		let mut glyphs: Vec<u16> = chars
 			.iter()
-			.take(MAX_GLYPHS)
+			.take(MAX_RUN)
 			.map(|&ch| self.glyph_index(ch))
 			.collect();
 		if let Some(gsub) = &self.gsub {

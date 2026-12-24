@@ -20,6 +20,9 @@ use crate::{
 };
 use std::ops::Range;
 
+#[path = "pen_shaping_tests.rs"]
+mod shaping;
+
 /// Which bitmap a glyph stroke shows.
 #[derive(Clone, Debug, PartialEq)]
 enum InkKey {
@@ -725,7 +728,7 @@ fn zero_applies_inside_a_shaped_run() {
 	let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
 	let mut record = GridRecord::new(SIZE.0, SIZE.1);
 	draw_grid(&mut record, &mut fonts, &view(&frame("-0")), None);
-	assert_eq!(shaped_ids(&record), [4, 1]);
+	assert_eq!(shaped_ids(&record), [4], "the hyphen keeps its glyph");
 }
 
 #[test]

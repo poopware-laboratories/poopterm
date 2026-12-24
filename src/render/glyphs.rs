@@ -6,7 +6,9 @@ use std::{
 
 use cache::Generations;
 
-type ShapedRun = Option<(Vec<u16>, FontStyle)>;
+/// A run's glyphs, each with whether shaping changed it, and the effects
+/// still to synthesize.
+type ShapedRun = Option<(Vec<(u16, bool)>, FontStyle)>;
 type ShapeCache = Generations<Box<[u32]>, ShapedRun>;
 
 use crate::fonts::{
@@ -248,11 +250,24 @@ impl FontSet {
 	/// character and the effects still to synthesize. `None` when the font
 	/// joins characters into fewer glyphs or lacks one of them; the caller
 	/// then keeps the ordinary per-cell path.
+	#[cfg(test)]
 	pub(crate) fn shape_run(
 		&mut self,
 		chars: &[char],
 		style: FontStyle,
 	) -> Option<(Vec<u16>, FontStyle)> {
+		let (glyphs, synth) = self.shape_cells(chars, style)?;
+		Some((glyphs.iter().map(|&(glyph, _)| glyph).collect(), synth))
+	}
+
+	/// The glyphs of a run of ordinary cells, one per character, each with
+	/// whether shaping changed it: those it left alone draw as any other
+	/// text does.
+	pub(crate) fn shape_cells(
+		&mut self,
+		chars: &[char],
+		style: FontStyle,
+	) -> Option<(&[(u16, bool)], FontStyle)> {
 		if chars.is_empty() {
 			return None;
 		}
@@ -265,38 +280,32 @@ impl FontSet {
 			let shaped = self.compute_shape(chars, style);
 			self.shapes.insert(key.clone().into_boxed_slice(), shaped);
 		}
-		let found = self.shapes.get(&key[..]).cloned().flatten();
+		let found = self.shapes.get(&key[..]);
 		self.shape_key = key;
-		found
+		let (glyphs, synth) = found?.as_ref()?;
+		Some((glyphs, *synth))
 	}
 
-	fn compute_shape(&mut self, chars: &[char], style: FontStyle) -> Option<(Vec<u16>, FontStyle)> {
-		let (face, bold, italic) = primary_cut(&self.primary, &self.styles, style);
-		let mut synth = FontStyle {
-			bold: style.bold && !bold,
-			italic: style.italic && !italic,
-		};
-		let mut shaped = face.shape_with(chars, &self.features);
-		if shaped.len() != chars.len() || shaped.iter().any(|&glyph| !face.has_glyph(glyph)) {
-			if std::ptr::eq(face, &self.primary) {
-				return None;
-			}
-			synth = style;
-			shaped = self.primary.shape_with(chars, &self.features);
-		}
-		if shaped.len() != chars.len() || shaped.iter().any(|&glyph| !self.primary.has_glyph(glyph)) {
-			return None;
-		}
-		Some((shaped, synth))
+	fn compute_shape(&mut self, chars: &[char], style: FontStyle) -> ShapedRun {
+		let (cut, left) = primary_cut(&self.primary, &self.styles, style);
+		[(cut, left), (&self.primary, style)]
+			.into_iter()
+			.find_map(|(face, synth)| {
+				let shaped = face.shape_with(chars, &self.features);
+				let whole =
+					shaped.len() == chars.len() && shaped.iter().all(|&glyph| face.has_glyph(glyph));
+				let changed = |(glyph, &ch)| (glyph, glyph != face.lookup_glyph_index(ch));
+				whole.then(|| (shaped.into_iter().zip(chars).map(changed).collect(), synth))
+			})
 	}
 
 	/// A single character shaped by an enabled feature, when the substitution
 	/// changes its glyph; otherwise the ordinary per-cell path stays.
 	pub(crate) fn shape_single(&mut self, ch: char, style: FontStyle) -> Option<(u16, FontStyle)> {
-		let (face, _, _) = primary_cut(&self.primary, &self.styles, style);
-		let base = face.lookup_glyph_index(ch);
-		let (glyphs, synth) = self.shape_run(&[ch], style)?;
-		(glyphs.len() == 1 && glyphs[0] != base).then(|| (glyphs[0], synth))
+		match self.shape_cells(&[ch], style)? {
+			(&[(glyph, true)], synth) => Some((glyph, synth)),
+			_ => None,
+		}
 	}
 
 	/// [`Self::primary`]'s glyph `glyph` with `style`, synthesized when the
@@ -311,11 +320,10 @@ impl FontSet {
 		self
 			.glyphs
 			.get_or_insert_with((glyph, px.to_bits(), style, synth), || {
-				let face = if synth == FontStyle::REGULAR {
-					primary_cut(&self.primary, &self.styles, style).0
-				} else {
-					&self.primary
-				};
+				// As `compute_shape` chose: the cut leaves to synthesize what
+				// it lacks, the regular face standing in for it everything.
+				let (cut, left) = primary_cut(&self.primary, &self.styles, style);
+				let face = if synth == left { cut } else { &self.primary };
 				let color = face.rasterize_color_glyph(glyph, px);
 				match color {
 					Some((metrics, pixels)) => Glyph {
@@ -494,6 +502,8 @@ impl FontSet {
 	pub(crate) fn trim(&mut self) {
 		self.cache.trim();
 		self.clusters.trim();
+		self.shapes.trim();
+		self.glyphs.trim();
 		self.mono_cache.trim();
 	}
 
@@ -501,6 +511,8 @@ impl FontSet {
 	pub(crate) fn clear(&mut self) {
 		self.cache.clear();
 		self.clusters.clear();
+		self.shapes.clear();
+		self.glyphs.clear();
 		self.drawn.clear();
 		self.mono_cache.clear();
 	}
@@ -517,14 +529,14 @@ pub(crate) fn emoji_presentation(ch: char) -> bool {
 	matches!(u32::from(ch), 0x2300..=0x2bff | 0x1f000..=0x1fbff) && crate::width::width(ch) == 2
 }
 
-/// The primary face for `style`, and whether its bold and italic cuts are
-/// real, before checking any particular character.
+/// The primary face for `style`, and the effects left to synthesize, before
+/// checking any particular character.
 fn primary_cut<'a>(
 	primary: &'a Font,
 	styles: &'a Styles,
 	style: FontStyle,
-) -> (&'a Font, bool, bool) {
-	match (style.bold, style.italic) {
+) -> (&'a Font, FontStyle) {
+	let (face, bold, italic) = match (style.bold, style.italic) {
 		(true, true) => match (&styles.bold_italic, &styles.italic, &styles.bold) {
 			(Some(face), _, _) => (face, true, true),
 			(None, Some(face), _) => (face, false, true),
@@ -540,7 +552,12 @@ fn primary_cut<'a>(
 			.as_ref()
 			.map_or((primary, false, false), |face| (face, false, true)),
 		(false, false) => (primary, false, false),
-	}
+	};
+	let left = FontStyle {
+		bold: style.bold && !bold,
+		italic: style.italic && !italic,
+	};
+	(face, left)
 }
 
 /// The primary face for `style` and `ch`, and the effects left to
@@ -551,15 +568,9 @@ fn primary_styled<'a>(
 	style: FontStyle,
 	ch: char,
 ) -> (&'a Font, FontStyle) {
-	let (face, bold, italic) = primary_cut(primary, styles, style);
+	let (face, left) = primary_cut(primary, styles, style);
 	if has(face, ch, false) {
-		(
-			face,
-			FontStyle {
-				bold: style.bold && !bold,
-				italic: style.italic && !italic,
-			},
-		)
+		(face, left)
 	} else {
 		(primary, style)
 	}
@@ -1106,7 +1117,7 @@ mod shaped_run_tests {
 		assert_eq!(synth, FontStyle::REGULAR);
 		assert!(
 			fonts
-				.glyph_id_style(glyphs[0], 13.0, FontStyle::REGULAR, synth)
+				.glyph_id_style(glyphs[1], 13.0, FontStyle::REGULAR, synth)
 				.metrics
 				.width
 				> 0
@@ -1416,6 +1427,47 @@ mod shaped_run_cache_tests {
 			fonts.shape_run(&['-', '.'], FontStyle::REGULAR),
 			Some(expected)
 		);
+	}
+
+	#[test]
+	fn shaped_runs_and_their_glyphs_do_not_pile_up() {
+		let mut fonts = fonts();
+		let chars = |i: usize| -> Vec<char> {
+			(0..16)
+				.map(|bit| if i >> bit & 1 == 0 { '-' } else { '.' })
+				.collect()
+		};
+		for i in 0..3 * MAX_CACHED_GLYPHS {
+			fonts.trim();
+			fonts.shape_run(&chars(i), FontStyle::REGULAR);
+			fonts.glyph_id_style(
+				1,
+				8.0 + i as f32 / 4096.0,
+				FontStyle::REGULAR,
+				FontStyle::REGULAR,
+			);
+		}
+		fonts.trim();
+		assert!(
+			fonts.shapes.len() <= MAX_CACHED_GLYPHS + 1,
+			"{}",
+			fonts.shapes.len()
+		);
+		assert!(
+			fonts.glyphs.len() <= MAX_CACHED_GLYPHS + 1,
+			"{}",
+			fonts.glyphs.len()
+		);
+	}
+
+	#[test]
+	fn clearing_drops_shaped_runs_and_their_glyphs() {
+		let mut fonts = fonts();
+		fonts.shape_run(&['-', '.'], FontStyle::REGULAR);
+		fonts.glyph_id_style(1, 13.0, FontStyle::REGULAR, FontStyle::REGULAR);
+		assert_eq!((fonts.shapes.len(), fonts.glyphs.len()), (1, 1));
+		fonts.clear();
+		assert_eq!((fonts.shapes.len(), fonts.glyphs.len()), (0, 0));
 	}
 
 	#[test]

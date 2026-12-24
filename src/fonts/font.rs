@@ -4,6 +4,7 @@ use super::{
 	colr::{self, Layer},
 	data::Data,
 	face::{Error, Face},
+	gsub::MAX_GLYPHS,
 	quads::{Quad, Quads},
 	raster::{ITALIC_SLOPE, Path, Raster},
 };
@@ -174,9 +175,12 @@ impl Font {
 
 	/// [`Self::ligature`] with `enabled` OpenType features.
 	pub(crate) fn ligature_with(&self, chars: &[char], enabled: &[[u8; 4]]) -> Option<u16> {
-		let one = |chars: &[char]| match self.face.shape_with(chars, enabled)[..] {
-			[glyph] if glyph != 0 && chars.len() > 1 => Some(glyph),
-			_ => None,
+		let one = |chars: &[char]| {
+			let chars = &chars[..chars.len().min(MAX_GLYPHS)];
+			match self.face.shape_with(chars, enabled)[..] {
+				[glyph] if glyph != 0 && chars.len() > 1 => Some(glyph),
+				_ => None,
+			}
 		};
 		one(chars).or_else(|| {
 			let plain: Vec<char> = chars.iter().copied().filter(|&c| c != '\u{fe0f}').collect();
