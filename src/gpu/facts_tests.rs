@@ -23,6 +23,7 @@ fn radeon() -> GpuFacts {
 			filled: 2048 * 2048 * 38 / 100 + 7,
 		}),
 		presenter: "Vulkan on Wayland".into(),
+		cpu: false,
 	}
 }
 
@@ -142,6 +143,7 @@ fn rows_the_gpu_does_not_know_are_left_out_in_order() {
 		swapchain: None,
 		atlas: None,
 		presenter: "Metal on macOS".into(),
+		cpu: false,
 	};
 	let labels: Vec<&str> = facts.rows().iter().map(|(label, _)| *label).collect();
 	assert_eq!(labels, ["Device", "Presenter"]);
@@ -187,6 +189,7 @@ fn rows_keep_the_designs_order_and_never_show_an_empty_value() {
 				filled: next(1 << 20) as usize,
 			}),
 			presenter: "Vulkan on Wayland".into(),
+			cpu: next(2) == 0,
 		};
 		let rows = facts.rows();
 		let labels: Vec<&str> = rows.iter().map(|(label, _)| *label).collect();

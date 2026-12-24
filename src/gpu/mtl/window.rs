@@ -165,6 +165,7 @@ impl MetalWindow {
 			driver: None,
 			swapchain: None,
 			atlas: None,
+			cpu: false,
 			presenter: if FRAMED {
 				"Metal on iOS"
 			} else {

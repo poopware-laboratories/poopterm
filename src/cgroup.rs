@@ -1,5 +1,7 @@
-//! Each shell in its own cgroup (Linux), so one tab's runaway program is
+//! Each tab in its own cgroup (Linux), so one tab's runaway program is
 //! accounted and throttled apart from the terminal and the other tabs.
+//! The tree is laid out on a worker thread; once it is ready the next
+//! shells are created in their leaves with `clone3(CLONE_INTO_CGROUP)`.
 //! systemd delegates a scope to the terminal over the session bus, which
 //! `cgroup_tree` lays out as a `terminal` leaf with a higher CPU weight,
 //! so a flooding tab cannot slow its UI and parser threads, and one leaf
@@ -8,10 +10,13 @@
 //! own. Without cgroup2, shells run as before.
 use std::{
 	fs, io,
+	os::fd::OwnedFd,
 	path::{Path, PathBuf},
-	sync::{OnceLock, mpsc},
+	sync::{Arc, Mutex, OnceLock, mpsc},
 	thread,
 };
+
+pub(crate) mod usage;
 
 use crate::{
 	cgroup_tree::{Tree, delegated},
@@ -29,11 +34,46 @@ struct Delegation {
 const NO_REPLY_EXPECTED: u8 = 1;
 const NO_AUTO_START: u8 = 2;
 
-/// Moves the shell `pid` into a scope of its own, in the background.
-pub(crate) fn place(pid: u32) {
-	static WORKER: OnceLock<mpsc::Sender<u32>> = OnceLock::new();
-	let worker = WORKER.get_or_init(|| {
-		start(
+/// The worker thread's tree, once it is laid out, and the channel that
+/// moves shells started before it was ready.
+struct Worker {
+	/// `None` until systemd has moved us and the tree is laid out; `leaf`
+	/// only hands out leaves once it is `Some`.
+	tree: Arc<Mutex<Option<Arc<Tree>>>>,
+	shells: mpsc::Sender<(u64, u32)>,
+}
+
+/// Starts laying out the cgroup tree now, so tabs opened after the
+/// delegation lands are created in their leaves by `clone3` instead of
+/// moved in after they started.
+pub(crate) fn warm() {
+	worker();
+}
+
+/// The directory descriptor for tab `tab`'s leaf, when the tree is ready;
+/// `None` means the shell must be forked and moved in afterwards.
+pub(crate) fn leaf(tab: u64) -> Option<OwnedFd> {
+	let tree = worker().tree.lock().ok()?;
+	tree.as_ref()?.leaf(tab)
+}
+
+/// Moves the shell `pid` of tab `tab` into its leaf, in the background.
+pub(crate) fn place(tab: u64, pid: u32) {
+	let _ = worker().shells.send((tab, pid));
+}
+
+/// The delegated tree's directory, once systemd has moved us and it is
+/// laid out; `None` before then, and when delegation did not work.
+pub(crate) fn delegated_path() -> Option<PathBuf> {
+	let tree = worker().tree.lock().ok()?;
+	tree.as_ref().map(|tree| tree.path().to_owned())
+}
+
+fn worker() -> &'static Worker {
+	static WORKER: OnceLock<Worker> = OnceLock::new();
+	WORKER.get_or_init(|| {
+		let tree = Arc::new(Mutex::new(None));
+		let shells = start(
 			|path| fs::read_to_string(path).unwrap_or_default(),
 			|path| Path::new(path).exists(),
 			Connection::session,
@@ -42,9 +82,10 @@ pub(crate) fn place(pid: u32) {
 				mount: "/sys/fs/cgroup".into(),
 				attempts: 200,
 			},
-		)
-	});
-	let _ = worker.send(pid);
+			tree.clone(),
+		);
+		Worker { tree, shells }
+	})
 }
 
 /// Starts the worker thread, which reads the system's cgroup and memory
@@ -56,7 +97,8 @@ fn start(
 	connect: impl FnOnce() -> io::Result<Connection> + Send + 'static,
 	terminal: u32,
 	delegation: Delegation,
-) -> mpsc::Sender<u32> {
+	ready: Arc<Mutex<Option<Arc<Tree>>>>,
+) -> mpsc::Sender<(u64, u32)> {
 	let (pids, receiver) = mpsc::channel();
 	let _ = thread::Builder::new()
 		.name("cgroups".into())
@@ -73,10 +115,16 @@ fn start(
 				connect,
 				memory_high,
 				Some(terminal),
-				|asked| {
+				move |asked| {
 					let scope = asked.then_some(scope.as_str());
 					let Delegation { mount, attempts } = delegation;
-					delegated(&read, &mount, terminal, memory_high, scope, attempts)
+					let tree = delegated(&read, &mount, terminal, memory_high, scope, attempts);
+					if let Some(tree) = &tree
+						&& let Ok(mut ready) = ready.lock()
+					{
+						*ready = Some(Arc::new(tree.clone()));
+					}
+					tree
 				},
 			)
 		});
@@ -89,7 +137,7 @@ fn start(
 /// for a scope for it, until they stop. Returns at once, dropping them,
 /// when cgroups are missing, or both the tree and the bus are.
 fn run(
-	pids: mpsc::Receiver<u32>,
+	pids: mpsc::Receiver<(u64, u32)>,
 	available: bool,
 	connect: impl FnOnce() -> io::Result<Connection>,
 	memory_high: Option<u64>,
@@ -108,8 +156,8 @@ fn run(
 	if bus.is_none() && tree.is_none() {
 		return;
 	}
-	for pid in pids {
-		if tree.as_ref().is_some_and(|tree| tree.place(pid)) {
+	for (tab, pid) in pids {
+		if tree.as_ref().is_some_and(|tree| tree.place(tab, pid)) {
 			continue;
 		}
 		if let Some((sender, _)) = &mut bus {

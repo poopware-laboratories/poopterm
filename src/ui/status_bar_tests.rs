@@ -19,6 +19,7 @@ fn input(shell: &ShellIntegration) -> StatusInput<'_> {
 		size: (80, 24),
 		theme: "poop",
 		broadcast: false,
+		paused: false,
 	}
 }
 
@@ -111,6 +112,7 @@ fn control_characters_never_reach_the_bar() {
 		cwd: "di\r\x1br",
 		theme: "po\top",
 		broadcast: false,
+		paused: false,
 		..input(&shell)
 	};
 	let (left, right) = status_text(&input);
@@ -144,6 +146,7 @@ fn the_right_shows_the_grid_size_and_theme() {
 		size: (132, 43),
 		theme: "catppuccin-latte",
 		broadcast: false,
+		paused: false,
 		..input(&shell)
 	};
 	assert_eq!(
@@ -282,6 +285,7 @@ fn broadcasting_is_said_first_on_the_right_and_nowhere_else() {
 	let quiet = status_text(&input(&shell));
 	let loud = status_text(&StatusInput {
 		broadcast: true,
+		paused: false,
 		..input(&shell)
 	});
 	assert_eq!(loud.0, quiet.0, "the left is unchanged");
@@ -406,6 +410,7 @@ fn minimal_footer_only_shows_information_that_can_change_with_the_command() {
 		}
 		let loud = StatusInput {
 			broadcast: true,
+			paused: false,
 			..input
 		};
 		assert_eq!(
@@ -440,4 +445,33 @@ fn minimal_footer_preserves_link_hints_and_remote_identity() {
 		assert_eq!(hovered.left.1, TabPalette::new(&theme).accent);
 		assert_eq!(hovered.right, normal.right);
 	}
+}
+
+#[test]
+fn a_paused_shell_says_so_on_the_right() {
+	let shell = ShellIntegration::default();
+	let mut input = input(&shell);
+	input.paused = true;
+	let (_, right) = status_text(&input);
+	assert!(right.starts_with("paused"), "{right}");
+	assert_eq!(right, format!("paused{SEPARATOR}80 × 24{SEPARATOR}poop"));
+}
+
+#[test]
+fn a_paused_pane_comes_before_broadcasting() {
+	let shell = ShellIntegration::default();
+	let mut input = input(&shell);
+	input.paused = true;
+	input.broadcast = true;
+	let (_, right) = status_text(&input);
+	assert!(right.starts_with("paused"), "{right}");
+	assert!(right.contains("broadcasting to all panes"), "{right}");
+}
+
+#[test]
+fn a_running_shell_does_not_say_paused() {
+	let shell = ShellIntegration::default();
+	let input = input(&shell);
+	let (_, right) = status_text(&input);
+	assert!(!right.contains("paused"), "{right}");
 }

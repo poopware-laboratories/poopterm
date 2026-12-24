@@ -4,7 +4,13 @@ use super::diagnostics::{
 	Diagnostics, Drawing, Feature, GPU_API, Reason, clock, private, report, statuses,
 };
 use crate::ui::recent_frames::{FrameCounts, GpuTime};
-use crate::warnings::{LONGEST, Warning};
+use crate::{
+	ui::{
+		diagnostics_fonts::fonts,
+		diagnostics_processes::{Backend, Cgroup, Delegation, Processes, Shell},
+	},
+	warnings::{LONGEST, Warning},
+};
 use std::{
 	path::{Path, PathBuf},
 	time::Duration,
@@ -43,13 +49,16 @@ fn every_feature_is_listed_once_in_page_order() {
 		names,
 		["Grid", "Window chrome", "Overlays", "Images", "Wallpaper"]
 	);
-	let features: Vec<Feature> = statuses(&Drawing::Gpu).iter().map(|s| s.feature).collect();
+	let features: Vec<Feature> = statuses(&Drawing::Gpu, false)
+		.iter()
+		.map(|s| s.feature)
+		.collect();
 	assert_eq!(features, Feature::ALL);
 }
 
 #[test]
 fn on_the_gpu_every_feature_is_accelerated_and_says_how() {
-	let details: Vec<(bool, String)> = statuses(&Drawing::Gpu)
+	let details: Vec<(bool, String)> = statuses(&Drawing::Gpu, false)
 		.into_iter()
 		.map(|s| (s.accelerated, s.detail))
 		.collect();
@@ -64,9 +73,36 @@ fn on_the_gpu_every_feature_is_accelerated_and_says_how() {
 }
 
 #[test]
+fn on_a_cpu_device_every_feature_is_accelerated_but_limited() {
+	let statuses = statuses(&Drawing::Gpu, true);
+	for status in &statuses {
+		assert!(
+			status.accelerated && status.limited,
+			"{}",
+			status.feature.name()
+		);
+		assert_eq!(status.how(), "Hardware accelerated, limited");
+	}
+	assert_eq!(
+		statuses[0].detail,
+		"Vulkan; glyph outlines drawn in shaders"
+	);
+}
+
+#[test]
+fn a_cpu_device_does_not_limit_what_software_draws() {
+	for (reason, said) in reasons() {
+		for status in statuses(&Drawing::Software(reason), true) {
+			assert!(!status.accelerated && !status.limited, "{said}");
+			assert_eq!(status.how(), "Software only", "{said}");
+		}
+	}
+}
+
+#[test]
 fn in_software_every_feature_gives_the_reason() {
 	for (reason, said) in reasons() {
-		let statuses = statuses(&Drawing::Software(reason));
+		let statuses = statuses(&Drawing::Software(reason), false);
 		let features: Vec<Feature> = statuses.iter().map(|status| status.feature).collect();
 		assert_eq!(features, Feature::ALL, "{said}");
 		for status in statuses {
@@ -79,16 +115,17 @@ fn in_software_every_feature_gives_the_reason() {
 #[test]
 fn a_reason_from_an_error_stays_on_one_bounded_line() {
 	let error = format!("bad\ncall {}", "x".repeat(2000));
-	let [status, ..] = statuses(&Drawing::Software(Reason::Abandoned(error)));
+	let [status, ..] = statuses(&Drawing::Software(Reason::Abandoned(error)), false);
 	assert!(
 		status
 			.detail
 			.starts_with("The GPU failed while drawing: bad�call x")
 	);
 	assert_eq!(status.detail.len(), LONGEST);
-	let [status, ..] = statuses(&Drawing::Software(Reason::Unavailable(
-		"a\u{1b}[2Jb".into(),
-	)));
+	let [status, ..] = statuses(
+		&Drawing::Software(Reason::Unavailable("a\u{1b}[2Jb".into())),
+		false,
+	);
 	assert_eq!(status.detail, format!("{GPU_API} unavailable: a�[2Jb"));
 }
 
@@ -156,6 +193,9 @@ fn sample() -> Diagnostics {
 	Diagnostics {
 		version: "26.11.28 \"Lunar Moth\"".into(),
 		drawing: Drawing::Gpu,
+		limited: false,
+		processes: Default::default(),
+		fonts: Default::default(),
 		frames: FrameCounts {
 			gpu: 571,
 			software: 29,
@@ -216,6 +256,169 @@ fn the_report_says_why_it_draws_in_software() {
 		}
 		assert!(!text.contains("Hardware accelerated"));
 	}
+}
+
+fn with_processes() -> Processes {
+	Processes {
+		delegation: Delegation::Tree("/user.slice/scope".into()),
+		shells: vec![
+			Shell {
+				tab: 1,
+				program: "bash".into(),
+				pid: Some(10),
+				backend: Backend::Pty,
+				cgroup: Some(Cgroup {
+					path: "/user.slice/tab-1".into(),
+					memory: Some(1536),
+					cpu: Some(Duration::from_secs(2)),
+				}),
+			},
+			Shell {
+				tab: 2,
+				program: "built-in shell".into(),
+				pid: None,
+				backend: Backend::InProcess,
+				cgroup: None,
+			},
+		],
+	}
+}
+
+#[test]
+fn the_report_lists_processes_between_graphics_and_the_log() {
+	let diagnostics = Diagnostics {
+		processes: with_processes(),
+		..sample()
+	};
+	let text = report(&diagnostics);
+	let expected = "\
+  Presenter        Vulkan on Wayland
+
+Processes
+  Delegation       systemd scope /user.slice/scope
+  Tab 1            bash \u{b7} PID 10 \u{b7} Our PTY
+  cgroup           /user.slice/tab-1 \u{b7} 1.5 KiB \u{b7} 2.0 s
+  Tab 2            built-in shell \u{b7} PID \u{2014} \u{b7} In-process
+
+Log
+";
+	assert!(text.contains(expected), "{text}");
+	// Nothing but the Processes section comes between graphics and log.
+	let before = text.find("Presenter").unwrap();
+	let section = text.find("\nProcesses\n").unwrap();
+	let log = text.find("\nLog\n").unwrap();
+	assert!(before < section && section < log, "{text}");
+}
+
+#[test]
+fn the_report_leaves_processes_out_until_there_are_shells() {
+	assert!(!report(&sample()).contains("\nProcesses\n"));
+	let shells = with_processes().shells;
+	for (delegation, line) in [
+		(Delegation::Tree("/scope".into()), "systemd scope /scope"),
+		(
+			Delegation::FallingBack,
+			"not delegated; each shell gets a systemd scope",
+		),
+		(Delegation::Unsupported, ""),
+	] {
+		let diagnostics = Diagnostics {
+			processes: Processes {
+				delegation,
+				shells: shells.clone(),
+			},
+			..sample()
+		};
+		let text = report(&diagnostics);
+		assert!(text.contains("\nProcesses\n"), "{text}");
+		if line.is_empty() {
+			assert!(!text.contains("Delegation"), "{text}");
+		} else {
+			assert!(
+				text.contains(&format!("Delegation       {line}\n")),
+				"{text}"
+			);
+		}
+		for shell in &shells {
+			assert!(text.contains(&shell.line()), "{text}");
+		}
+	}
+}
+
+#[test]
+fn a_cgroup_row_without_use_lists_just_the_path() {
+	let mut process = with_processes();
+	process.shells[0].cgroup = Some(Cgroup {
+		path: "/user.slice/tab-1".into(),
+		memory: None,
+		cpu: None,
+	});
+	let text = report(&Diagnostics {
+		processes: process,
+		..sample()
+	});
+	assert!(
+		text.contains("cgroup           /user.slice/tab-1\n"),
+		"{text}"
+	);
+}
+
+#[test]
+fn the_report_lists_fonts_between_processes_and_the_log() {
+	let diagnostics = Diagnostics {
+		fonts: fonts(
+			"Terminal Mono",
+			&["Bundled".into(), "Noto Color Emoji".into()],
+			&["Noto Sans CJK JP".into()],
+		),
+		..sample()
+	};
+	let text = report(&diagnostics);
+	let expected = "\
+Fonts
+  Primary          Terminal Mono
+  Fallbacks        Bundled, Noto Color Emoji
+  System loaded    Noto Sans CJK JP
+
+Log
+";
+	assert!(text.contains(expected), "{text}");
+	// Empty fonts leave no section.
+	assert!(!report(&sample()).contains("\nFonts\n"));
+}
+
+#[test]
+fn the_report_orders_processes_fonts_and_the_log() {
+	let diagnostics = Diagnostics {
+		processes: with_processes(),
+		fonts: fonts("Terminal Mono", &[], &[]),
+		..sample()
+	};
+	let text = report(&diagnostics);
+	let processes = text.find("\nProcesses\n").unwrap();
+	let fonts = text.find("\nFonts\n").unwrap();
+	let log = text.find("\nLog\n").unwrap();
+	assert!(processes < fonts && fonts < log, "{text}");
+	assert!(
+		text.contains("  Primary          Terminal Mono\n"),
+		"{text}"
+	);
+}
+
+#[test]
+fn the_report_says_limited_when_vulkan_draws_on_a_cpu_device() {
+	let diagnostics = Diagnostics {
+		limited: true,
+		..sample()
+	};
+	let text = report(&diagnostics);
+	assert!(
+		text.contains(
+			"  Grid             Hardware accelerated, limited: Vulkan; glyph outlines drawn in shaders\n"
+		),
+		"{text}"
+	);
+	assert!(!text.contains("Hardware accelerated:"), "{text}");
 }
 
 #[test]

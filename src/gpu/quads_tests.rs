@@ -6,7 +6,7 @@ use super::{
 	quads::{Fill, QuadPen, Upload},
 };
 use crate::{
-	fonts::Metrics,
+	fonts::{FontStyle, Metrics},
 	graphics::{Bitmap, Extent, Placement, Rect},
 	render::{
 		blend::blend,
@@ -71,7 +71,7 @@ impl Gpu {
 						coverage: texels.iter().map(|texel| (texel >> 24) as u8).collect(),
 						color: color.then_some(texels),
 					};
-					p.glyph(&glyph, quad.at, quad.clip, quad.italic, quad.color);
+					p.glyph(&glyph, quad.at, quad.clip, quad.color);
 				}
 				Fill::Image(index, source) => {
 					// As the fragment shader maps each pixel to a texel.
@@ -247,6 +247,135 @@ fn a_new_frame_takes_the_new_size_and_forgets_the_last() {
 }
 
 #[test]
+fn italic_coverage_quads_reach_the_lean_past_both_cell_edges() {
+	for px in [13.0, 26.0] {
+		let frame = frame("\x1b[3mH");
+		let mut pen = pen();
+		let view = GridView { px, ..view(&frame) };
+		pen.begin_frame(SIZE);
+		draw_grid(&mut pen, &mut fonts(), &view, None);
+		let quad = (pen.quads.iter())
+			.find(|quad| matches!(quad.fill, Fill::Coverage(_)))
+			.expect("the H drew");
+		let cell = view.cell.0 as i32;
+		assert!(quad.clip.0 <= quad.at.0, "{quad:?}");
+		assert!(quad.clip.2 >= quad.at.0 + quad.size.0 as i32, "{quad:?}");
+		assert!(
+			quad.clip.2 > view.origin.0 as i32 + cell,
+			"no room past the cell: {quad:?}"
+		);
+	}
+}
+
+#[test]
+fn an_italic_letter_and_its_upright_form_never_share_a_slot() {
+	let mut pen = pen();
+	pen.begin_frame(SIZE);
+	let mut fonts = fonts();
+	let whole = (0, 0, SIZE.0 as i32, SIZE.1 as i32);
+	let upright = fonts.glyph('H', 16.0);
+	pen.glyph(
+		upright,
+		Ink::Text(
+			Shape::Char('H', Presentation::Default),
+			16.0,
+			FontStyle::REGULAR,
+		),
+		(0, 0),
+		whole,
+		0xffff_ffff,
+	);
+	let italic = fonts.glyph_style('H', 16.0, FontStyle::ITALIC);
+	pen.glyph(
+		italic,
+		Ink::Text(
+			Shape::Char('H', Presentation::Default),
+			16.0,
+			FontStyle::ITALIC,
+		),
+		(20, 0),
+		whole,
+		0xffff_ffff,
+	);
+	assert_eq!(pen.uploads.len(), 2, "one upload each");
+	let slot = |index: usize| match pen.quads[index].fill {
+		Fill::Coverage(slot) => slot,
+		fill => panic!("{fill:?}"),
+	};
+	assert_ne!(slot(0), slot(1), "the italic form reused the upright slot");
+}
+
+#[test]
+fn shaped_glyph_style_and_synth_keep_their_own_slots() {
+	let mut fonts = fonts();
+	let glyph = fonts.glyph('H', 16.0);
+	let mut pen = pen();
+	pen.begin_frame(SIZE);
+	let whole = (0, 0, SIZE.0 as i32, SIZE.1 as i32);
+	for (x, style, synth) in [
+		(0, FontStyle::REGULAR, FontStyle::REGULAR),
+		(20, FontStyle::BOLD, FontStyle::BOLD),
+		(40, FontStyle::ITALIC, FontStyle::ITALIC),
+	] {
+		pen.glyph(
+			glyph,
+			Ink::Text(Shape::Glyph(1, synth), 16.0, style),
+			(x, 0),
+			whole,
+			0xffff_ffff,
+		);
+	}
+	assert_eq!(pen.uploads.len(), 3);
+}
+
+#[test]
+fn shaped_glyph_ids_keep_their_own_atlas_slots() {
+	let mut fonts = fonts();
+	let glyph = fonts.glyph('H', 16.0);
+	let mut pen = pen();
+	pen.begin_frame(SIZE);
+	let whole = (0, 0, SIZE.0 as i32, SIZE.1 as i32);
+	for (x, glyph_id) in [(0, 1), (20, 2), (40, 1)] {
+		pen.glyph(
+			glyph,
+			Ink::Text(
+				Shape::Glyph(glyph_id, FontStyle::REGULAR),
+				16.0,
+				FontStyle::REGULAR,
+			),
+			(x, 0),
+			whole,
+			0xffff_ffff,
+		);
+	}
+	assert_eq!(pen.uploads.len(), 2, "repeated shaped ids reuse a slot");
+}
+
+#[test]
+fn bold_and_bold_italic_letters_keep_their_own_slots() {
+	let mut pen = pen();
+	pen.begin_frame(SIZE);
+	let mut fonts = fonts();
+	let whole = (0, 0, SIZE.0 as i32, SIZE.1 as i32);
+	for (x, style) in [
+		(0, FontStyle::REGULAR),
+		(20, FontStyle::BOLD),
+		(40, FontStyle::ITALIC),
+		(60, FontStyle::BOLD_ITALIC),
+	] {
+		let glyph = fonts.glyph_style('H', 16.0, style);
+		pen.glyph(
+			glyph,
+			Ink::Text(Shape::Char('H', Presentation::Default), 16.0, style),
+			(x, 0),
+			whole,
+			0xffff_ffff,
+		);
+	}
+	assert_eq!(pen.uploads.len(), 4, "every style gets its own bitmap");
+}
+
+#[test]
 fn presentations_clusters_and_drawn_cells_never_share_a_slot() {
 	let (mut pen, mut gpu) = (pen(), Gpu::default());
 	// The heart as text and as emoji; the arc in cells of two heights.
@@ -272,13 +401,17 @@ fn presentations_clusters_and_drawn_cells_never_share_a_slot() {
 		color: None,
 	};
 	let inks = [
-		Ink::Text(Shape::Char('x', Presentation::Emoji), 13.0),
-		Ink::Text(Shape::Cluster(&['\u{1}', 'x']), 13.0),
+		Ink::Text(
+			Shape::Char('x', Presentation::Emoji),
+			13.0,
+			FontStyle::REGULAR,
+		),
+		Ink::Text(Shape::Cluster(&['\u{1}', 'x']), 13.0, FontStyle::REGULAR),
 		Ink::Drawn('x', (13.0f32.to_bits() as usize, 1)),
 	];
 	pen.begin_frame(SIZE);
 	for ink in inks {
-		pen.glyph(&glyph, ink, (0, 0), (0, 0, 9, 9), false, 0);
+		pen.glyph(&glyph, ink, (0, 0), (0, 0, 9, 9), 0);
 	}
 	assert_eq!(pen.uploads.len(), 3);
 }
@@ -287,7 +420,11 @@ fn presentations_clusters_and_drawn_cells_never_share_a_slot() {
 fn empty_glyphs_draw_nothing_and_upload_nothing() {
 	let mut pen = pen();
 	pen.begin_frame(SIZE);
-	let ink = Ink::Text(Shape::Char(' ', Presentation::Default), 13.0);
+	let ink = Ink::Text(
+		Shape::Char(' ', Presentation::Default),
+		13.0,
+		FontStyle::REGULAR,
+	);
 	for (width, height) in [(0, 0), (0, 5), (5, 0)] {
 		let glyph = Glyph {
 			metrics: Metrics {
@@ -298,7 +435,7 @@ fn empty_glyphs_draw_nothing_and_upload_nothing() {
 			coverage: Vec::new(),
 			color: None,
 		};
-		pen.glyph(&glyph, ink, (0, 0), (0, 0, 9, 9), false, 0);
+		pen.glyph(&glyph, ink, (0, 0), (0, 0, 9, 9), 0);
 	}
 	assert!(pen.quads.is_empty() && pen.uploads.is_empty() && pen.complete);
 }

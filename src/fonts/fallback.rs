@@ -107,11 +107,16 @@ impl SystemFallback {
 				None => {
 					loads += 1;
 					self.tried.insert(face.clone());
+					let name = self.cache.name(&face.0, face.1).map(str::to_owned);
 					let Some(font) = super::data::read_file(&face.0)
 						.ok()
 						.and_then(|bytes| Font::from_bytes(bytes, face.1).ok())
 					else {
 						continue;
+					};
+					let font = match name {
+						Some(name) => font.named(name),
+						None => font.named(super::file_name(&face.0)),
 					};
 					// Kept even without `ch`: it may have the next character.
 					fonts.push(font);

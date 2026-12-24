@@ -113,7 +113,15 @@ pub(crate) fn pipeline(argv: &[&str], size: Size, mode: Mode, term: &SharedTerm)
 	timed(argv, size, mode, |output| {
 		let queue = Arc::new(OutputQueue::new(OUTPUT_LIMIT));
 		let theirs = queue.clone();
-		let reading = thread::spawn(move || reader::forward(output, &theirs));
+		let reading = thread::spawn(move || {
+			reader::forward(
+				output,
+				&theirs,
+				false,
+				&std::sync::atomic::AtomicBool::new(false),
+				|| {},
+			)
+		});
 		pump::pump(&queue, term, &pump::Flags::default(), |_| (), || ());
 		reading.join().expect("the PTY reader never panics");
 	})

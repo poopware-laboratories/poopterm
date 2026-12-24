@@ -7,6 +7,12 @@ use super::OutputQueue;
 /// Bytes asked for per `read(2)`.
 pub(crate) const READ_SIZE: usize = 1 << 16;
 
+/// Output is stopped (`^S`): the slave wrote it but the line discipline
+/// holds it back.
+const STOP: u8 = 0x04;
+/// Output started again (`^Q`).
+const START: u8 = 0x08;
+
 /// Hands everything `reader` yields to `sink` until end of file or an
 /// error. A PTY whose shell exited reports EIO rather than end of file, so
 /// errors end the stream too; interrupted reads are retried.
@@ -22,9 +28,44 @@ pub(crate) fn drain(mut reader: impl Read, mut sink: impl FnMut(&[u8])) {
 }
 
 /// Drains `reader` into `queue`, then closes the queue so the parser
-/// thread finishes.
-pub(crate) fn forward(reader: impl Read, queue: &OutputQueue) {
-	drain(reader, |bytes| queue.push(bytes));
+/// thread finishes. In packet mode each read starts with a status byte: its
+/// `STOP`/`START` bits update `paused` and call `wake`, and the rest is
+/// data.
+pub(crate) fn forward(
+	mut reader: impl Read,
+	queue: &OutputQueue,
+	packets: bool,
+	paused: &std::sync::atomic::AtomicBool,
+	mut wake: impl FnMut(),
+) {
+	if !packets {
+		drain(reader, |bytes| queue.push(bytes));
+		queue.close();
+		return;
+	}
+	let mut buf = vec![0u8; READ_SIZE];
+	loop {
+		match reader.read(&mut buf) {
+			Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+			Ok(0) | Err(_) => break,
+			Ok(n) => {
+				let (status, data) = buf[..n].split_first().expect("a read is not empty");
+				let was = paused.load(std::sync::atomic::Ordering::Relaxed);
+				if status & STOP != 0 {
+					paused.store(true, std::sync::atomic::Ordering::Relaxed);
+				}
+				if status & START != 0 {
+					paused.store(false, std::sync::atomic::Ordering::Relaxed);
+				}
+				if paused.load(std::sync::atomic::Ordering::Relaxed) != was {
+					wake();
+				}
+				if !data.is_empty() {
+					queue.push(data);
+				}
+			}
+		}
+	}
 	queue.close();
 }
 
@@ -69,10 +110,21 @@ mod tests {
 		all
 	}
 
+	/// A paused flag for a call that does not use packet mode.
+	fn paused() -> std::sync::atomic::AtomicBool {
+		std::sync::atomic::AtomicBool::new(false)
+	}
+
 	#[test]
 	fn output_arrives_in_order_and_the_queue_closes_at_the_end() {
 		let queue = OutputQueue::new(1 << 20);
-		forward(script([Ok(&b"ab"[..]), Ok(b"c"), Ok(b"def")]), &queue);
+		forward(
+			script([Ok(&b"ab"[..]), Ok(b"c"), Ok(b"def")]),
+			&queue,
+			false,
+			&paused(),
+			|| {},
+		);
 		assert_eq!(drained(&queue), b"abcdef");
 	}
 
@@ -80,7 +132,13 @@ mod tests {
 	fn an_interrupted_read_is_retried() {
 		let queue = OutputQueue::new(1 << 20);
 		let interrupted = io::Error::from(ErrorKind::Interrupted);
-		forward(script([Ok(&b"a"[..]), Err(interrupted), Ok(b"b")]), &queue);
+		forward(
+			script([Ok(&b"a"[..]), Err(interrupted), Ok(b"b")]),
+			&queue,
+			false,
+			&paused(),
+			|| {},
+		);
 		assert_eq!(drained(&queue), b"ab");
 	}
 
@@ -89,14 +147,20 @@ mod tests {
 		// Linux reports EIO on the master once the last slave closes.
 		let queue = OutputQueue::new(1 << 20);
 		let gone = io::Error::from_raw_os_error(libc::EIO);
-		forward(script([Ok(&b"bye"[..]), Err(gone), Ok(b"never")]), &queue);
+		forward(
+			script([Ok(&b"bye"[..]), Err(gone), Ok(b"never")]),
+			&queue,
+			false,
+			&paused(),
+			|| {},
+		);
 		assert_eq!(drained(&queue), b"bye");
 	}
 
 	#[test]
 	fn nothing_to_read_still_closes_the_queue() {
 		let queue = OutputQueue::new(1 << 20);
-		forward(script([]), &queue);
+		forward(script([]), &queue, false, &paused(), || {});
 		assert_eq!(drained(&queue), b"");
 	}
 
@@ -111,7 +175,7 @@ mod tests {
 		}
 		let queue = OutputQueue::new(1 << 20);
 		let mut sizes = Sizes(Vec::new());
-		forward(&mut sizes, &queue);
+		forward(&mut sizes, &queue, false, &paused(), || {});
 		assert_eq!(sizes.0, [READ_SIZE; 3]);
 	}
 
@@ -123,9 +187,175 @@ mod tests {
 		let data: Vec<u8> = (0..=255).cycle().take(10_000).collect();
 		let reader = std::thread::spawn({
 			let (queue, data) = (queue.clone(), data.clone());
-			move || forward(io::Cursor::new(data), &queue)
+			move || forward(io::Cursor::new(data), &queue, false, &paused(), || {})
 		});
 		assert_eq!(drained(&queue), data);
 		reader.join().unwrap();
+	}
+
+	#[test]
+	fn packet_stops_and_starts_update_the_paused_flag() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let paused = AtomicBool::new(false);
+		let wakes = std::cell::Cell::new(0);
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::STOP][..])]),
+			&queue,
+			true,
+			&paused,
+			|| wakes.set(wakes.get() + 1),
+		);
+		assert!(paused.load(Ordering::Relaxed));
+		assert_eq!(wakes.get(), 1);
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::START][..])]),
+			&queue,
+			true,
+			&paused,
+			|| wakes.set(wakes.get() + 1),
+		);
+		assert!(!paused.load(Ordering::Relaxed));
+		assert_eq!(wakes.get(), 2);
+	}
+
+	#[test]
+	fn repeated_stops_wake_once() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let paused = AtomicBool::new(false);
+		let wakes = std::cell::Cell::new(0);
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::STOP, super::STOP][..])]),
+			&queue,
+			true,
+			&paused,
+			|| wakes.set(wakes.get() + 1),
+		);
+		assert!(paused.load(Ordering::Relaxed));
+		assert_eq!(wakes.get(), 1);
+	}
+
+	#[test]
+	fn packet_data_after_a_zero_status_is_passed() {
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[0, b'h', b'i'][..]), Ok(&[0, b'!'][..])]),
+			&queue,
+			true,
+			&paused(),
+			|| {},
+		);
+		assert_eq!(drained(&queue), b"hi!");
+	}
+
+	#[test]
+	fn a_packet_status_alone_has_no_output() {
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::STOP][..]), Ok(&[super::START][..])]),
+			&queue,
+			true,
+			&paused(),
+			|| {},
+		);
+		assert_eq!(drained(&queue), b"");
+	}
+
+	#[test]
+	fn packet_data_can_look_like_a_status() {
+		let queue = OutputQueue::new(1 << 20);
+		let paused = std::sync::atomic::AtomicBool::new(false);
+		forward(
+			script([Ok(&[0, super::START, super::STOP][..])]),
+			&queue,
+			true,
+			&paused,
+			|| {},
+		);
+		assert_eq!(drained(&queue), [super::START, super::STOP]);
+		assert!(!paused.load(std::sync::atomic::Ordering::Relaxed));
+	}
+
+	#[test]
+	fn without_packet_mode_the_first_byte_is_data() {
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::STOP, b'h', b'i'][..])]),
+			&queue,
+			false,
+			&paused(),
+			|| {},
+		);
+		assert_eq!(drained(&queue), [super::STOP, b'h', b'i']);
+	}
+
+	#[test]
+	fn packet_stop_with_data_pauses_and_passes_the_data() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let paused = AtomicBool::new(false);
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::STOP, b'x'][..])]),
+			&queue,
+			true,
+			&paused,
+			|| {},
+		);
+		assert!(paused.load(Ordering::Relaxed));
+		assert_eq!(drained(&queue), b"x");
+	}
+
+	#[test]
+	fn packet_flush_status_is_not_a_pause() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let paused = AtomicBool::new(false);
+		let wakes = std::cell::Cell::new(0);
+		let queue = OutputQueue::new(1 << 20);
+		forward(script([Ok(&[0x01][..])]), &queue, true, &paused, || {
+			wakes.set(wakes.get() + 1)
+		});
+		assert!(!paused.load(Ordering::Relaxed));
+		assert_eq!(wakes.get(), 0);
+		assert_eq!(drained(&queue), b"");
+	}
+
+	#[test]
+	fn packet_start_and_stop_in_one_status_leaves_output_running() {
+		use std::sync::atomic::{AtomicBool, Ordering};
+		let paused = AtomicBool::new(false);
+		let wakes = std::cell::Cell::new(0);
+		let queue = OutputQueue::new(1 << 20);
+		forward(
+			script([Ok(&[super::STOP | super::START][..])]),
+			&queue,
+			true,
+			&paused,
+			|| wakes.set(wakes.get() + 1),
+		);
+		assert!(!paused.load(Ordering::Relaxed));
+		assert_eq!(wakes.get(), 0, "the state never changed");
+	}
+
+	#[test]
+	fn an_empty_packet_read_closes_the_queue() {
+		let queue = OutputQueue::new(1 << 20);
+		forward(script([Ok(&[][..])]), &queue, true, &paused(), || {});
+		assert_eq!(drained(&queue), b"");
+	}
+
+	#[test]
+	fn packet_reads_retry_after_interrupts() {
+		let queue = OutputQueue::new(1 << 20);
+		let interrupted = io::Error::from(ErrorKind::Interrupted);
+		forward(
+			script([Ok(&[0, b'a'][..]), Err(interrupted), Ok(&[0, b'b'][..])]),
+			&queue,
+			true,
+			&paused(),
+			|| {},
+		);
+		assert_eq!(drained(&queue), b"ab");
 	}
 }

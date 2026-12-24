@@ -1,7 +1,8 @@
-//! Starting a program on a PTY, from POSIX `fork` and `exec`: in a session
-//! of its own with the PTY as its controlling terminal and on its standard
-//! streams, with default signal handling and no descriptor of ours, and
-//! its `exec` failure reported to us instead of a silent exit.
+//! Starting a program on a PTY, from POSIX `fork` and `exec` (or `clone3`
+//! with `CLONE_INTO_CGROUP`, which creates it in its tab's cgroup): in a
+//! session of its own with the PTY as its controlling terminal and on its
+//! standard streams, with default signal handling and no descriptor of
+//! ours, and its `exec` failure reported to us instead of a silent exit.
 //!
 //! Everything the child needs is allocated before `fork`; after it, the
 //! child makes only async-signal-safe calls, as POSIX requires of a child
@@ -141,15 +142,93 @@ pub(crate) fn resolve(
 		.find(|candidate| executable(candidate))
 }
 
+/// `clone3`'s argument block: eleven `u64`s, zero but the ones used.
+#[cfg(target_os = "linux")]
+#[repr(C)]
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CloneArgs {
+	flags: u64,
+	pidfd: u64,
+	child_tid: u64,
+	parent_tid: u64,
+	exit_signal: u64,
+	stack: u64,
+	stack_size: u64,
+	tls: u64,
+	set_tid: u64,
+	set_tid_size: u64,
+	cgroup: u64,
+}
+
+/// Create the child in the cgroup `cgroup` refers to, atomically.
+#[cfg(target_os = "linux")]
+const CLONE_INTO_CGROUP: u64 = 1 << 33;
+
+/// `clone3` on every Linux architecture this builds for (x86-64, arm64 and
+/// arm); libc does not name it.
+#[cfg(target_os = "linux")]
+const SYS_CLONE3: libc::c_long = 435;
+
+/// The arguments for creating a child with `SIGCHLD` in `cgroup`.
+#[cfg(target_os = "linux")]
+fn clone3_args(cgroup: RawFd) -> CloneArgs {
+	CloneArgs {
+		flags: CLONE_INTO_CGROUP,
+		exit_signal: libc::SIGCHLD as u64,
+		cgroup: cgroup as u64,
+		..CloneArgs::default()
+	}
+}
+
+/// `clone3(CLONE_INTO_CGROUP)`: the child's pid, or `None` when the kernel,
+/// the sandbox or the cgroup refuses, and the caller forks instead.
+#[cfg(target_os = "linux")]
+fn clone3(cgroup: RawFd) -> Option<libc::pid_t> {
+	let args = clone3_args(cgroup);
+	// SAFETY: `args` is a `clone_args` the kernel reads for exactly the
+	// size given, and it stays alive for the call. On success the child
+	// takes the same `Prepared::start` path as a fork's child.
+	let pid = unsafe {
+		libc::syscall(
+			SYS_CLONE3,
+			&args as *const CloneArgs,
+			std::mem::size_of::<CloneArgs>(),
+		)
+	};
+	(pid >= 0).then_some(pid as libc::pid_t)
+}
+
 /// Starts `command` on the terminal whose slave is `terminal`.
 pub(crate) fn spawn(command: &Command, terminal: &OwnedFd) -> io::Result<Child> {
+	spawn_with(command, terminal, None).map(|(child, _)| child)
+}
+
+/// Starts `command`, created in `cgroup` with `clone3(CLONE_INTO_CGROUP)`
+/// when a cgroup is given and the kernel allows it (`true`), or forked and
+/// left for the caller to move afterwards (`false`). Without a cgroup the
+/// child is simply forked.
+pub(crate) fn spawn_with(
+	command: &Command,
+	terminal: &OwnedFd,
+	cgroup: Option<&OwnedFd>,
+) -> io::Result<(Child, bool)> {
 	let prepared = Prepared::new(command)?;
 	let (report_read, report_write) = report_pipe()?;
-	// SAFETY: the child runs only `Prepared::start`, which makes
-	// async-signal-safe calls on memory allocated before the fork.
-	let pid = check(unsafe { libc::fork() })?;
+	#[cfg(target_os = "linux")]
+	let cloned = cgroup.and_then(|cgroup| clone3(cgroup.as_raw_fd()));
+	#[cfg(not(target_os = "linux"))]
+	let cloned = {
+		let _ = cgroup;
+		None::<libc::pid_t>
+	};
+	let (pid, joined) = match cloned {
+		Some(pid) => (pid, true),
+		// SAFETY: the child runs only `Prepared::start`, which makes
+		// async-signal-safe calls on memory allocated before the fork.
+		None => (check(unsafe { libc::fork() })?, false),
+	};
 	if pid == 0 {
-		// SAFETY: we are the child of the fork above.
+		// SAFETY: we are the child of the clone or fork above.
 		unsafe { prepared.start(terminal.as_raw_fd(), report_write.as_raw_fd()) }
 	}
 	drop(report_write);
@@ -158,7 +237,7 @@ pub(crate) fn spawn(command: &Command, terminal: &OwnedFd) -> io::Result<Child> 
 		let _ = wait_for(pid);
 		return Err(error);
 	}
-	Ok(Child { pid })
+	Ok((Child { pid }, joined))
 }
 
 /// Signals numbered up to this one get their default handling back.

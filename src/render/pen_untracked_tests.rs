@@ -31,7 +31,7 @@ impl Pen for Calls {
 	fn round_rect(&mut self, _: (usize, usize, usize, usize), _: usize, _: u32) {
 		self.round_rects += 1;
 	}
-	fn glyph(&mut self, _: &Glyph, _: Ink, _: (i32, i32), _: (i32, i32, i32, i32), _: bool, _: u32) {
+	fn glyph(&mut self, _: &Glyph, _: Ink, _: (i32, i32), _: (i32, i32, i32, i32), _: u32) {
 		self.glyphs += 1;
 	}
 	fn placement(&mut self, _: Rect, _: &Placement, _: (isize, isize), _: (usize, usize)) {

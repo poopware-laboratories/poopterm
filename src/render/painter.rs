@@ -82,17 +82,15 @@ impl<'a> Painter<'a> {
 	}
 
 	/// Blends `glyph` with its top-left corner at `(x, y)`, clipped to
-	/// `clip = (left, top, right, bottom)`, in `color` unless it has its own. `italic` shears rows to simulate
-	/// slanted text.
+	/// `clip = (left, top, right, bottom)`, in `color` unless it has its own.
 	pub(crate) fn glyph(
 		&mut self,
 		glyph: &Glyph,
 		origin: (i32, i32),
 		clip: (i32, i32, i32, i32),
-		italic: bool,
 		color: u32,
 	) {
-		crate::cpu::dispatch!(self.glyph_with(glyph, origin, clip, italic, color));
+		crate::cpu::dispatch!(self.glyph_with(glyph, origin, clip, color));
 	}
 
 	/// The body of [`Painter::glyph`], compiled into each variant.
@@ -102,7 +100,6 @@ impl<'a> Painter<'a> {
 		glyph: &Glyph,
 		(x, y): (i32, i32),
 		(clip_left, clip_top, clip_right, clip_bottom): (i32, i32, i32, i32),
-		italic: bool,
 		color: u32,
 	) {
 		let metrics = &glyph.metrics;
@@ -114,13 +111,7 @@ impl<'a> Painter<'a> {
 		let clip_right = clip_right.min(self.width as i32);
 		for py in top..bottom {
 			let gy = (py - y) as usize;
-			// Emoji keep their shape in italic text.
-			let shift = if italic && glyph.color.is_none() {
-				(metrics.height.saturating_sub(gy) / 6) as i32
-			} else {
-				0
-			};
-			let left = x + shift;
+			let left = x;
 			let draw_left = left.max(clip_left);
 			let draw_right = (left + metrics.width as i32).min(clip_right);
 			if draw_left >= draw_right {
@@ -174,11 +165,40 @@ mod tests {
 		};
 		let mut pixels = vec![0u32; 3 * 4];
 		let mut painter = Painter::new(&mut pixels, 3, 4);
-		painter.glyph(&glyph, (0, 0), (1, 1, 3, 2), false, 0xffffff);
+		painter.glyph(&glyph, (0, 0), (1, 1, 3, 2), 0xffffff);
 		assert_eq!(
 			pixels,
 			[0, 0, 0, 0, 0xffffff, 0, 0, 0, 0, 0, 0, 0],
 			"only column 1 of row 1 is inside both the glyph and the clip"
+		);
+	}
+
+	#[test]
+	fn synthetic_bold_paints_more_pixels_than_regular_text() {
+		let font = crate::fonts::Font::from_bytes(crate::fonts::BUNDLED, 0).unwrap();
+		let glyph = font.lookup_glyph_index('H');
+		let (metrics, coverage) = font.rasterize_glyph_styled(glyph, 32.0, false, false);
+		let (bold_metrics, bold_coverage) = font.rasterize_glyph_styled(glyph, 32.0, false, true);
+		assert_eq!(metrics, bold_metrics);
+		let regular = Glyph {
+			metrics,
+			coverage,
+			color: None,
+		};
+		let bold = Glyph {
+			metrics: bold_metrics,
+			coverage: bold_coverage,
+			color: None,
+		};
+		let (w, h) = (metrics.width + 2, metrics.height + 2);
+		let mut a = vec![0; w * h];
+		let mut b = vec![0; w * h];
+		Painter::new(&mut a, w, h).glyph(&regular, (1, 1), (0, 0, w as i32, h as i32), 0xffffff);
+		Painter::new(&mut b, w, h).glyph(&bold, (1, 1), (0, 0, w as i32, h as i32), 0xffffff);
+		assert_ne!(a, b, "bold must change the painted pixels");
+		assert!(
+			b.iter().map(|&pixel| u32::from(pixel != 0)).sum::<u32>()
+				> a.iter().map(|&pixel| u32::from(pixel != 0)).sum::<u32>()
 		);
 	}
 
@@ -232,7 +252,7 @@ mod tests {
 	fn color_glyphs_draw_their_own_colors_not_the_text_color() {
 		let glyph = color_glyph(2, vec![0xffff0000, 0xff00ff00, 0xff0000ff, 0x00ffffff]);
 		let mut pixels = vec![0x101010u32; 3 * 2];
-		Painter::new(&mut pixels, 3, 2).glyph(&glyph, (1, 0), (0, 0, 3, 2), false, 0xffffff);
+		Painter::new(&mut pixels, 3, 2).glyph(&glyph, (1, 0), (0, 0, 3, 2), 0xffffff);
 		assert_eq!(
 			pixels,
 			[0x101010, 0xff0000, 0x00ff00, 0x101010, 0x0000ff, 0x101010]
@@ -243,7 +263,7 @@ mod tests {
 	fn translucent_color_pixels_blend_with_what_is_below() {
 		let glyph = color_glyph(1, vec![0x80ffffff]);
 		let mut pixels = vec![0u32];
-		Painter::new(&mut pixels, 1, 1).glyph(&glyph, (0, 0), (0, 0, 1, 1), false, 0);
+		Painter::new(&mut pixels, 1, 1).glyph(&glyph, (0, 0), (0, 0, 1, 1), 0);
 		assert_eq!(pixels, [blend(0, 0xffffff, 0x80)]);
 	}
 
@@ -251,33 +271,14 @@ mod tests {
 	fn color_glyphs_are_clipped_like_others() {
 		let glyph = color_glyph(3, vec![0xff00ff00; 9]);
 		let mut pixels = vec![0u32; 4 * 4];
-		Painter::new(&mut pixels, 4, 4).glyph(&glyph, (-1, 2), (0, 0, 1, 3), false, 0);
+		Painter::new(&mut pixels, 4, 4).glyph(&glyph, (-1, 2), (0, 0, 1, 3), 0);
 		let drawn: Vec<usize> = (0..16).filter(|&i| pixels[i] != 0).collect();
 		assert_eq!(drawn, [8], "column 0 of row 2 only");
 	}
 
-	#[test]
-	fn italic_text_shears_outlines_but_not_color_glyphs() {
-		let mut upright = vec![0u32; 6 * 6];
-		let mut italic = upright.clone();
-		let glyph = color_glyph(2, vec![0xff00ff00; 12]);
-		Painter::new(&mut upright, 6, 6).glyph(&glyph, (0, 0), (0, 0, 6, 6), false, 0);
-		Painter::new(&mut italic, 6, 6).glyph(&glyph, (0, 0), (0, 0, 6, 6), true, 0);
-		assert_eq!(upright, italic);
-		let outline = Glyph {
-			metrics: glyph.metrics,
-			coverage: vec![255; 12],
-			color: None,
-		};
-		let mut sheared = vec![0u32; 6 * 6];
-		Painter::new(&mut sheared, 6, 6).glyph(&outline, (0, 0), (0, 0, 6, 6), true, 0xffffff);
-		assert_eq!(sheared[0], 0, "the top row moved right");
-		assert_eq!(sheared[1], 0xffffff);
-	}
-
-	/// Where a glyph is drawn, its clip, italic and text color.
+	/// Where a glyph is drawn, its clip and text color.
 	#[cfg(target_arch = "x86_64")]
-	type Style = ((i32, i32), (i32, i32, i32, i32), bool, u32);
+	type Style = ((i32, i32), (i32, i32, i32, i32), u32);
 
 	/// Draws `glyph` over `background` (`width` pixels wide) with the
 	/// baseline body and with the v3 variant; returns both results.
@@ -287,14 +288,14 @@ mod tests {
 		background: &[u32],
 		width: usize,
 		glyph: &Glyph,
-		(origin, clip, italic, color): Style,
+		(origin, clip, color): Style,
 	) -> (Vec<u32>, Vec<u32>) {
 		let height = background.len() / width;
 		let (mut baseline, mut v3) = (background.to_vec(), background.to_vec());
-		Painter::new(&mut baseline, width, height).glyph_with(glyph, origin, clip, italic, color);
+		Painter::new(&mut baseline, width, height).glyph_with(glyph, origin, clip, color);
 		crate::cpu::run!(
 			cpu,
-			Painter::new(&mut v3, width, height).glyph_with(glyph, origin, clip, italic, color)
+			Painter::new(&mut v3, width, height).glyph_with(glyph, origin, clip, color)
 		);
 		(baseline, v3)
 	}
@@ -348,12 +349,7 @@ mod tests {
 			let background: Vec<u32> = (0..width * height)
 				.map(|_| rng.next() as u32 & 0xff_ffff)
 				.collect();
-			let style = (
-				origin,
-				clip,
-				rng.below(2) == 0,
-				rng.next() as u32 & 0xff_ffff,
-			);
+			let style = (origin, clip, rng.next() as u32 & 0xff_ffff);
 			let (baseline, v3) = both_variants(cpu, &background, width, &glyph, style);
 			assert_eq!(
 				v3, baseline,
@@ -384,7 +380,7 @@ mod tests {
 						color: None,
 					};
 					let background: Vec<u32> = (0..48).map(|i| 0x0001_0203 * i).collect();
-					let style = ((offset, 0), (0, 0, 48, 1), false, 0xc0_ffee);
+					let style = ((offset, 0), (0, 0, 48, 1), 0xc0_ffee);
 					let (baseline, v3) = both_variants(cpu, &background, 48, &glyph, style);
 					assert_eq!(v3, baseline, "{len} pixels at {offset}, {pattern:?}");
 				}
@@ -409,8 +405,8 @@ mod tests {
 		);
 		let mut dispatched = vec![0x33_3333; 5 * 3];
 		let mut body = dispatched.clone();
-		Painter::new(&mut dispatched, 5, 3).glyph(&glyph, (1, 0), (0, 0, 5, 3), false, 0);
-		Painter::new(&mut body, 5, 3).glyph_with(&glyph, (1, 0), (0, 0, 5, 3), false, 0);
+		Painter::new(&mut dispatched, 5, 3).glyph(&glyph, (1, 0), (0, 0, 5, 3), 0);
+		Painter::new(&mut body, 5, 3).glyph_with(&glyph, (1, 0), (0, 0, 5, 3), 0);
 		assert_eq!(dispatched, body);
 		assert_eq!(body[1], 0x99_1919, "half red over gray");
 	}

@@ -11,6 +11,7 @@ mod chrome_mockup_tests;
 mod closing;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod decorations;
+mod diagnostics_data;
 mod draw;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_vendor = "apple"))]
 mod draw_gpu;
@@ -24,6 +25,8 @@ mod frame_stats;
 mod gpu;
 mod handler;
 mod hints;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod job_cwd;
 mod keyboard;
 mod mouse;
 mod mouse_tabs;
@@ -246,6 +249,8 @@ pub(crate) struct App {
 	/// The blinking cursor's clock, and when it next shows or hides.
 	cursor_blink: crate::ui::cursor_blink::CursorBlink,
 	blink_deadline: Option<std::time::Instant>,
+	/// When the foreground jobs were last asked for their names.
+	job_poll: std::time::Instant,
 	/// How the main window draws, for the Diagnostics page: set when the
 	/// window opens, and when the GPU gives it up.
 	drawing: crate::ui::diagnostics::Drawing,
@@ -483,6 +488,10 @@ impl App {
 
 /// Opens the main window and runs the event loop until the last tab closes.
 pub(crate) fn run() -> Result<(), Box<dyn Error>> {
+	// Lay out the cgroup tree while the window is built, so restored tabs
+	// can be created in their leaves instead of moved in after starting.
+	#[cfg(target_os = "linux")]
+	crate::cgroup::warm();
 	let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
 	let proxy = event_loop.create_proxy();
 	#[cfg(target_os = "ios")]
@@ -604,6 +613,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		drawing: crate::ui::diagnostics::Drawing::Gpu,
 		pacer: frame_pacer::FramePacer::new(std::time::Duration::from_micros(16_667)),
 		cursor_blink: crate::ui::cursor_blink::CursorBlink::new(std::time::Instant::now()),
+		job_poll: std::time::Instant::now(),
 		blink_deadline: None,
 		frame: Frame::default(),
 		pane_frames: Vec::new(),

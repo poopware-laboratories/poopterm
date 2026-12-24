@@ -5,7 +5,7 @@ use super::{
 	data::Data,
 	face::{Error, Face},
 	quads::{Quad, Quads},
-	raster::{Path, Raster},
+	raster::{ITALIC_SLOPE, Path, Raster},
 };
 
 /// Where a rasterized glyph sits relative to the pen on the baseline, y up.
@@ -33,12 +33,25 @@ const LAYER_TEXT_COLOR: u32 = 0xffff_ffff;
 
 pub(crate) struct Font {
 	face: Face,
+	/// The font's full name, when the loader knew it.
+	name: Option<String>,
 }
 
 impl Font {
 	/// Loads face `index` of a font file or collection.
 	pub(crate) fn from_bytes(data: impl Into<Data>, index: u32) -> Result<Self, Error> {
-		Face::parse(data.into(), index).map(|face| Self { face })
+		Face::parse(data.into(), index).map(|face| Self { face, name: None })
+	}
+
+	/// The same font, named as the font database or its source names it.
+	pub(crate) fn named(mut self, name: impl Into<String>) -> Self {
+		self.name = Some(name.into());
+		self
+	}
+
+	/// The font's full name, when its loader knew one.
+	pub(crate) fn name(&self) -> Option<&str> {
+		self.name.as_deref()
 	}
 
 	#[cfg(test)]
@@ -86,7 +99,7 @@ impl Font {
 	}
 
 	pub(crate) fn metrics(&self, ch: char, px: f32) -> Metrics {
-		self.outline(self.face.glyph_index(ch), px).0
+		self.outline(self.face.glyph_index(ch), px, false).0
 	}
 
 	/// `ch` as color pixels (`0xAARRGGBB`, straight alpha), for fonts that
@@ -109,7 +122,7 @@ impl Font {
 	fn rasterize_layers(&self, glyph: u16, layers: &[Layer], px: f32) -> (Metrics, Vec<u32>) {
 		let outlines: Vec<_> = layers
 			.iter()
-			.map(|layer| (self.outline(layer.glyph, px), layer.color))
+			.map(|layer| (self.outline(layer.glyph, px, false), layer.color))
 			.filter(|((metrics, _), _)| metrics.width > 0 && metrics.height > 0)
 			.collect();
 		let advance_width = f32::from(self.face.advance(glyph)) * self.scale(px);
@@ -167,6 +180,17 @@ impl Font {
 		self.face.color_bitmap(self.face.glyph_index(ch))
 	}
 
+	/// Shapes `chars` through this face's substitutions, with the renderer's
+	/// enabled features (`calt` included). Missing characters map to zero.
+	pub(crate) fn shape(&self, chars: &[char]) -> Vec<u16> {
+		self.face.shape(chars)
+	}
+
+	/// Whether this face has a glyph with `glyph` as its index.
+	pub(crate) fn has_glyph(&self, glyph: u16) -> bool {
+		glyph != 0 && glyph < self.face.glyphs
+	}
+
 	/// Whether `ch` is a color bitmap or `COLR` glyph in this font.
 	pub(crate) fn has_color(&self, ch: char) -> bool {
 		let glyph = self.face.glyph_index(ch);
@@ -199,22 +223,48 @@ impl Font {
 		self.rasterize_glyph(self.face.glyph_index(ch), px)
 	}
 
+	/// `ch` as synthetic italic: its outline leaned right before it is
+	/// rasterized, so the antialiasing follows the slant.
+	#[cfg(test)]
+	pub(crate) fn rasterize_italic(&self, ch: char, px: f32) -> (Metrics, Vec<u8>) {
+		self.rasterize_glyph_styled(self.face.glyph_index(ch), px, true, false)
+	}
+
 	/// [`Self::rasterize`] for a glyph by its index.
 	pub(crate) fn rasterize_glyph(&self, glyph: u16, px: f32) -> (Metrics, Vec<u8>) {
-		let (metrics, path) = self.outline(glyph, px);
+		self.rasterize_glyph_styled(glyph, px, false, false)
+	}
+
+	/// [`Self::rasterize_glyph`], leaning the outline when `italic` and
+	/// thickening the rasterized coverage when `bold`.
+	pub(crate) fn rasterize_glyph_styled(
+		&self,
+		glyph: u16,
+		px: f32,
+		italic: bool,
+		bold: bool,
+	) -> (Metrics, Vec<u8>) {
+		let (metrics, path) = self.outline(glyph, px, italic);
 		let mut raster = Raster::new(metrics.width, metrics.height);
 		let top = (metrics.ymin + metrics.height as i32) as f32;
 		raster.draw(&path, self.scale(px), metrics.xmin as f32, top);
-		(metrics, raster.coverage())
+		let mut coverage = raster.coverage();
+		if bold {
+			embolden(&mut coverage, metrics.width, metrics.height);
+		}
+		(metrics, coverage)
 	}
 
 	/// The glyph's outline and its pixel box: the bounds scaled and
 	/// rounded outward.
-	fn outline(&self, glyph: u16, px: f32) -> (Metrics, Path) {
+	fn outline(&self, glyph: u16, px: f32, italic: bool) -> (Metrics, Path) {
 		let scale = self.scale(px);
 		let mut path = Path::default();
 		let advance_width = f32::from(self.face.advance(glyph)) * scale;
 		let outlined = self.face.outline(glyph, &mut path);
+		if italic {
+			path.italic(ITALIC_SLOPE);
+		}
 		let Some(bounds) = outlined.and_then(|_| path.bounds()) else {
 			let metrics = Metrics {
 				advance_width,
@@ -235,5 +285,19 @@ impl Font {
 			advance_width,
 		};
 		(metrics, path)
+	}
+}
+
+/// Thickens `coverage` by one pixel to the right, keeping its box: synthetic
+/// bold for a face that has no bold cut. Each pixel takes the darker of
+/// itself and its left neighbor, so the edge moves without a second raster.
+fn embolden(coverage: &mut [u8], width: usize, height: usize) {
+	if width == 0 || height == 0 {
+		return;
+	}
+	for row in coverage.chunks_exact_mut(width) {
+		for x in (1..width).rev() {
+			row[x] = row[x].max(row[x - 1]);
+		}
 	}
 }

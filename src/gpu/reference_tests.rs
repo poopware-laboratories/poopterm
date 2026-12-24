@@ -29,13 +29,7 @@ pub(crate) fn layers(pen: &QuadPen) -> Vec<u32> {
 		let (x, y) = quad.at;
 		let (w, h) = (quad.size.0 as i32, quad.size.1 as i32);
 		let (left, top, right, bottom) = quad.clip;
-		// Italic coverage leans right by up to a sixth of its height.
-		let lean = if quad.italic && matches!(quad.fill, Fill::Coverage(_)) {
-			h / 6
-		} else {
-			0
-		};
-		let columns = x.max(left).max(0)..(x + w + lean).min(right).min(width as i32);
+		let columns = x.max(left).max(0)..(x + w).min(right).min(width as i32);
 		for row in y.max(top).max(0)..(y + h).min(bottom).min(height as i32) {
 			for column in columns.clone() {
 				let layer = &mut layers[row as usize * width + column as usize];
@@ -143,12 +137,11 @@ fn pixels_differ_by_more_than_their_layers_in_a_color_channel_and_not_in_alpha()
 #[test]
 fn layers_count_translucent_quads_since_the_last_opaque_one() {
 	let mut pen = QuadPen::new((8, 4), (16, 1));
-	let quad = |at, size, clip, fill, italic| Quad {
+	let quad = |at, size, clip, fill| Quad {
 		at,
 		size,
 		clip,
 		fill,
-		italic,
 		color: 0,
 	};
 	let slot = Slot {
@@ -160,20 +153,20 @@ fn layers_count_translucent_quads_since_the_last_opaque_one() {
 	};
 	let whole = (0, 0, 8, 4);
 	pen.quads = vec![
-		quad((-2, 0), (4, 4), whole, Fill::Coverage(slot), false),
-		quad((0, 0), (4, 4), (1, 1, 8, 3), Fill::Color(slot), false),
+		quad((-2, 0), (4, 4), whole, Fill::Coverage(slot)),
+		quad((0, 0), (4, 4), (1, 1, 8, 3), Fill::Color(slot)),
 		// Opaque over the first column.
-		quad((0, 0), (1, 4), whole, Fill::Solid, false),
-		// Leans right by up to 6 / 6 = 1 pixel, and runs off the bottom.
-		quad((5, 2), (2, 6), whole, Fill::Coverage(slot), true),
+		quad((0, 0), (1, 4), whole, Fill::Solid),
+		// Runs off the bottom.
+		quad((5, 2), (2, 6), whole, Fill::Coverage(slot)),
 	];
 	assert_eq!(
 		layers(&pen),
 		[
 			[0, 1, 0, 0, 0, 0, 0, 0],
 			[0, 2, 1, 1, 0, 0, 0, 0],
-			[0, 2, 1, 1, 0, 1, 1, 1],
-			[0, 1, 0, 0, 0, 1, 1, 1],
+			[0, 2, 1, 1, 0, 1, 1, 0],
+			[0, 1, 0, 0, 0, 1, 1, 0],
 		]
 		.concat()
 	);

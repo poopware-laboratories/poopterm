@@ -232,7 +232,6 @@ fn a_retry_after_the_atlas_grew_presents_whole_whatever_its_bands() {
 			Ink::Drawn('a', wide),
 			(0, 0),
 			(0, 0, 40, 30),
-			false,
 			0,
 		);
 		window.draw(&mut pen, SIZE).unwrap()

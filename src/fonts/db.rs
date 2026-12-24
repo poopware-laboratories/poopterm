@@ -87,6 +87,49 @@ impl Cache {
 			.map(|(found, _)| found)
 	}
 
+	/// The face of `family` with `italic` and a real weight for the request:
+	/// bold (600 and up) when `weight` does too, any weight when it does not.
+	/// Unlike [`Self::find`], a family without that cut returns `None`
+	/// rather than its closest regular face, so the renderer can synthesize.
+	pub(crate) fn find_styled(
+		&self,
+		family: &str,
+		weight: u16,
+		italic: bool,
+	) -> Option<(&Path, u32)> {
+		self.find(family, weight, italic).filter(|(path, index)| {
+			self
+				.face(path, *index)
+				.is_some_and(|face| face.italic == italic && (weight < 600 || face.weight >= 600))
+		})
+	}
+
+	/// The family of the face at `path` and `index`.
+	pub(crate) fn family(&self, path: &Path, index: u32) -> Option<&str> {
+		self.face(path, index).map(|face| face.family.as_str())
+	}
+
+	/// The cached metadata for one face.
+	fn face(&self, path: &Path, index: u32) -> Option<&FaceInfo> {
+		self
+			.files
+			.iter()
+			.find(|file| file.path == path)
+			.and_then(|file| file.faces.iter().find(|face| face.index == index))
+	}
+
+	/// The full name of the face at `path` and `index`, when the cache has
+	/// it and it is not empty.
+	pub(crate) fn name(&self, path: &Path, index: u32) -> Option<&str> {
+		self
+			.files
+			.iter()
+			.find(|file| file.path == path)
+			.and_then(|file| file.faces.iter().find(|face| face.index == index))
+			.map(|face| face.full_name.as_str())
+			.filter(|name| !name.is_empty())
+	}
+
 	/// Monospace family names, sorted and deduplicated ignoring case.
 	pub(crate) fn monospace_families(&self) -> Vec<String> {
 		let mut names: Vec<&str> = self

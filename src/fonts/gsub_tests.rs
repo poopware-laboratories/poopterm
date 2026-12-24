@@ -325,14 +325,14 @@ fn a_lookup_two_features_share_runs_once() {
 }
 
 #[test]
-fn only_composition_and_ligature_features_apply() {
+fn composition_ligature_and_contextual_features_apply() {
 	for (feature, applies) in [
 		(b"ccmp", true),
 		(b"liga", true),
 		(b"rlig", true),
 		(b"smcp", false),
 		(b"dlig", false),
-		(b"calt", false),
+		(b"calt", true),
 	] {
 		let gsub = gsub(
 			&[(feature, &[0])],
@@ -633,7 +633,7 @@ fn installed_noto_shows_an_unknown_flag_as_one_placeholder() {
 mod edge;
 
 #[path = "gsub_font_tests.rs"]
-mod font;
+pub(crate) mod font;
 
 #[path = "gsub_noto_tests.rs"]
 mod noto_sequences;

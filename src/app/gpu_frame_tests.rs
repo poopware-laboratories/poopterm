@@ -44,7 +44,7 @@ fn quads(pen: &mut QuadPen, huge: bool) {
 		color: None,
 	};
 	let ink = Ink::Drawn('a', (3, 2));
-	pen.glyph(&glyph, ink, (9, 5), (0, 0, 40, 30), false, 0xffffff);
+	pen.glyph(&glyph, ink, (9, 5), (0, 0, 40, 30), 0xffffff);
 	if huge {
 		huge_into(pen);
 	}
@@ -63,7 +63,7 @@ fn huge_into(pen: &mut QuadPen) {
 		color: None,
 	};
 	let ink = Ink::Drawn('w', (16385, 1));
-	pen.glyph(&glyph, ink, (0, 0), (0, 0, 40, 30), false, 0xffffff);
+	pen.glyph(&glyph, ink, (0, 0), (0, 0, 40, 30), 0xffffff);
 }
 
 /// Draws a frame `size` pixels large, saying what it came to.
@@ -387,7 +387,7 @@ fn a_lost_device_hands_the_window_to_software_saying_why() {
 	assert_eq!(drawing, Drawing::Software(Reason::Abandoned(reason.into())));
 	// What the Diagnostics page and its report say for each feature.
 	let said = format!("The GPU failed while drawing: {reason}");
-	let statuses = crate::ui::diagnostics::statuses(&drawing);
+	let statuses = crate::ui::diagnostics::statuses(&drawing, false);
 	assert!(
 		statuses.iter().all(|status| status.detail == said),
 		"{statuses:?}"

@@ -134,6 +134,7 @@ fn status(
 		size: (100, 30),
 		theme: theme.kind.name(),
 		broadcast: false,
+		paused: false,
 	};
 	let height = STATUS_HEIGHT * SCALE;
 	let rect = (left, p.height - height, width, height);

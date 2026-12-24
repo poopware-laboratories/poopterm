@@ -1,7 +1,11 @@
 //! The Diagnostics page as plain data: its sections, how a window came to
 //! draw as it does, the log rows that fit, and what Copy report says.
-use super::diagnostics::{Diagnostics, Drawing, Reason, clock, private};
 use super::recent_frames::FrameCounts;
+use super::{
+	diagnostics::{Diagnostics, Drawing, Reason, clock, private},
+	diagnostics_fonts::Fonts,
+	diagnostics_processes::Processes,
+};
 use crate::{
 	config::RendererPreference, gpu::facts::GpuFacts, render::backend::Backend, warnings::Warning,
 };
@@ -12,15 +16,19 @@ use std::{io, path::PathBuf};
 pub(crate) enum Section {
 	#[default]
 	Graphics,
+	Processes,
+	Fonts,
 	Log,
 }
 
 impl Section {
-	pub(crate) const ALL: [Self; 2] = [Self::Graphics, Self::Log];
+	pub(crate) const ALL: [Self; 4] = [Self::Graphics, Self::Processes, Self::Fonts, Self::Log];
 
 	pub(crate) fn label(self) -> &'static str {
 		match self {
 			Self::Graphics => "Graphics",
+			Self::Processes => "Processes",
+			Self::Fonts => "Fonts",
 			Self::Log => "Log",
 		}
 	}
@@ -29,6 +37,8 @@ impl Section {
 	pub(crate) fn footnote(self) -> &'static str {
 		match self {
 			Self::Graphics => "Updated each time the page opens.",
+			Self::Processes => "Commands show the program only.",
+			Self::Fonts => "System fallbacks load as characters need them.",
 			Self::Log => "Environment variables appear by name only.",
 		}
 	}
@@ -112,6 +122,7 @@ pub(crate) fn copied(written: io::Result<()>) -> String {
 /// having drawn its last `frames` so, after the `recent` warnings, with
 /// paths under `home` shown as `~`. On the GPU the facts are the design's
 /// five rows; in software the setting, which says why.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn gather(
 	drawing: Drawing,
 	frames: FrameCounts,
@@ -119,7 +130,10 @@ pub(crate) fn gather(
 	gpu: Option<&GpuFacts>,
 	(warnings, dropped): (Vec<Warning>, usize),
 	home: Option<PathBuf>,
+	processes: Processes,
+	fonts: Fonts,
 ) -> Diagnostics {
+	let limited = matches!(drawing, Drawing::Gpu) && gpu.is_some_and(|gpu| gpu.cpu);
 	let facts = match gpu {
 		Some(gpu) => gpu.rows(),
 		None => vec![("Renderer setting", preference.name().to_owned())],
@@ -131,7 +145,10 @@ pub(crate) fn gather(
 			env!("POOPTERM_CODENAME")
 		),
 		drawing,
+		limited,
 		frames,
+		processes,
+		fonts,
 		facts,
 		warnings,
 		dropped,

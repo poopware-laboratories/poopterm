@@ -234,6 +234,19 @@ impl ApplicationHandler<UserEvent> for App {
 				.flatten()
 				.min();
 		}
+		// The foreground job names a tab the shell left unnamed, but
+		// `tcgetpgrp` is a syscall: ask twice a second, not every wake.
+		if now.duration_since(self.job_poll) >= std::time::Duration::from_millis(500) {
+			self.job_poll = now;
+			let mut changed = false;
+			for session in &mut self.sessions {
+				changed |= session.refresh_job_title();
+			}
+			if changed {
+				self.update_window_title();
+				self.request_redraw();
+			}
+		}
 		if expired {
 			self.search_dirty = true;
 			self.update_window_title();

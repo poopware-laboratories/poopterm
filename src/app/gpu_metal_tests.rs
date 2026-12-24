@@ -242,7 +242,7 @@ fn software_says_why_when_metal_was_turned_off() {
 		drawing,
 		Drawing::Software(Reason::Unavailable(TURNED_OFF.into()))
 	);
-	let [status, ..] = statuses(&drawing);
+	let [status, ..] = statuses(&drawing, false);
 	assert_eq!(
 		status.detail,
 		"Metal unavailable: Metal is turned off (renderer = \"software\")"
@@ -294,7 +294,7 @@ fn a_glyph_no_atlas_holds_hands_the_window_to_software_saying_why() {
 		next = gpu.frame((40, 30), |pen| {
 			pen.rect(0, 0, 40, 30, BG);
 			let ink = Ink::Drawn('w', (16385, 1));
-			pen.glyph(&glyph, ink, (0, 0), (0, 0, 40, 30), false, 0xff_ffff);
+			pen.glyph(&glyph, ink, (0, 0), (0, 0, 40, 30), 0xff_ffff);
 		});
 		if next != Next::Redraw {
 			break;

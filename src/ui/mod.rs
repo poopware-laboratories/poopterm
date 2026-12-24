@@ -36,11 +36,13 @@ pub(crate) mod diagnostics;
 pub(crate) mod diagnostics_colors;
 #[cfg(test)]
 mod diagnostics_colors_tests;
+pub(crate) mod diagnostics_fonts;
 pub(crate) mod diagnostics_page;
 #[cfg(test)]
 mod diagnostics_page_property_tests;
 #[cfg(test)]
 mod diagnostics_page_tests;
+pub(crate) mod diagnostics_processes;
 #[cfg(test)]
 mod diagnostics_property_tests;
 #[cfg(test)]

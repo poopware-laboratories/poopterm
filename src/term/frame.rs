@@ -17,6 +17,7 @@ struct FrameExtra {
 	marks: Box<[char]>,
 	multicell: Option<Multicell>,
 	underline: Option<u32>,
+	bold: bool,
 }
 
 /// The visible rows of a [`Term`] plus what the renderer needs to draw them.
@@ -89,6 +90,14 @@ impl Frame {
 		self.extras.get(cell.extra as usize)?.underline
 	}
 
+	/// Whether SGR 1 made `cell` bold.
+	pub(crate) fn bold(&self, cell: &Cell) -> bool {
+		self
+			.extras
+			.get(cell.extra as usize)
+			.is_some_and(|extra| extra.bold)
+	}
+
 	/// Whether row `row` looks the same as `other`'s row `other_row`: same
 	/// cells, marks, links and underline colors. Extra ids are frame-local, so they are
 	/// compared by content.
@@ -105,7 +114,8 @@ impl Frame {
 					|| (self.marks(a) == other.marks(b)
 						&& self.is_link(a) == other.is_link(b)
 						&& self.multicell(a) == other.multicell(b)
-						&& self.underline_color(a) == other.underline_color(b)))
+						&& self.underline_color(a) == other.underline_color(b)
+						&& self.bold(a) == other.bold(b)))
 		})
 	}
 
@@ -232,6 +242,7 @@ impl Term {
 					marks: self.extras.marks(cell.extra).into(),
 					multicell: self.extras.multicell(cell.extra).cloned(),
 					underline: self.extras.underline_color(cell.extra),
+					bold: self.extras.style(cell.extra) & crate::term::style::BOLD != 0,
 				});
 				(frame.extras.len() - 1) as u16
 			});
@@ -348,6 +359,59 @@ mod tests {
 		assert!(frame.is_link(&row[1]));
 		assert!(frame.marks(&row[2]).is_empty() && !frame.is_link(&row[2]));
 		assert_eq!(std::sync::Arc::strong_count(&term.extras), 1);
+	}
+
+	#[test]
+	fn a_snapshot_keeps_bold_per_cell() {
+		let bold = term(4, 1, "\x1b[1mB\x1b[0m b");
+		let mut frame = Frame::default();
+		bold.snapshot(&mut frame);
+		let row = frame.row(0);
+		assert!(frame.bold(&row[0]));
+		assert!(!frame.bold(&row[1]));
+		assert!(!frame.row_matches(
+			0,
+			&{
+				let mut plain = Frame::default();
+				term(4, 1, "B b").snapshot(&mut plain);
+				plain
+			},
+			0
+		));
+	}
+
+	#[test]
+	fn a_bold_cells_combining_mark_keeps_the_bold_style() {
+		let bold = term(4, 1, "\x1b[1me\u{301}");
+		let mut frame = Frame::default();
+		bold.snapshot(&mut frame);
+		let row = frame.row(0);
+		assert!(frame.bold(&row[0]));
+		assert_eq!(frame.marks(&row[0]), ['\u{301}']);
+	}
+
+	#[test]
+	fn a_bold_row_does_not_match_its_regular_self() {
+		let snapshot = |input| {
+			let mut frame = Frame::default();
+			term(4, 1, input).snapshot(&mut frame);
+			frame
+		};
+		let bold = snapshot("\x1b[1mB");
+		let regular = snapshot("B");
+		assert!(!bold.row_matches(0, &regular, 0));
+		assert!(!regular.row_matches(0, &bold, 0));
+	}
+
+	#[test]
+	fn bold_and_italic_are_separate_extra_ids() {
+		let term = term(4, 1, "\x1b[1mB\x1b[0m\x1b[3mI");
+		let mut frame = Frame::default();
+		term.snapshot(&mut frame);
+		let row = frame.row(0);
+		assert!(frame.bold(&row[0]));
+		assert!(!frame.bold(&row[1]));
+		assert_ne!(row[0].extra, row[1].extra);
 	}
 
 	#[test]

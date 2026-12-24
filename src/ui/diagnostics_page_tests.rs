@@ -1,7 +1,11 @@
 //! Tests of the Diagnostics page's plain data: its sections, how a window
 //! came to draw as it does, the log rows that fit, and Copy report's status.
-use super::diagnostics::{Diagnostics, Drawing, Reason, report};
 use super::diagnostics_page::{Section, copied, gather, log_rows, started};
+use super::{
+	diagnostics::{Diagnostics, Drawing, Reason, report},
+	diagnostics_fonts::fonts as font_facts,
+	diagnostics_processes::{Delegation, Processes, Shell},
+};
 use crate::gpu::{
 	atlas::Usage,
 	facts::{GpuFacts, Swapchain},
@@ -23,6 +27,9 @@ fn logged(count: usize, dropped: usize) -> Diagnostics {
 	Diagnostics {
 		version: "26.11.30".into(),
 		drawing: Drawing::Gpu,
+		limited: false,
+		processes: Default::default(),
+		fonts: Default::default(),
 		frames: FrameCounts::default(),
 		facts: Vec::new(),
 		warnings: (0..count)
@@ -35,10 +42,18 @@ fn logged(count: usize, dropped: usize) -> Diagnostics {
 
 #[test]
 fn the_page_switches_between_graphics_and_the_log_starting_on_graphics() {
-	assert_eq!(Section::ALL, [Section::Graphics, Section::Log]);
+	assert_eq!(
+		Section::ALL,
+		[
+			Section::Graphics,
+			Section::Processes,
+			Section::Fonts,
+			Section::Log
+		]
+	);
 	assert_eq!(Section::default(), Section::Graphics);
 	let labels: Vec<&str> = Section::ALL.iter().map(|section| section.label()).collect();
-	assert_eq!(labels, ["Graphics", "Log"]);
+	assert_eq!(labels, ["Graphics", "Processes", "Fonts", "Log"]);
 }
 
 #[test]
@@ -219,6 +234,7 @@ fn gathered_diagnostics_name_the_release_setting_and_device() {
 			filled: 0,
 		}),
 		presenter: "Vulkan on Wayland".into(),
+		cpu: false,
 	};
 	let diagnostics = gather(
 		Drawing::Gpu,
@@ -227,6 +243,8 @@ fn gathered_diagnostics_name_the_release_setting_and_device() {
 		Some(&gpu),
 		recent.clone(),
 		home.clone(),
+		Default::default(),
+		Default::default(),
 	);
 	let release = format!(
 		"{} \"{}\"",
@@ -243,6 +261,9 @@ fn gathered_diagnostics_name_the_release_setting_and_device() {
 		Diagnostics {
 			version: release,
 			drawing: Drawing::Gpu,
+			limited: false,
+			processes: Default::default(),
+			fonts: Default::default(),
 			frames,
 			// The design's five rows, the GPU's own; no setting row.
 			facts: gpu.rows(),
@@ -251,6 +272,84 @@ fn gathered_diagnostics_name_the_release_setting_and_device() {
 			home,
 		}
 	);
+}
+
+#[test]
+fn gathered_diagnostics_carry_the_processes_it_was_given() {
+	let processes = Processes {
+		delegation: Delegation::FallingBack,
+		shells: vec![Shell {
+			tab: 1,
+			program: "shell".into(),
+			pid: None,
+			backend: crate::ui::diagnostics_processes::Backend::InProcess,
+			cgroup: None,
+		}],
+	};
+	let diagnostics = gather(
+		Drawing::Software(Reason::Asked),
+		FrameCounts::default(),
+		RendererPreference::Software,
+		None,
+		(Vec::new(), 0),
+		None,
+		processes.clone(),
+		Default::default(),
+	);
+	assert_eq!(diagnostics.processes, processes);
+}
+
+#[test]
+fn gathered_diagnostics_carry_the_fonts_it_was_given() {
+	let fonts = font_facts(
+		"Terminal Mono",
+		&["Bundled".into()],
+		&["Noto Sans CJK JP".into()],
+	);
+	let diagnostics = gather(
+		Drawing::Software(Reason::Asked),
+		FrameCounts::default(),
+		RendererPreference::Software,
+		None,
+		(Vec::new(), 0),
+		None,
+		Default::default(),
+		fonts.clone(),
+	);
+	assert_eq!(diagnostics.fonts, fonts);
+}
+
+#[test]
+fn only_a_gpu_that_draws_on_the_cpu_is_limited() {
+	let gpu = GpuFacts {
+		device: "llvmpipe (LLVM 19.1.7, 256 bits)".into(),
+		api: "Vulkan",
+		version: Some(1 << 22 | 3 << 12),
+		driver: Some("llvmpipe".into()),
+		swapchain: None,
+		atlas: None,
+		presenter: "Vulkan on Wayland".into(),
+		cpu: true,
+	};
+	let limited = |drawing: Drawing, gpu: Option<&GpuFacts>| {
+		gather(
+			drawing,
+			FrameCounts::default(),
+			RendererPreference::Gpu,
+			gpu,
+			(Vec::new(), 0),
+			None,
+			Default::default(),
+			Default::default(),
+		)
+		.limited
+	};
+	assert!(limited(Drawing::Gpu, Some(&gpu)));
+	assert!(!limited(Drawing::Gpu, None));
+	// A CPU device changes nothing while software draws.
+	assert!(!limited(Drawing::Software(Reason::Asked), Some(&gpu)));
+	let real = GpuFacts { cpu: false, ..gpu };
+	assert!(!limited(Drawing::Gpu, Some(&real)));
 }
 
 #[test]
@@ -263,6 +362,8 @@ fn software_has_no_device_to_name() {
 		None,
 		(Vec::new(), 0),
 		None,
+		Default::default(),
+		Default::default(),
 	);
 	assert_eq!(diagnostics.drawing, drawing);
 	assert_eq!(

@@ -239,15 +239,17 @@ issue before starting a piece.
 - **cgroups v2 per tab (Linux): join before `exec`.** The terminal asks
   systemd for a scope with `Delegate=yes` and lays it out itself
   (`src/cgroup_tree.rs`): the terminal in a `terminal` leaf with
-  `cpu.weight` 400, each shell in a `tab-<pid>` leaf with `memory.high` at
+  `cpu.weight` 400, each shell in a `tab-<id>` leaf with `memory.high` at
   7/8 of RAM, the delegated `cpu`, `memory` and `pids` controllers enabled,
   and empty leaves of closed tabs removed. Without systemd, our own cgroup
   is laid out the same way when it is writable and ours alone; a shell no
-  leaf can take gets a systemd scope of its own. Still to do: with our own
-  PTY layer, the shell joins its leaf before `exec`. Moving the shell
-  happens after it starts, so anything it forks in its first milliseconds
-  stays behind; `clone3(CLONE_INTO_CGROUP)` can close that gap now that we
-  spawn shells ourselves (`src/pty/spawn.rs`).
+  leaf can take gets a systemd scope of its own. **Done:** the worker
+  publishes the tree as soon as it is laid out; `spawn_session` opens the
+  tab's leaf and creates the shell in it with `clone3(CLONE_INTO_CGROUP)`
+  (`src/pty/spawn.rs`), so anything the shell forks in its first
+  milliseconds is already inside it. When the tree is not ready, the kernel
+  lacks `clone3` (before 5.7) or a sandbox refuses it, the shell is forked
+  and the worker moves it into its leaf as before.
 
 ## Replacing dependencies with our own code
 
@@ -277,11 +279,14 @@ least as fast.
     resolved before forking. `exec` and setup failures come back as `errno`
     through a close-on-exec pipe. Only async-signal-safe calls between `fork`
     and `exec`; everything is allocated before forking.
-  - **Join the tab's cgroup before `exec` (Linux).** With the delegated
-    subtree from the cgroups item, the child writes itself into its tab's
-    `cgroup.procs`, or is created there with `clone3(CLONE_INTO_CGROUP)`, so
-    nothing the shell starts escapes its group: the gap of today's
-    after-the-fact move goes to zero.
+  - **Done: join the tab's cgroup before `exec` (Linux).** With the
+    delegated subtree from the cgroups item, `spawn_session` opens the
+    tab's leaf and creates the shell in it with
+    `clone3(CLONE_INTO_CGROUP)`, so nothing the shell starts escapes its
+    group. A tree that is not ready yet, a kernel before 5.7 or a sandbox
+    that refuses `clone3` falls back to the after-the-fact move. The leaf
+    is named for the tab, not the shell, so it exists before the shell does
+    (`src/cgroup_tree.rs`, `src/cgroup.rs`).
   - **Done: termios defaults** (`src/sys/termios.rs`). `IUTF8` (Linux, macOS,
     and FreeBSD 14 and later), DEL as erase, the
     usual control characters, line editing, `\n` out as `\r\n` and 38400
@@ -293,11 +298,16 @@ least as fast.
     the same size, and the kernel sends `SIGWINCH` each time.
   - **Done: foreground process for closing** (`pty/running.rs`).
     `tcgetpgrp` on the master finds the foreground job; closing a pane or
-    tab where it is not the shell asks first, naming the program. Still to
-    do: tab titles and working-directory discovery from that job.
-  - **Flow control.** Packet mode (`TIOCPKT`) to notice `^S`/`^Q` (`IXON`)
-    stops and starts, so the UI can show that output is paused instead of
-    looking frozen.
+    tab where it is not the shell asks first, naming the program. **Done:
+    tab titles and working-directory discovery from that job**
+    (`Session::job_group`, `app::job_cwd`, `pty::title`; the tab bar names
+    the job while the shell leaves the title at its default, and new tabs
+    start where the job is, both falling back to the shell).
+  - **Done on Linux: flow control.** Packet mode (`TIOCPKT`) notices
+    `^S`/`^Q` (`IXON`) stops and starts; the reader clears the status byte
+    before the data, and the status bar says `paused` instead of the screen
+    looking frozen. The BSD request encoding is still to do, so macOS and
+    FreeBSD read the master as before.
   - **Done: reaping from one thread** (`src/pty/exits.rs`, `reap.rs`). A
     pidfd per shell in an epoll set on Linux, `EVFILT_PROC`/`NOTE_EXIT` in a
     kqueue on macOS and FreeBSD; one `Reaper` thread waits for each child

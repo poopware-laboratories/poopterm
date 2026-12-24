@@ -2,7 +2,7 @@
 //! substitutions, the glyph bound, `GDEF` read from the font, malformed or
 //! missing `GSUB` tables, which sequence `Font::ligature` prefers, and
 //! drawing glyphs by index.
-use super::{CCMP, color_font_with, gsub, ligatures, lookup, multiple};
+use super::{CCMP, color_font_with, gsub, ligatures, lookup, multiple, single};
 use crate::fonts::{
 	Font,
 	cbdt_tests::{Image, Strike, font_tables, png, sfnt},
@@ -11,7 +11,7 @@ use crate::fonts::{
 
 /// A color font of `chars`, sorted, as glyphs 1 on, with eight more
 /// glyphs after them, and the `extra` tables.
-fn font_with(chars: &[char], extra: Vec<(&'static [u8; 4], Vec<u8>)>) -> Font {
+pub(crate) fn font_with(chars: &[char], extra: Vec<(&'static [u8; 4], Vec<u8>)>) -> Font {
 	let images = (0..chars.len() + 8)
 		.map(|_| {
 			Some(Image {
@@ -34,11 +34,26 @@ fn font_with(chars: &[char], extra: Vec<(&'static [u8; 4], Vec<u8>)>) -> Font {
 }
 
 /// A ligature of glyphs 1 and 2 into 9.
-fn one_and_two() -> Vec<u8> {
+pub(crate) fn one_and_two() -> Vec<u8> {
 	gsub(
 		&[(CCMP, &[0])],
 		vec![lookup(4, 0, vec![ligatures(&[(1, &[(9, &[2])])])])],
 	)
+}
+
+/// Per-character `calt` substitutions, the way JetBrains Mono draws its
+/// ligatures: one replacement glyph per input character.
+pub(crate) fn calt_per_character() -> Vec<u8> {
+	gsub(
+		&[(b"calt", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2), (2, 1)])])],
+	)
+}
+
+#[test]
+fn a_calt_font_can_replace_each_character() {
+	let font = font_with(&['a', 'b'], vec![(b"GSUB", calt_per_character())]);
+	assert_eq!(font.shape(&['a', 'b']), [2, 1]);
 }
 
 #[test]
@@ -182,4 +197,36 @@ fn color_glyphs_by_index_stop_at_the_last_glyph() {
 		"glyph 0 has no image"
 	);
 	assert!(font.rasterize_color_glyph(u16::MAX, 20.0).is_none());
+}
+
+#[test]
+fn shape_returns_one_slot_per_character_even_when_missing() {
+	let font = font_with(&['a'], Vec::new());
+	assert_eq!(font.shape(&[]), []);
+	assert_eq!(font.shape(&['a']), [1]);
+	assert_eq!(font.shape(&['a', 'x']), [1, 0]);
+}
+
+#[test]
+fn has_glyph_rejects_zero_and_past_the_end() {
+	let font = font_with(&['a'], Vec::new());
+	assert!(!font.has_glyph(0));
+	assert!(font.has_glyph(1));
+	assert!(!font.has_glyph(u16::MAX));
+}
+
+#[test]
+fn calt_can_replace_four_adjacent_glyphs() {
+	let font = font_with(&['-', '.', '=', '>'], vec![(b"GSUB", calt_per_character())]);
+	assert_eq!(font.shape(&['-', '.']), [2, 1]);
+	assert_eq!(font.shape(&['=', '>']), [3, 4]);
+}
+
+#[test]
+fn shaping_is_stable_across_repeated_calls() {
+	let font = font_with(&['-', '.'], vec![(b"GSUB", calt_per_character())]);
+	let once = font.shape(&['-', '.']);
+	for _ in 0..10 {
+		assert_eq!(font.shape(&['-', '.']), once);
+	}
 }

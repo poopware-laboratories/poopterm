@@ -6,7 +6,7 @@ use super::{
 	grid::GridView,
 	pen::{Ink, Pen},
 };
-use crate::term::multicell::Multicell;
+use crate::{fonts::FontStyle, term::multicell::Multicell};
 
 /// Where a block's text goes: its offset from the block's top-left corner
 /// and the size of one cell of text, in pixels.
@@ -53,7 +53,7 @@ pub(super) fn draw_multicell(
 	view: &GridView,
 	part: &Multicell,
 	(x0, y0): (usize, usize),
-	italic: bool,
+	style: FontStyle,
 	fg: u32,
 ) {
 	let (cw, ch) = view.cell;
@@ -62,10 +62,16 @@ pub(super) fn draw_multicell(
 	let top = y0 as i32 - (usize::from(part.dy) * ch) as i32;
 	let px = view.px * layout.scale;
 	let baseline = top + (layout.y + view.ascent as f32 * layout.scale).round() as i32;
+	// Italic text may lean past its block by a sixth of its height.
+	let lean = if style.italic {
+		(view.px * layout.scale / 6.0).ceil() as i32
+	} else {
+		0
+	};
 	let clip = (
-		left,
+		left - lean,
 		y0 as i32,
-		(x0 + usize::from(part.columns) * cw) as i32,
+		(x0 + usize::from(part.columns) * cw) as i32 + lean,
 		(y0 + ch) as i32,
 	);
 	let mut pen = layout.x;
@@ -81,7 +87,7 @@ pub(super) fn draw_multicell(
 			Some(&next) => Presentation::of(&[next]),
 			None => Presentation::Default,
 		};
-		let glyph = fonts.presented(c, px, presentation);
+		let glyph = fonts.presented_style(c, px, presentation, style);
 		let x = if width == 0 {
 			last.0 + (last.1 - glyph.metrics.width as f32) / 2.0
 		} else {
@@ -89,8 +95,8 @@ pub(super) fn draw_multicell(
 			pen + glyph.metrics.xmin as f32
 		};
 		let y = baseline - glyph.metrics.ymin - glyph.metrics.height as i32;
-		let ink = Ink::Text(Shape::Char(c, presentation), px);
-		p.glyph(glyph, ink, (left + x.round() as i32, y), clip, italic, fg);
+		let ink = Ink::Text(Shape::Char(c, presentation), px, style);
+		p.glyph(glyph, ink, (left + x.round() as i32, y), clip, fg);
 		pen += width as f32 * layout.cell_w;
 	}
 }

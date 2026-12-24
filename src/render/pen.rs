@@ -5,7 +5,10 @@ use super::{
 	images::draw_placement,
 	painter::Painter,
 };
-use crate::graphics::{Placement, Rect};
+use crate::{
+	fonts::FontStyle,
+	graphics::{Placement, Rect},
+};
 
 /// What a glyph bitmap shows, for a renderer that draws glyphs itself.
 #[derive(Clone, Copy, Debug)]
@@ -14,8 +17,9 @@ use crate::graphics::{Placement, Rect};
 	expect(dead_code, reason = "the GPU renderer reads it next (#22)")
 )]
 pub(crate) enum Ink<'a> {
-	/// Font text at a pixel size: one character, or a cluster a font joins.
-	Text(Shape<'a>, f32),
+	/// Font text at a pixel size and style: one character, or a cluster a
+	/// font joins.
+	Text(Shape<'a>, f32, FontStyle),
 	/// A box drawing, block, Braille or Powerline character made to fill a
 	/// cell of this size.
 	Drawn(char, (usize, usize)),
@@ -46,7 +50,6 @@ pub(crate) trait Pen {
 		ink: Ink,
 		origin: (i32, i32),
 		clip: (i32, i32, i32, i32),
-		italic: bool,
 		color: u32,
 	);
 
@@ -86,10 +89,9 @@ impl Pen for Painter<'_> {
 		_: Ink,
 		origin: (i32, i32),
 		clip: (i32, i32, i32, i32),
-		italic: bool,
 		color: u32,
 	) {
-		Painter::glyph(self, glyph, origin, clip, italic, color);
+		Painter::glyph(self, glyph, origin, clip, color);
 	}
 
 	fn placement(
@@ -126,10 +128,9 @@ impl<P: Pen> Pen for Untracked<'_, P> {
 		ink: Ink,
 		origin: (i32, i32),
 		clip: (i32, i32, i32, i32),
-		italic: bool,
 		color: u32,
 	) {
-		self.0.glyph(glyph, ink, origin, clip, italic, color);
+		self.0.glyph(glyph, ink, origin, clip, color);
 	}
 
 	fn placement(

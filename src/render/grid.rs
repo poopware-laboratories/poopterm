@@ -13,6 +13,7 @@ use super::{
 	soft_glyphs::{UNDEFINED, draw_soft, soft_glyph},
 };
 use crate::{
+	fonts::FontStyle,
 	graphics::{Placement, Rect, kitty::PLACEHOLDER},
 	term::{Cell, CursorShape, Frame, LineSize, NO_EXTRA, attr},
 	ui::selection::{CellPoint, Selection},
@@ -170,6 +171,11 @@ fn draw_row(p: &mut impl Pen, fonts: &mut FontSet, view: &GridView, row: usize, 
 		(&double, &frame.row(row)[..double_columns(frame.cols)])
 	};
 	let may_join = layer != Layer::Backgrounds && may_join(cells);
+	let shaped = if layer != Layer::Backgrounds && size == LineSize::Single {
+		shaped_row(view, cells, row, fonts)
+	} else {
+		vec![None; cells.len()]
+	};
 	// Right to left, so a wide glyph is drawn after the cell it spills into.
 	for (col, cell) in cells.iter().enumerate().rev() {
 		// Concealed text is drawn in its background color, cursor and
@@ -235,6 +241,7 @@ fn draw_row(p: &mut impl Pen, fonts: &mut FontSet, view: &GridView, row: usize, 
 			layer,
 			(&joined, cells),
 			size,
+			shaped[col],
 		);
 		if is_cursor && !solid_block && layer != Layer::Backgrounds {
 			draw_cursor(p, view, cell, (col, row));
@@ -271,6 +278,90 @@ fn row_clip(p: &impl Pen, view: &GridView, row: usize) -> Rect {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Glyphs chosen by shaping plain cell runs, one per cell. Only runs with a
+/// programming-ligature candidate are shaped, and only when every cell is
+/// ordinary: no marks, links, decorations, cursor, selection or soft glyph.
+fn shaped_row(
+	view: &GridView,
+	cells: &[Cell],
+	row: usize,
+	fonts: &mut FontSet,
+) -> Vec<Option<(u16, FontStyle)>> {
+	let mut shaped = vec![None; cells.len()];
+	let mut start = 0;
+	while start < cells.len() {
+		if !shape_cell(view, cells, row, start) {
+			start += 1;
+			continue;
+		}
+		let style = FontStyle {
+			bold: view.frame.bold(&cells[start]),
+			italic: cells[start].attrs & attr::ITALIC != 0,
+		};
+		let mut end = start + 1;
+		while end < cells.len()
+			&& shape_cell(view, cells, row, end)
+			&& view.frame.bold(&cells[end]) == style.bold
+			&& cells[end].attrs & attr::ITALIC == cells[start].attrs & attr::ITALIC
+			&& cells[end].fg == cells[start].fg
+			&& cells[end].bg == cells[start].bg
+		{
+			end += 1;
+		}
+		let chars: Vec<char> = cells[start..end].iter().map(|cell| cell.ch).collect();
+		if end - start >= 2
+			&& chars
+				.iter()
+				.any(|&ch| ch == 'w' || ch.is_ascii_punctuation())
+			&& let Some((glyphs, synth)) = fonts.shape_run(&chars, style)
+		{
+			for (slot, glyph) in shaped[start..end].iter_mut().zip(glyphs) {
+				*slot = Some((glyph, synth));
+			}
+		}
+		start = end;
+	}
+	shaped
+}
+
+fn shape_cell(view: &GridView, cells: &[Cell], row: usize, at: usize) -> bool {
+	let cell = &cells[at];
+	let plain_extra = cell.extra == NO_EXTRA
+		|| (view.frame.marks(cell).is_empty()
+			&& view.frame.multicell(cell).is_none()
+			&& !view.frame.is_link(cell));
+	cell.width == 1
+		&& plain_extra
+		&& cell.ch != PLACEHOLDER
+		&& !boxdraw::covers(cell.ch)
+		&& cell.attrs
+			& (attr::UNDERLINE
+				| attr::DOUBLE_UNDERLINE
+				| attr::STRIKE
+				| attr::OVERLINE
+				| attr::CONCEAL
+				| attr::BLINK)
+			== 0
+		&& view.frame.cursor != Some((at, row))
+		&& view.frame.guide != Some(row)
+		&& !contains(
+			view.selection,
+			CellPoint {
+				row: view.frame.first_row + row,
+				col: at,
+			},
+		)
+		&& !contains(
+			view.search_match,
+			CellPoint {
+				row: view.frame.first_row + row,
+				col: at,
+			},
+		)
+		&& soft_glyph(view.frame, cell.ch).is_none()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn draw_cell(
 	p: &mut impl Pen,
 	fonts: &mut FontSet,
@@ -281,6 +372,7 @@ fn draw_cell(
 	layer: Layer,
 	(joined, cells): (&Join, &[Cell]),
 	size: LineSize,
+	shaped: Option<(u16, FontStyle)>,
 ) {
 	let (cw, ch) = view.cell;
 	let line = view.scale.max(1);
@@ -320,14 +412,17 @@ fn draw_cell(
 	{
 		return;
 	}
-	let italic = cell.attrs & attr::ITALIC != 0;
+	let style = FontStyle {
+		bold: view.frame.bold(cell),
+		italic: cell.attrs & attr::ITALIC != 0,
+	};
 	if cell.extra != NO_EXTRA
 		&& let Some(part) = view.frame.multicell(cell)
 	{
 		// A block's first column draws its row; the other columns only
 		// have backgrounds and lines.
 		if part.dx == 0 {
-			draw_multicell(p, fonts, view, part, (x0, y0), italic, fg);
+			draw_multicell(p, fonts, view, part, (x0, y0), style, fg);
 		}
 		return;
 	}
@@ -352,7 +447,9 @@ fn draw_cell(
 		Vec::new()
 	};
 	let soft = soft_glyph(view.frame, cell.ch);
-	let shape = if soft == Some(None) {
+	let shape = if let Some((glyph, synth)) = shaped {
+		Shape::Glyph(glyph, synth)
+	} else if soft == Some(None) {
 		Shape::Char(UNDEFINED, presentation)
 	} else if !cluster.is_empty() && fonts.cluster(&cluster, view.px).is_some() {
 		Shape::Cluster(&cluster)
@@ -368,11 +465,24 @@ fn draw_cell(
 			None => draw_drawn(p, fonts, cell.ch, (x0, y0), (span, ch), fg),
 		}
 	} else {
-		let glyph = fonts.shaped(shape, view.px);
+		let glyph = fonts.shaped_style(shape, view.px, style);
 		let m = &glyph.metrics;
+		// Synthetic italic may lean past the cell by up to a sixth of the
+		// glyph's height; a shaped ligature may reach into the cells before
+		// it. Both overhangs are wanted, not oversized glyphs to shrink.
+		let lean = if style.italic {
+			m.height.div_ceil(6) as i32
+		} else {
+			0
+		};
+		let shaped = matches!(shape, Shape::Glyph(..));
 		// DECDHL glyphs are two rows tall and clipped to this one.
 		let tall = half.is_some();
-		if m.xmin >= 0 && m.xmin + m.width as i32 <= span as i32 && (tall || m.height <= ch + 1) {
+		if shaped
+			|| (m.xmin >= -lean
+				&& m.xmin + m.width as i32 <= span as i32 + lean
+				&& (tall || m.height <= ch + 1))
+		{
 			let left = if size == LineSize::DoubleWidth {
 				// Centered in a cell twice its width.
 				(span as i32 - m.width as i32) / 2
@@ -380,10 +490,22 @@ fn draw_cell(
 				m.xmin
 			};
 			let origin = (x0 as i32 + left, glyph_top(glyph, y0, view.ascent));
-			let clip = (x0 as i32, top, (x0 + span) as i32, bottom);
-			p.glyph(glyph, Ink::Text(shape, view.px), origin, clip, italic, fg);
+			let left_overhang = if shaped { (-m.xmin).max(0) as i32 } else { 0 };
+			let right_overhang = if shaped {
+				(origin.0 + m.width as i32 - (x0 + span) as i32).max(0)
+			} else {
+				0
+			};
+			let overhang = lean.max(left_overhang).max(right_overhang);
+			let clip = (
+				x0 as i32 - overhang,
+				top,
+				(x0 + span) as i32 + overhang,
+				bottom,
+			);
+			p.glyph(glyph, Ink::Text(shape, view.px, style), origin, clip, fg);
 		} else {
-			let style = (italic, fg, shape);
+			let style = (style, fg, shape);
 			let next = cells.get(col + 1);
 			draw_oversized(p, fonts, view, span, (x0, y0), style, next);
 		}
@@ -414,16 +536,20 @@ fn draw_cell(
 		) {
 			continue;
 		}
-		let glyph = fonts.glyph(mark, view.px);
+		let glyph = fonts.glyph_style(mark, view.px, style);
+		let lean = if style.italic {
+			glyph.metrics.height.div_ceil(6) as i32
+		} else {
+			0
+		};
 		let x = x0 as i32 + (cw as i32 - glyph.metrics.width as i32) / 2;
 		let origin = (x, glyph_top(glyph, y0, view.ascent));
-		let ink = Ink::Text(Shape::Char(mark, Presentation::Default), view.px);
+		let ink = Ink::Text(Shape::Char(mark, Presentation::Default), view.px, style);
 		p.glyph(
 			glyph,
 			ink,
 			origin,
-			(x0 as i32, top, (x0 + cw) as i32, bottom),
-			false,
+			(x0 as i32 - lean, top, (x0 + cw) as i32 + lean, bottom),
 			fg,
 		);
 	}
@@ -454,7 +580,7 @@ fn draw_drawn(
 				(x0 + cell.0) as i32,
 				(y0 + cell.1) as i32,
 			);
-			p.glyph(glyph, Ink::Drawn(ch, cell), (x, y), clip, false, fg);
+			p.glyph(glyph, Ink::Drawn(ch, cell), (x, y), clip, fg);
 		}
 		None => {}
 	}
@@ -469,20 +595,26 @@ fn draw_oversized(
 	view: &GridView,
 	span: usize,
 	(x0, y0): (usize, usize),
-	(italic, fg, shape): (bool, u32, Shape),
+	(style, fg, shape): (FontStyle, u32, Shape),
 	next: Option<&Cell>,
 ) {
 	let (cw, ch) = view.cell;
 	let (top, bottom) = (y0 as i32, (y0 + ch) as i32);
 	let next_blank =
 		next.is_some_and(|next| next.ch == ' ' && next.extra == NO_EXTRA && next.width == 1);
-	let glyph = fonts.shaped(shape, view.px);
+	let glyph = fonts.shaped_style(shape, view.px, style);
 	let metrics = glyph.metrics;
-	let overflows = metrics.xmin < 0 || metrics.xmin + metrics.width as i32 > span as i32;
-	let room = if overflows && next_blank && span == cw {
-		span + cw
+	let lean = if style.italic {
+		metrics.height.div_ceil(6)
 	} else {
-		span
+		0
+	};
+	let overflows =
+		metrics.xmin < 0 || metrics.xmin + metrics.width as i32 > span as i32 + lean as i32;
+	let room = if overflows && next_blank && span == cw {
+		span + cw + 2 * lean
+	} else {
+		span + 2 * lean
 	};
 	// A pixel of slack keeps ordinary letters whose ink barely pokes out
 	// at full size; that pixel is clipped as before.
@@ -493,7 +625,7 @@ fn draw_oversized(
 		view.px
 	};
 	let glyph = if scale < 1.0 {
-		fonts.shaped(shape, px)
+		fonts.shaped_style(shape, px, style)
 	} else {
 		glyph
 	};
@@ -508,10 +640,9 @@ fn draw_oversized(
 	};
 	p.glyph(
 		glyph,
-		Ink::Text(shape, px),
+		Ink::Text(shape, px, style),
 		(x0 as i32 + left, y),
 		(x0 as i32, top, (x0 + room) as i32, bottom),
-		italic,
 		fg,
 	);
 }
