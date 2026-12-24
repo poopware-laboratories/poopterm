@@ -1,6 +1,6 @@
 //! The Settings window: editable preferences, saving, and input handling.
 use super::{
-	settings_fonts::{FEATURE_CHOICES, FontPicker},
+	settings_fonts::{FEATURE_CHOICES, FontPicker, selected_weight, weight_choices},
 	settings_hit::{SettingsPage, SettingsTarget, font_list_rows},
 	settings_nav::NAV_WIDTH,
 	settings_shape::{Shape, scrolled, shape},
@@ -36,6 +36,8 @@ pub(crate) struct SettingsEditor {
 	pub(crate) fonts: FontPicker,
 	/// OpenType features selected on the Fonts page.
 	pub(crate) font_features: Vec<[u8; 4]>,
+	/// The regular weight selected on the Fonts page.
+	pub(crate) font_weight: u16,
 	/// The Diagnostics section shown.
 	pub(crate) diagnostics_section: Section,
 	/// What Copy report came to, empty until it is clicked.
@@ -83,6 +85,7 @@ impl SettingsEditor {
 			fonts: FontPicker::new(Vec::new(), &value("font_family").unwrap_or_default()),
 			font_features: crate::fonts::features::configured()
 				.unwrap_or_else(|| crate::fonts::features::DEFAULT.to_vec()),
+			font_weight: crate::fonts::parse_weight(value("font_weight").as_deref()),
 			diagnostics_section: Section::default(),
 			copied: String::new(),
 		}
@@ -255,6 +258,7 @@ impl SettingsEditor {
 			("wallpaper", wallpaper_path),
 			("wallpaper_strength", editor.wallpaper_strength.to_string()),
 			("font_family", quote_config_string(&editor.fonts.chosen)),
+			("font_weight", editor.font_weight.to_string()),
 			(
 				"font_features",
 				crate::fonts::features::config_value(&editor.font_features),
@@ -283,6 +287,7 @@ impl App {
 			.unwrap_or_else(|| crate::fonts::features::DEFAULT.to_vec());
 		let font_changed = read_config_value("font_family").unwrap_or_default().trim()
 			!= editor.fonts.chosen
+			|| crate::fonts::configured_weight() != editor.font_weight
 			|| saved_features != editor.font_features;
 		let result = config::save(&config_path(), &editor.saved_values());
 		if let Err(error) = result {
@@ -478,7 +483,21 @@ impl App {
 			Some(SettingsTarget::FontRow(row)) => {
 				if let Some(entry) = editor.fonts.entry_at(row) {
 					editor.fonts.select(entry);
+					let weights = crate::fonts::weights_for(&editor.fonts.chosen);
+					if let Some(weight) = selected_weight(&weights, editor.font_weight) {
+						editor.font_weight = weight;
+					}
 					editor.status = "Font selected. Click Save to apply.".into();
+				}
+			}
+			Some(SettingsTarget::FontWeight(index)) => {
+				let weight = self
+					.font_preview
+					.as_ref()
+					.and_then(|preview| weight_choices(&preview.weights).get(index).copied());
+				if let Some(weight) = weight {
+					editor.font_weight = weight;
+					editor.status = "Weight changed. Click Save to apply.".into();
 				}
 			}
 			Some(SettingsTarget::FontFeature(index)) => {

@@ -29,6 +29,7 @@ pub(super) fn editor() -> SettingsEditor {
 		shortcuts: Shortcuts::from_config(""),
 		fonts: FontPicker::new(Vec::new(), ""),
 		font_features: crate::fonts::features::DEFAULT.to_vec(),
+		font_weight: 400,
 		diagnostics_section: Section::Log,
 		copied: String::new(),
 	}
@@ -357,4 +358,39 @@ fn saving_unknown_features_keeps_them_for_the_config() {
 		crate::fonts::features::parse(saved.trim_matches('"')),
 		[*b"calt", *b"cv99"]
 	);
+}
+
+#[test]
+fn saving_writes_the_chosen_font_weight() {
+	let mut editor = editor();
+	assert_eq!(
+		editor
+			.saved_values()
+			.into_iter()
+			.find(|(key, _)| *key == "font_weight")
+			.unwrap()
+			.1,
+		"400",
+		"the default weight"
+	);
+	for weight in [1, 300, 700, 1000] {
+		editor.font_weight = weight;
+		let (_, saved) = editor
+			.saved_values()
+			.into_iter()
+			.find(|(key, _)| *key == "font_weight")
+			.unwrap();
+		assert_eq!(saved, weight.to_string());
+	}
+}
+
+#[test]
+fn a_saved_weight_round_trips_through_the_config_parser() {
+	for weight in [100, 400, 550, 900, 1000] {
+		assert_eq!(
+			crate::fonts::parse_weight(Some(&weight.to_string())),
+			weight,
+			"{weight}"
+		);
+	}
 }

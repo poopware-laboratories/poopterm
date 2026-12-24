@@ -130,6 +130,20 @@ impl Cache {
 			.filter(|name| !name.is_empty())
 	}
 
+	/// The upright weights `family` has real cuts for, lightest first.
+	/// A face that cannot be drawn is left out, since it cannot be the
+	/// terminal's regular face; italics are not weights of their own.
+	pub(crate) fn weights(&self, family: &str) -> Vec<u16> {
+		let mut weights: Vec<u16> = self
+			.faces()
+			.filter(|(_, face)| face.family.eq_ignore_ascii_case(family) && !face.italic && face.drawable)
+			.map(|(_, face)| face.weight)
+			.collect();
+		weights.sort_unstable();
+		weights.dedup();
+		weights
+	}
+
 	/// Monospace family names, sorted and deduplicated ignoring case.
 	pub(crate) fn monospace_families(&self) -> Vec<String> {
 		let mut names: Vec<&str> = self

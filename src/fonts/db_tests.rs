@@ -427,6 +427,41 @@ fn a_weight_tie_goes_heavier_for_bold_and_lighter_for_regular() {
 }
 
 #[test]
+fn weights_lists_only_drawable_upright_cuts_lightest_first() {
+	let mut undrawable = face("Mono", 500, false, true);
+	undrawable.drawable = false;
+	let cache = synthetic(&[
+		face("Mono", 700, false, true),
+		face("Mono", 400, false, true),
+		face("Mono", 700, false, true),
+		face("Mono", 300, true, true),
+		undrawable,
+		face("Other", 900, false, true),
+	]);
+	assert_eq!(cache.weights("Mono"), [400, 700]);
+	assert_eq!(cache.weights("mono"), [400, 700]);
+	assert_eq!(cache.weights("Missing"), Vec::<u16>::new());
+}
+
+#[test]
+fn weights_keeps_a_collection_face_once() {
+	let mut first = face("Mono", 400, false, true);
+	let mut second = face("Mono", 400, false, true);
+	first.index = 0;
+	second.index = 2;
+	let cache = Cache {
+		roots: Vec::new(),
+		dirs: Vec::new(),
+		files: vec![FontFile {
+			path: "/fonts/collection.ttc".into(),
+			stamp: Stamp::default(),
+			faces: vec![first, second],
+		}],
+	};
+	assert_eq!(cache.weights("Mono"), [400]);
+}
+
+#[test]
 fn styled_matching_returns_only_the_requested_cut() {
 	let cache = synthetic(&[
 		face("Mono", 400, false, true),

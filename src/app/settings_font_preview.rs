@@ -19,6 +19,8 @@ use crate::{
 pub(crate) struct PreviewKey {
 	pub(crate) family: String,
 	pub(crate) features: Vec<[u8; 4]>,
+	/// The regular weight the preview was drawn at.
+	pub(crate) weight: u16,
 	pub(crate) width: usize,
 	pub(crate) height: usize,
 	pub(crate) px_bits: u32,
@@ -33,12 +35,14 @@ pub(crate) struct FontPreview {
 	pub(crate) bitmap: Arc<Bitmap>,
 	/// Feature tags the selected family offers.
 	pub(crate) available: Vec<[u8; 4]>,
+	/// Real upright weights the selected family has, lightest first.
+	pub(crate) weights: Vec<u16>,
 }
 
 /// The preview's place on the Fonts page: right of the family list.
 pub(crate) const LEFT: usize = 340;
 pub(crate) const TOP: usize = 104;
-pub(crate) const HEIGHT: usize = 180;
+pub(crate) const HEIGHT: usize = 150;
 pub(crate) const MARGIN: usize = 24;
 
 /// The preview rectangle in a page `width` physical pixels wide.
@@ -56,7 +60,9 @@ const SAMPLE: &str = concat!(
 	"\x1b[2mdim\x1b[22m \x1b[4munderline\x1b[24m \x1b[7mreverse\x1b[27m 🐱 👍🏽\r\n",
 );
 
-/// Renders the preview, or `None` when there is no room for a cell.
+/// Renders the preview at the default weight, or `None` when there is no
+/// room for a cell.
+#[cfg(test)]
 pub(crate) fn render(
 	family: &str,
 	features: &[[u8; 4]],
@@ -64,10 +70,30 @@ pub(crate) fn render(
 	px: f32,
 	(width, height): (usize, usize),
 ) -> Option<FontPreview> {
+	render_weight(
+		family,
+		features,
+		crate::fonts::DEFAULT_WEIGHT,
+		theme,
+		px,
+		(width, height),
+	)
+}
+
+/// [`render`] with the regular weight being chosen.
+pub(crate) fn render_weight(
+	family: &str,
+	features: &[[u8; 4]],
+	weight: u16,
+	theme: Theme,
+	px: f32,
+	(width, height): (usize, usize),
+) -> Option<FontPreview> {
 	if width == 0 || height == 0 {
 		return None;
 	}
-	let mut fonts = FontSet::for_family(family, features.to_vec());
+	let mut fonts = FontSet::for_family_weight(family, features.to_vec(), weight);
+	let weights = crate::fonts::weights_for(family);
 	let available = fonts.available_features();
 	let metrics = fonts.primary().horizontal_line_metrics(px)?;
 	let ascent = metrics.ascent.round() as i32;
@@ -105,6 +131,7 @@ pub(crate) fn render(
 	let key = PreviewKey {
 		family: family.to_owned(),
 		features: features.to_vec(),
+		weight,
 		width,
 		height,
 		px_bits: px.to_bits(),
@@ -116,6 +143,7 @@ pub(crate) fn render(
 		key,
 		bitmap: Arc::new(Bitmap::new(width, height, pixels)),
 		available,
+		weights,
 	})
 }
 
@@ -132,6 +160,7 @@ impl crate::app::App {
 		let key = PreviewKey {
 			family: self.settings_editor.fonts.chosen.clone(),
 			features: features.clone(),
+			weight: self.settings_editor.font_weight,
 			width,
 			height,
 			px_bits: px.to_bits(),
@@ -146,7 +175,14 @@ impl crate::app::App {
 		{
 			return;
 		}
-		self.font_preview = render(&key.family, &features, self.theme, px, (width, height));
+		self.font_preview = render_weight(
+			&key.family,
+			&features,
+			key.weight,
+			self.theme,
+			px,
+			(width, height),
+		);
 	}
 }
 

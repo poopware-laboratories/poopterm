@@ -3,7 +3,7 @@
 use super::settings_fonts::{FEATURE_STRIDE, FEATURE_TOP};
 use super::{
 	settings_diagnostics::diagnostics_target,
-	settings_fonts::feature_at,
+	settings_fonts::{feature_at, weight_at},
 	settings_pen::{blur_switch_rect, hit_around, segment_at, switch_hit},
 	settings_view::*,
 };
@@ -55,6 +55,8 @@ pub(super) enum SettingsTarget {
 	/// A feature switch beside the font preview, by index in
 	/// [`FEATURE_CHOICES`].
 	FontFeature(usize),
+	/// A weight button, by slot; slots past the family's weights do nothing.
+	FontWeight(usize),
 	/// A stepper button: the row constant and -1 or +1.
 	Step(usize, isize),
 	/// A theme arrow: -1 or +1.
@@ -115,6 +117,9 @@ pub(super) fn settings_target(
 			}
 			if let Some(index) = feature_at((x, y), width, s) {
 				return Some(SettingsTarget::FontFeature(index));
+			}
+			if let Some(index) = weight_at((x, y), width, s) {
+				return Some(SettingsTarget::FontWeight(index));
 			}
 		}
 		let rows: &[(usize, SettingsTarget)] = match page {
@@ -662,7 +667,7 @@ mod extra_tests {
 		assert_eq!(target(330, FEATURE_TOP), None, "between the columns");
 		assert_eq!(
 			target(200, FEATURE_TOP),
-			Some(SettingsTarget::FontRow(5)),
+			Some(SettingsTarget::FontRow(4)),
 			"the list owns its column at every row"
 		);
 	}
@@ -672,7 +677,9 @@ mod extra_tests {
 mod extra_more_tests {
 	use super::*;
 	use crate::app::settings_font_preview::LEFT as PREVIEW_LEFT;
-	use crate::app::settings_fonts::{FEATURE_STRIDE, FEATURE_TOP, feature_rect};
+	use crate::app::settings_fonts::{
+		FEATURE_STRIDE, FEATURE_TOP, WEIGHT_SLOTS, WEIGHT_TOP, feature_rect, weight_rect,
+	};
 
 	const SIZE: (usize, usize) = (760, 640);
 
@@ -703,6 +710,45 @@ mod extra_more_tests {
 			settings_target((PREVIEW_LEFT + 10, below - 1), SIZE, 1, SettingsPage::Fonts),
 			None,
 			"the row's bottom gap"
+		);
+	}
+
+	#[test]
+	fn every_weight_slot_is_a_click_target_at_both_scales() {
+		for scale in [1, 2] {
+			for position in 0..WEIGHT_SLOTS {
+				let (x, y, w, h) = weight_rect(position, SIZE.0 * scale, scale).unwrap();
+				assert_eq!(
+					settings_target(
+						(x + w / 2, y + h / 2),
+						(SIZE.0 * scale, SIZE.1 * scale),
+						scale,
+						SettingsPage::Fonts
+					),
+					Some(SettingsTarget::FontWeight(position))
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn the_weight_row_does_not_steal_features_or_the_family_list() {
+		assert_eq!(
+			settings_target((PREVIEW_LEFT, WEIGHT_TOP - 1), SIZE, 1, SettingsPage::Fonts),
+			None
+		);
+		assert!(matches!(
+			settings_target((200, WEIGHT_TOP), SIZE, 1, SettingsPage::Fonts),
+			Some(SettingsTarget::FontRow(_))
+		));
+		assert_eq!(
+			settings_target(
+				(PREVIEW_LEFT, WEIGHT_TOP + 40),
+				SIZE,
+				1,
+				SettingsPage::Fonts
+			),
+			None
 		);
 	}
 

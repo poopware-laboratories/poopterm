@@ -152,8 +152,23 @@ impl FontSet {
 
 	/// A family Preview in Settings: its faces and styles, the bundled
 	/// fallback, and `features`, without changing the saved configuration.
+	#[cfg(test)]
 	pub(crate) fn for_family(family: &str, features: Vec<[u8; 4]>) -> Self {
-		let (primary, fallbacks, styles) = crate::fonts::load_fonts_for(family);
+		Self::preview(crate::fonts::load_fonts_for(family), features)
+	}
+
+	/// [`Self::for_family`] with the regular weight being previewed.
+	pub(crate) fn for_family_weight(family: &str, features: Vec<[u8; 4]>, weight: u16) -> Self {
+		Self::preview(
+			crate::fonts::load_fonts_for_weight(family, weight),
+			features,
+		)
+	}
+
+	fn preview(
+		(primary, fallbacks, styles): (Font, Vec<Font>, Styles),
+		features: Vec<[u8; 4]>,
+	) -> Self {
 		Self::new(primary, fallbacks)
 			.with_features(features)
 			.with_styles(styles)
@@ -1602,6 +1617,12 @@ mod family_preview_tests {
 	fn preview_features_are_kept_on_the_set() {
 		let fonts = FontSet::for_family("", vec![*b"zero", *b"ss01"]);
 		assert!(fonts.shape_singles());
+	}
+
+	#[test]
+	fn an_explicit_preview_weight_still_uses_the_bundled_font() {
+		let fonts = FontSet::for_family_weight("", features::DEFAULT.to_vec(), 700);
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
 	}
 
 	#[test]
