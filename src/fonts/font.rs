@@ -180,6 +180,17 @@ impl Font {
 		self.face.color_bitmap(self.face.glyph_index(ch))
 	}
 
+	/// Shapes `chars` through this face's substitutions, with the renderer's
+	/// enabled features (`calt` included). Missing characters map to zero.
+	pub(crate) fn shape(&self, chars: &[char]) -> Vec<u16> {
+		self.face.shape(chars)
+	}
+
+	/// Whether this face has a glyph with `glyph` as its index.
+	pub(crate) fn has_glyph(&self, glyph: u16) -> bool {
+		glyph != 0 && glyph < self.face.glyphs
+	}
+
 	/// Whether `ch` is a color bitmap or `COLR` glyph in this font.
 	pub(crate) fn has_color(&self, ch: char) -> bool {
 		let glyph = self.face.glyph_index(ch);
