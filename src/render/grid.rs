@@ -321,9 +321,22 @@ fn shaped_row(
 		}
 		start = end;
 	}
+	// Stylistic sets, zero, small caps and the like substitute one character;
+	// runs above only cover ligature candidates.
+	if fonts.shape_singles() {
+		for (col, cell) in cells.iter().enumerate() {
+			if shaped[col].is_some() || !shape_cell(view, cells, row, col) {
+				continue;
+			}
+			let style = FontStyle {
+				bold: view.frame.bold(cell),
+				italic: cell.attrs & attr::ITALIC != 0,
+			};
+			shaped[col] = fonts.shape_single(cell.ch, style);
+		}
+	}
 	shaped
 }
-
 fn shape_cell(view: &GridView, cells: &[Cell], row: usize, at: usize) -> bool {
 	let cell = &cells[at];
 	let plain_extra = cell.extra == NO_EXTRA

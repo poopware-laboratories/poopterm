@@ -249,6 +249,21 @@ It scans `fonts` in each XDG data directory, `~/.fonts`, and the directories
 fontconfig's configuration names (`/etc/fonts/fonts.conf` or `FONTCONFIG_FILE`,
 with the files it includes), so fonts installed only there, as on NixOS, are
 found too.
+`font_features` chooses the OpenType features used to shape terminal text.
+The default is `"ccmp,rlig,liga,calt"`, which keeps composition and the
+ligature features fonts expect. Add coding features such as `zero`, `ss01` or
+`cv01`, or remove `calt` to turn ligatures off:
+
+```toml
+font_features = "ccmp,rlig,liga,calt,zero,ss01"
+# The array form is accepted too:
+# font_features = ["ccmp", "rlig", "liga", "calt", "zero", "ss01"]
+```
+
+Tags are four ASCII letters or digits and are case-insensitive. Features
+that substitute a single character are applied per cell; the rest shape
+ordinary runs. A feature the font does not have is harmless.
+
 `font_path` or the `POOPTERM_FONT` environment variable selects a font file
 instead, and takes precedence over `font_family`; `POOPTERM_FONT` takes
 precedence over `font_path`. Glyphs missing from a custom font fall back to the

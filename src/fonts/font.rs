@@ -164,8 +164,17 @@ impl Font {
 	/// as an emoji ZWJ sequence or a keycap, through its ligatures; tried
 	/// again without emoji variation selectors, which sequences may leave
 	/// out. `None` when the font draws them as separate glyphs.
+	#[cfg_attr(
+		not(test),
+		expect(dead_code, reason = "the renderer always names its enabled features")
+	)]
 	pub(crate) fn ligature(&self, chars: &[char]) -> Option<u16> {
-		let one = |chars: &[char]| match self.face.shape(chars)[..] {
+		self.ligature_with(chars, &super::features::DEFAULT)
+	}
+
+	/// [`Self::ligature`] with `enabled` OpenType features.
+	pub(crate) fn ligature_with(&self, chars: &[char], enabled: &[[u8; 4]]) -> Option<u16> {
+		let one = |chars: &[char]| match self.face.shape_with(chars, enabled)[..] {
 			[glyph] if glyph != 0 && chars.len() > 1 => Some(glyph),
 			_ => None,
 		};
@@ -180,10 +189,24 @@ impl Font {
 		self.face.color_bitmap(self.face.glyph_index(ch))
 	}
 
-	/// Shapes `chars` through this face's substitutions, with the renderer's
-	/// enabled features (`calt` included). Missing characters map to zero.
+	/// Shapes `chars` through this face's default substitutions. Missing
+	/// characters map to zero.
+	#[cfg_attr(
+		not(test),
+		expect(dead_code, reason = "the renderer always names its enabled features")
+	)]
 	pub(crate) fn shape(&self, chars: &[char]) -> Vec<u16> {
 		self.face.shape(chars)
+	}
+
+	/// [`Self::shape`] with `enabled` OpenType features.
+	pub(crate) fn shape_with(&self, chars: &[char], enabled: &[[u8; 4]]) -> Vec<u16> {
+		self.face.shape_with(chars, enabled)
+	}
+
+	/// The OpenType feature tags this face offers.
+	pub(crate) fn features(&self) -> Vec<[u8; 4]> {
+		self.face.features()
 	}
 
 	/// Whether this face has a glyph with `glyph` as its index.

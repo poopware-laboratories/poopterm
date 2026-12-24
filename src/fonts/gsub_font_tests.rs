@@ -230,3 +230,44 @@ fn shaping_is_stable_across_repeated_calls() {
 		assert_eq!(font.shape(&['-', '.']), once);
 	}
 }
+
+#[test]
+fn a_zero_substitution_is_off_by_default_and_on_when_enabled() {
+	let table = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	let font = font_with(&['0'], vec![(b"GSUB", table)]);
+	assert_eq!(font.shape(&['0']), [1]);
+	assert_eq!(font.shape_with(&['0'], &[*b"zero"]), [2]);
+	assert_eq!(font.shape_with(&['0'], &[*b"calt"]), [1]);
+	assert_eq!(font.features(), [*b"zero"]);
+}
+
+#[test]
+fn a_feature_list_can_disable_calt() {
+	let font = font_with(&['-', '.'], vec![(b"GSUB", calt_per_character())]);
+	assert_eq!(font.shape(&['-', '.']), [2, 1]);
+	assert_eq!(
+		font.shape_with(&['-', '.'], &[*b"ccmp", *b"rlig", *b"liga"]),
+		[1, 2]
+	);
+}
+
+#[test]
+fn ligature_with_uses_the_features_given() {
+	let font = font_with(&['a', 'b'], vec![(b"GSUB", one_and_two())]);
+	assert_eq!(font.ligature(&['a', 'b']), Some(9));
+	assert_eq!(
+		font.ligature_with(&['a', 'b'], &[]),
+		None,
+		"the feature is disabled"
+	);
+	assert_eq!(font.ligature_with(&['a', 'b'], &[*b"ccmp"]), Some(9));
+}
+
+#[test]
+fn a_font_without_gsub_offers_no_features() {
+	let font = font_with(&['a'], Vec::new());
+	assert!(font.features().is_empty());
+}
