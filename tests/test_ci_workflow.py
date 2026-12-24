@@ -273,14 +273,14 @@ class Provenance(unittest.TestCase):
         self.assertIn("if: hashFiles('dist/poopterm_*.deb') != ''", attest)
 
     def test_only_the_release_jobs_may_sign(self):
-        for name in ['release', 'release-arm', 'release-armhf', 'release-ios']:
+        for name in ['release', 'release-arm', 'release-armhf', 'release-windows', 'release-ios']:
             for permission in ['contents: write', 'id-token: write', 'attestations: write']:
                 self.assertIn(permission, job(name), name)
         top = WORKFLOW.split('\njobs:', 1)[0]
         self.assertIn('contents: read', top)
         self.assertNotIn('id-token', top)
-        self.assertEqual(WORKFLOW.count('id-token: write'), 4)
-        self.assertEqual(WORKFLOW.count('contents: write'), 4)
+        self.assertEqual(WORKFLOW.count('id-token: write'), 5)
+        self.assertEqual(WORKFLOW.count('contents: write'), 5)
 
 
 class FedoraPackage(unittest.TestCase):
@@ -354,7 +354,7 @@ class CiPassed(unittest.TestCase):
     def test_it_waits_for_every_other_non_apple_job(self):
         # A new non-Apple job left out here would not be required by the ruleset.
         jobs = set(re.findall(r'(?m)^  ([a-z-]+):$', WORKFLOW.split('\njobs:\n', 1)[1]))
-        later = {'ci-passed', 'release', 'release-arm', 'release-armhf', 'release-ios'}
+        later = {'ci-passed', 'release', 'release-arm', 'release-armhf', 'release-windows', 'release-ios'}
         self.assertEqual(self.needs('ci-passed'), jobs - later - {'macos', 'ios'})
 
     def test_apple_jobs_gate_the_release_not_a_merge(self):
@@ -378,7 +378,31 @@ class CiPassed(unittest.TestCase):
         self.assertEqual(self.needs('release-arm'), {'release'})
         self.assertEqual(self.needs('release-armhf'), {'release'})
         # It publishes, so every other package must be attached before it.
-        self.assertEqual(self.needs('release-ios'), {'release', 'release-arm', 'release-armhf'})
+        self.assertEqual(self.needs('release-ios'), {'release', 'release-arm', 'release-armhf', 'release-windows'})
+
+
+class WindowsRelease(unittest.TestCase):
+    def test_the_windows_release_builds_the_tag_and_attaches_both_assets(self):
+        body = job('release-windows')
+        self.assertIn('ref: v${{ needs.release.outputs.version }}', body)
+        self.assertIn('run: cargo build --release --locked', body)
+        attach = step('Attach the Windows build to the release')
+        self.assertIn('gh release upload "v$VERSION" dist/poopterm.exe "dist/poopterm-$VERSION-windows-x64.zip" --clobber', attach)
+        self.assertIn('group: poopterm-release-windows', body)
+        self.assertIn('cancel-in-progress: false', body)
+
+    def test_the_windows_assets_get_signed_provenance(self):
+        attest = step('Attest the released Windows build')
+        self.assertIn('subject-path: |', attest)
+        self.assertIn('dist/poopterm.exe', attest)
+        self.assertIn('dist/poopterm-*-windows-x64.zip', attest)
+
+    def test_the_winget_manifest_is_made_from_the_released_zip(self):
+        manifest = step('Make the winget manifest')
+        self.assertIn('run: bash scripts/winget-manifest.sh "$VERSION" "dist/poopterm-$VERSION-windows-x64.zip"', manifest)
+        upload = step('Upload the winget manifest')
+        self.assertIn('name: winget-manifest', upload)
+        self.assertIn('path: dist/winget/**/*.yaml', upload)
 
 
 class IosApp(unittest.TestCase):

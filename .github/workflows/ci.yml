@@ -1012,11 +1012,83 @@ jobs:
         with:
           subject-path: dist/poopterm_*_armhf.deb
 
+  # Attaches the portable Windows build to the draft the release job left.
+  # The iOS job publishes once it is in, so the asset is in place for the
+  # next stable download link.
+  release-windows:
+    needs: [release]
+    if: needs.release.outputs.version != ''
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      # Sigstore signing of the executable's build provenance.
+      id-token: write
+      attestations: write
+    # Its own group: in the release job's, a pending run would replace it.
+    concurrency:
+      group: poopterm-release-windows
+      cancel-in-progress: false
+    steps:
+      # The tagged release commit, so the executable carries the release's version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.release.outputs.version }}
+          persist-credentials: false
+
+      # The dated nightly rust-toolchain.toml names, read from the checkout.
+      - name: Install nightly Rust for Windows
+        run: rustup toolchain install --profile minimal
+
+      - name: Build the Windows release
+        run: cargo build --release --locked
+
+      - name: Package the portable Windows build
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/poopterm.exe dist/poopterm.exe
+          Compress-Archive -Path dist/poopterm.exe -DestinationPath "dist/poopterm-$env:VERSION-windows-x64.zip" -Force
+
+      - name: Attach the Windows build to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          gh release upload "v$VERSION" dist/poopterm.exe "dist/poopterm-$VERSION-windows-x64.zip" --clobber
+
+      - name: Attest the released Windows build
+        if: hashFiles('dist/poopterm.exe') != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/poopterm.exe
+            dist/poopterm-*-windows-x64.zip
+
+      - name: Make the winget manifest
+        shell: bash
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: bash scripts/winget-manifest.sh "$VERSION" "dist/poopterm-$VERSION-windows-x64.zip"
+
+      - name: Upload the winget manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget-manifest
+          path: dist/winget/**/*.yaml
+          if-no-files-found: error
+          retention-days: 7
+
   # Attaches the iOS app to the draft the release jobs left, then publishes
-  # it: the release stays a draft until the .debs, the .rpm and the .ipa are
-  # all attached, since immutable releases take no assets once published.
+  # it: the release stays a draft until the .debs, the .rpm, the .ipa and
+  # the Windows build are all attached, since immutable releases take no
+  # assets once published.
   release-ios:
-    needs: [release, release-arm, release-armhf]
+    needs: [release, release-arm, release-armhf, release-windows]
     if: needs.release.outputs.version != ''
     runs-on: macos-26
     timeout-minutes: 60

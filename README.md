@@ -29,12 +29,10 @@ graphics, printing, and controls that would let programs reach the window
 system or your files), and the modern protocols on top; see
 [protocols and compatibility](docs/protocols.md).
 
-A native Windows backend is implemented in a pull request and is under
-verification there: shells run in a ConPTY, the software renderer draws the
-window (Vulkan only when `renderer = "gpu"` is set), and the POSIX path is
-unchanged; it is not merged or released yet. See [Windows](docs/windows.md).
-Windows users can also run the Linux build inside WSL2, with WSLg to show
-its window.
+A native Windows backend runs shells in a ConPTY and draws the window with
+the software renderer (Vulkan only when `renderer = "gpu"` is set), with the
+POSIX path unchanged. See [Windows](docs/windows.md). Windows users can also
+run the Linux build inside WSL2, with WSLg to show its window.
 
 ## Features
 
