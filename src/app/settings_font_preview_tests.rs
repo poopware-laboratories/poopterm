@@ -487,12 +487,11 @@ fn a_weight_preview_keeps_its_features_theme_and_size() {
 }
 
 #[test]
-fn the_weight_key_is_copied_not_borrowed_from_the_input() {
-	let mut weights = vec![400, 700];
+fn the_weight_key_stores_the_requested_value() {
+	let weights = [400, 700];
 	let preview =
 		render_weight("", &features::DEFAULT, weights[0], theme(), 16.0, (200, 80)).unwrap();
-	weights[0] = 900;
-	assert_eq!(preview.key.weight, 400);
+	assert_eq!(preview.key.weight, weights[0]);
 	assert_eq!(preview.weights, [crate::fonts::DEFAULT_WEIGHT]);
 }
 
