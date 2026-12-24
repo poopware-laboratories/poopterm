@@ -127,6 +127,39 @@ mod tests {
 	}
 
 	#[test]
+	fn the_profile_folder_is_the_users_own_name() {
+		let profile = super::profile().expect("profile folder exists");
+		assert!(profile.is_dir(), "{profile:?}");
+		assert_eq!(
+			profile
+				.parent()
+				.and_then(|dir| dir.file_name())
+				.map(|name| name.to_string_lossy().to_ascii_lowercase()),
+			Some("users".to_owned())
+		);
+	}
+
+	#[test]
+	fn the_profile_folder_is_not_an_app_data_folder() {
+		let profile = super::profile().expect("profile folder exists");
+		let roaming = super::roaming_app_data().expect("roaming folder exists");
+		let local = super::local_app_data().expect("local folder exists");
+		assert_ne!(profile, roaming);
+		assert_ne!(profile, local);
+		assert!(!profile.ends_with("poopterm"));
+	}
+
+	#[test]
+	fn the_profile_folder_has_a_name_and_no_trailing_separator() {
+		let profile = super::profile().expect("profile folder exists");
+		assert!(profile.file_name().is_some(), "{profile:?}");
+		assert!(
+			!profile.to_string_lossy().ends_with(['\\', '/']),
+			"{profile:?}"
+		);
+	}
+
+	#[test]
 	fn the_profile_folder_matches_userprofile_and_exists() {
 		let profile = super::profile().expect("profile folder exists");
 		assert!(profile.is_absolute(), "{profile:?}");
