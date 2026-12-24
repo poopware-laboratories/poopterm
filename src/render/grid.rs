@@ -83,6 +83,7 @@ pub(crate) fn draw_grid(
 	view: &GridView,
 	rows: Option<&[bool]>,
 ) {
+	p.use_fonts(fonts.id());
 	let frame = view.frame;
 	let mut images: Vec<&Placement> = frame.images.iter().collect();
 	// Equal z: the lower image id is lower; Sixel images count as id 0.

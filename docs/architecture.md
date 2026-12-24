@@ -427,7 +427,8 @@ device or the budget cannot hold whole is box-filtered on the CPU to the
 size it is shown at, or as near as fits (`gpu::shrink`), and its quads'
 source rectangles carried into the smaller texture; the quads draw
 in runs, each with its image's descriptor set bound (`vk::draw`), and text
-between images joins the run it is in. A frame whose glyphs lack room in
+between images joins the run it is in. Text is kept in the atlas under the
+fonts it came from (`FontSet::id`), so new fonts never show old letters. A frame whose glyphs lack room in
 the atlas grows it (`gpu::atlas::grown`: twice the pages when they ran out,
 pages the next power of two holding a glyph larger than one, within the
 device's limits and 256 MiB) and is drawn again. A frame the GPU still
