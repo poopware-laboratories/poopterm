@@ -220,6 +220,28 @@ fn inks(input: &str) -> (GridRecord, Vec<InkKey>) {
 }
 
 #[test]
+fn a_single_cell_is_not_a_shaped_run() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("-")), None);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+fn a_bold_italic_run_carries_both_synthetic_effects() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("\x1b[1;3m-.")), None);
+	assert!(record.strokes.iter().any(|stroke| matches!(
+		stroke,
+		Stroke::Glyph {
+			ink: InkKey::Glyph(_, _, FontStyle::BOLD_ITALIC, FontStyle::BOLD_ITALIC),
+			..
+		}
+	)));
+}
+
+#[test]
 fn a_shaped_run_skips_box_drawing_and_wide_cells() {
 	let mut fonts = shape_font();
 	for input in ["-\u{2500}", "-🇺🇸", "-\u{ff21}", "-é"] {
