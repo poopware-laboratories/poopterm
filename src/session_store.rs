@@ -76,11 +76,13 @@ pub(crate) fn save_session_dirs(dirs: &[PathBuf]) -> std::io::Result<()> {
 pub(crate) fn default_cwd() -> PathBuf {
 	#[cfg(windows)]
 	{
-		if let Some(home) = windows_home(
-			env::var_os("USERPROFILE"),
-			env::var_os("HOMEDRIVE"),
-			env::var_os("HOMEPATH"),
-		) {
+		if let Some(home) = crate::sys::known_folder::profile().or_else(|| {
+			windows_home(
+				env::var_os("USERPROFILE"),
+				env::var_os("HOMEDRIVE"),
+				env::var_os("HOMEPATH"),
+			)
+		}) {
 			return home;
 		}
 		env::current_dir().unwrap_or_else(|_| PathBuf::from("C:\\"))
@@ -435,6 +437,10 @@ mod tests {
 	fn the_default_directory_is_this_profiles_home() {
 		let cwd = default_cwd();
 		assert!(cwd.is_absolute(), "{cwd:?}");
+		assert_eq!(
+			cwd,
+			crate::sys::known_folder::profile().expect("profile folder")
+		);
 		if let Some(profile) = env::var_os("USERPROFILE") {
 			assert_eq!(cwd, PathBuf::from(profile));
 		}

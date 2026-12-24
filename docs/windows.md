@@ -4,8 +4,14 @@ Status: **supported, built from source and released as a portable exe.**
 The port is merged (workstreams 1–11 below), and CI tests, lints and builds
 it on Windows for every pull request. The Vulkan path is opt-in
 (`renderer = "gpu"`) and has drawn a real window on one machine (an NVIDIA
-device); `Auto` stays on the software renderer there. Releases attach
-`poopterm.exe` and `poopterm-<version>-windows-x64.zip`; run
+device); `Auto` stays on the software renderer there. Release builds use the
+GUI subsystem so launching the executable does not open a console window;
+debug builds keep the console for development. Started from a prompt with
+options that print (`--version`, `--help`, `--benchmark`, …), a release prints
+to that console (`sys::console`); the prompt does not wait for it, so pipe the
+output (`poopterm --version | more`) or use `start /wait` in scripts. New tabs start in the user's
+profile folder (`FOLDERID_Profile`) unless a saved session names another.
+Releases attach `poopterm.exe` and `poopterm-<version>-windows-x64.zip`; run
 `scripts/winget-manifest.sh VERSION ZIP` to generate the winget manifests
 for the release. What is still missing is under "Known gaps".
 

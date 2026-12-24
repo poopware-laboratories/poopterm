@@ -1,8 +1,8 @@
 //! Tests of the command line: what it accepts, how its help is laid out
 //! and colored, and the suggestions its errors make.
 use super::{
-	COLUMN, Command, Paint, Terminfo, distance, documented, error, help, parse, render, suggest,
-	unknown, version, wants_color,
+	COLUMN, Command, Paint, Terminfo, distance, documented, error, help, parse, prints, render,
+	suggest, unknown, version, wants_color,
 };
 use std::ffi::OsString;
 
@@ -31,6 +31,27 @@ fn color_needs_a_terminal_and_no_no_color_or_dumb_term() {
 	assert!(wants_color(true, set(""), None));
 	assert!(!wants_color(true, None, set("dumb")));
 	assert!(wants_color(true, None, set("dumber")));
+}
+
+#[test]
+fn everything_but_a_window_prints_where_it_was_started() {
+	for silent in [&[][..], &["--app-id=org.example"], &["--app-id", "a.b"]] {
+		assert!(!prints(&parse(args(silent))), "{silent:?}");
+	}
+	for printing in [
+		"--help",
+		"-h",
+		"--version",
+		"-V",
+		"--print-terminfo",
+		"--benchmark",
+		"--bench-corpus",
+		// A mistake is answered with an error.
+		"--no-such-option",
+	] {
+		assert!(prints(&parse(args(&[printing]))), "{printing}");
+	}
+	assert!(prints(&parse(args(&["--shell-integration", "zsh"]))));
 }
 
 #[test]

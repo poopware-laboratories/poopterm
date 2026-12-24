@@ -8,6 +8,8 @@
 //! `dl`, which has one implementation per platform too.
 #[cfg(unix)]
 pub(crate) mod command;
+#[cfg(windows)]
+pub(crate) mod console;
 #[cfg(unix)]
 pub(crate) mod dl;
 #[cfg(windows)]

@@ -148,18 +148,30 @@ pub fn cli_main() -> ExitCode {
 	// First, before code built for x86-64-v2 can run on an older CPU.
 	cpu_baseline::check();
 	allocator::purge_eagerly();
-	match run() {
+	let command = cli::parse(env::args().skip(1));
+	if cli::prints(&command) {
+		show_output();
+	}
+	match command.map_err(Into::into).and_then(run) {
 		Ok(()) => ExitCode::SUCCESS,
 		Err(error) => {
+			show_output();
 			eprint!("{}", cli::error(&error.to_string(), Paint::of(&stderr())));
 			ExitCode::FAILURE
 		}
 	}
 }
 
-fn run() -> Result<(), Box<dyn Error>> {
+/// Makes what is printed next visible at the prompt this was started from.
+/// Only Windows needs to be told: its releases are windowed programs.
+fn show_output() {
+	#[cfg(windows)]
+	sys::console::attach_to_parent();
+}
+
+fn run(command: Command) -> Result<(), Box<dyn Error>> {
 	let paint = Paint::of(&stdout());
-	match cli::parse(env::args().skip(1))? {
+	match command {
 		Command::Run { app_id } => {
 			if let Some(id) = app_id {
 				platform::set_app_id(id);

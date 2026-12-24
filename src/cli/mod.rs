@@ -92,6 +92,11 @@ pub(crate) enum Command {
 	BenchCorpus(Vec<String>),
 }
 
+/// Whether `parsed` prints rather than opens a window, as a mistake does.
+pub(crate) fn prints(parsed: &Result<Command, String>) -> bool {
+	!matches!(parsed, Ok(Command::Run { .. }))
+}
+
 /// The command `args`, without the program's name, ask for.
 pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
 	let Some(argument) = args.next() else {

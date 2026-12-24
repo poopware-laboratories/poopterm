@@ -583,6 +583,13 @@ class Macos(unittest.TestCase):
             self.assertIn(command, macos)
         self.assertIn('./target/debug/poopterm --version', step('Build and run the binary'))
 
+    def test_windows_waits_for_its_windowed_binary_and_reads_the_answer(self):
+        # PowerShell goes on at once unless something reads the output, and
+        # a release that does not start would pass.
+        run = job('windows')
+        self.assertIn('$said = ./target/release/poopterm.exe --version | Out-String\n', run)
+        self.assertIn("if ($LASTEXITCODE -ne 0 -or $said -notmatch '^poopterm \\d') { throw", run)
+
     def test_both_runs_of_the_python_suite_use_the_parallel_runner(self):
         # Both jobs wait on it: run one test after another, it took 80
         # seconds on macOS.
