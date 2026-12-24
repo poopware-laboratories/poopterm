@@ -455,10 +455,17 @@ fn creation_time(pid: u32) -> Option<u64> {
 	asked.then_some(creation)
 }
 
-/// The processes descended from `root`, given each process's (id, parent).
-/// A parent id left over from a reused process id can make a cycle; each
-/// process is visited once.
-fn descendants(processes: &[(u32, u32)], root: u32) -> Vec<u32> {
+/// The processes descended from `root`, given each process's (id, parent)
+/// and when it was created. Windows gives the ids of ended processes to new
+/// ones, so a process that outlived its parent can name a stranger as its
+/// parent. One older than its parent is such a leftover, and neither it nor
+/// what it started counts. A leftover id can also make a cycle; each process
+/// is visited once.
+fn descendants(
+	processes: &[(u32, u32)],
+	root: u32,
+	creation: impl Fn(u32) -> Option<u64>,
+) -> Vec<u32> {
 	use std::collections::{HashMap, HashSet};
 	let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
 	for &(pid, parent) in processes {
@@ -466,12 +473,14 @@ fn descendants(processes: &[(u32, u32)], root: u32) -> Vec<u32> {
 	}
 	let mut seen = HashSet::from([root]);
 	let mut found = Vec::new();
-	let mut frontier = vec![root];
-	while let Some(parent) = frontier.pop() {
+	let mut frontier = vec![(root, creation(root).unwrap_or(0))];
+	while let Some((parent, since)) = frontier.pop() {
 		for &pid in children.get(&parent).map_or(&[][..], Vec::as_slice) {
-			if seen.insert(pid) {
+			// One that cannot be asked is taken to be as old as its parent.
+			let created = creation(pid).unwrap_or(since);
+			if created >= since && seen.insert(pid) {
 				found.push(pid);
-				frontier.push(pid);
+				frontier.push((pid, created));
 			}
 		}
 	}
@@ -502,7 +511,7 @@ pub(crate) fn foreground(master: &Master) -> io::Result<i32> {
 		.process_id()
 		.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
 	let table = process_table()?;
-	let running = descendants(&table, shell);
+	let running = descendants(&table, shell, creation_time);
 	let pid = newest(&running, creation_time).unwrap_or(shell);
 	i32::try_from(pid).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
 }

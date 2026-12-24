@@ -217,21 +217,76 @@ fn a_started_child_is_registered_with_the_console() {
 #[test]
 fn descendants_follow_the_tree_through_generations() {
 	let tree = [(10, 1), (11, 1), (12, 10), (13, 12), (14, 99)];
-	let mut found = descendants(&tree, 1);
+	let born = |pid: u32| Some(u64::from(pid));
+	let mut found = descendants(&tree, 1, born);
 	found.sort_unstable();
 	assert_eq!(found, [10, 11, 12, 13]);
-	assert!(descendants(&tree, 14).is_empty());
-	assert!(descendants(&[], 1).is_empty());
+	assert!(descendants(&tree, 14, born).is_empty());
+	assert!(descendants(&[], 1, born).is_empty());
+}
+
+#[test]
+fn an_older_process_is_no_child_of_a_shell_that_got_its_parents_id() {
+	// 20 and 21 outlived a parent whose id the new shell, 1, was given.
+	// 22 was started since, but by 20 and not by the shell.
+	let tree = [(20, 1), (21, 1), (22, 20), (30, 1), (31, 30)];
+	let born = |pid: u32| match pid {
+		1 => Some(100),
+		20 => Some(40),
+		21 => Some(99),
+		22 => Some(300),
+		30 => Some(100),
+		_ => Some(200),
+	};
+	let mut found = descendants(&tree, 1, born);
+	found.sort_unstable();
+	// 30 started within the same tick as the shell, which is allowed.
+	assert_eq!(found, [30, 31]);
+	assert_eq!(newest(&found, born), Some(31));
+	// An idle shell with only leftovers has nothing running in it.
+	assert!(descendants(&tree[..3], 1, born).is_empty());
+}
+
+#[test]
+fn a_reused_id_further_down_the_tree_is_noticed_too() {
+	// 10 runs in the shell; 11 is older than 10, so not started by it.
+	let born = |pid: u32| match pid {
+		1 => Some(100),
+		10 => Some(200),
+		11 => Some(150),
+		_ => None,
+	};
+	assert_eq!(descendants(&[(10, 1), (11, 10)], 1, born), [10]);
+}
+
+#[test]
+fn processes_without_a_known_time_are_still_followed() {
+	// 10 cannot be asked, but what it started can; 12 is older than the
+	// shell, so it is a leftover all the same.
+	let born = |pid: u32| match pid {
+		1 => Some(100),
+		11 => Some(200),
+		12 => Some(50),
+		_ => None,
+	};
+	let mut found = descendants(&[(10, 1), (11, 10), (12, 10)], 1, born);
+	found.sort_unstable();
+	assert_eq!(found, [10, 11]);
+	// Without the shell's own time, every child counts, as before.
+	assert_eq!(
+		descendants(&[(12, 1)], 1, |pid| (pid == 12).then_some(50)),
+		[12]
+	);
 }
 
 #[test]
 fn a_parent_cycle_is_visited_once() {
 	// A reused process id can leave a child pointing at its own descendant.
-	let mut found = descendants(&[(2, 1), (1, 2)], 1);
+	let mut found = descendants(&[(2, 1), (1, 2)], 1, |_| Some(1));
 	found.sort_unstable();
 	assert_eq!(found, [2]);
 	// The root itself is never reported, even when it claims itself as parent.
-	assert!(descendants(&[(7, 7)], 7).is_empty());
+	assert!(descendants(&[(7, 7)], 7, |_| Some(1)).is_empty());
 }
 
 #[test]
