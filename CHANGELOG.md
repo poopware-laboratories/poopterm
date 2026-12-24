@@ -1,5 +1,17 @@
 # Changelog
 
+## 26.12.4 "Frosty Firefly" — 2026-12-24
+
+### Security
+
+- Harden the Windows port (#494).
+
+### Added
+
+- Interpolate color glyphs when growing (#491) (fonts).
+- Shape glyph runs per cell (#493) (render).
+- Run poopterm on windows (#492) (windows).
+
 ## 26.12.3 "Frosty Firefly" — 2026-12-23
 
 ### Added
