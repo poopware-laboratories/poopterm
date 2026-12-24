@@ -3,6 +3,9 @@ use std::collections::hash_map::Entry;
 
 use cache::Generations;
 
+type ShapedRun = Option<(Vec<u16>, FontStyle)>;
+type ShapeCache = Generations<Box<[u32]>, ShapedRun>;
+
 use crate::fonts::{
 	Font, FontStyle, Metrics, SMALL_TEXT_LIMIT, Styles, darken_edges,
 	fallback::{SystemFallback, has},
@@ -94,7 +97,7 @@ pub(crate) struct FontSet {
 	/// Shaped runs by style and characters: their glyph ids and the effects
 	/// still to synthesize, or `None` when shaping does not keep one glyph
 	/// per character.
-	shapes: Generations<Box<[u32]>, Option<(Vec<u16>, FontStyle)>>,
+	shapes: ShapeCache,
 	shape_key: Vec<u32>,
 	/// Glyphs chosen by a shaped run, by id and style.
 	glyphs: Generations<(u16, u32, FontStyle, FontStyle), Glyph>,

@@ -361,6 +361,7 @@ fn shape_cell(view: &GridView, cells: &[Cell], row: usize, at: usize) -> bool {
 		&& soft_glyph(view.frame, cell.ch).is_none()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_cell(
 	p: &mut impl Pen,
 	fonts: &mut FontSet,

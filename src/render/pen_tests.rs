@@ -681,9 +681,7 @@ fn jetbrains_ellipsis_spans_three_cell_clips() {
 		.collect();
 	assert_eq!(clips.len(), 3, "{clips:?}");
 	assert!(
-		clips
-			.iter()
-			.any(|clip| clip.2 - clip.0 > 3 * CELL.0 as i32),
+		clips.iter().any(|clip| clip.2 - clip.0 > 3 * CELL.0 as i32),
 		"{clips:?}"
 	);
 }
