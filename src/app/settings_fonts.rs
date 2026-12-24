@@ -20,10 +20,16 @@ pub(super) const FEATURE_CHOICES: [[u8; 4]; 12] = [
 	*b"calt", *b"liga", *b"dlig", *b"zero", *b"ss01", *b"ss02", *b"ss03", *b"ss04", *b"cv01",
 	*b"cv02", *b"cv03", *b"cv04",
 ];
-pub(super) const FEATURE_TOP: usize = 324;
+pub(super) const FEATURE_TOP: usize = 294;
 pub(super) const FEATURE_STRIDE: usize = 32;
 pub(super) const FEATURE_HEIGHT: usize = 28;
 pub(super) const FEATURE_COLUMNS: usize = 2;
+/// The weight row under the feature switches: its label, then up to nine
+/// slots for CSS weight numbers.
+pub(super) const WEIGHT_LABEL_TOP: usize = 498;
+pub(super) const WEIGHT_TOP: usize = 514;
+pub(super) const WEIGHT_HEIGHT: usize = 28;
+pub(super) const WEIGHT_SLOTS: usize = 9;
 
 /// The switches to draw for `available`, as `(static choice index, tag)`.
 pub(crate) fn feature_choices(available: &[[u8; 4]]) -> Vec<(usize, [u8; 4])> {
@@ -57,6 +63,54 @@ pub(crate) fn feature_rect(
 		column.saturating_sub(8 * scale),
 		FEATURE_HEIGHT * scale,
 	))
+}
+
+/// The weights to draw, lightest first: at most [`WEIGHT_SLOTS`].
+pub(crate) fn weight_choices(weights: &[u16]) -> Vec<u16> {
+	weights.iter().copied().take(WEIGHT_SLOTS).collect()
+}
+
+/// The rectangle of the `position`th weight button, in a page `width`
+/// physical pixels wide. The row always has [`WEIGHT_SLOTS`] places, so
+/// the hit test does not need to know how many cuts the family has.
+pub(crate) fn weight_rect(
+	position: usize,
+	width: usize,
+	scale: usize,
+) -> Option<(usize, usize, usize, usize)> {
+	if position >= WEIGHT_SLOTS {
+		return None;
+	}
+	let left = crate::app::settings_font_preview::LEFT * scale;
+	let room = width.saturating_sub((crate::app::settings_font_preview::LEFT + 24) * scale);
+	let gap = 4 * scale;
+	let each = room.saturating_sub(gap * (WEIGHT_SLOTS - 1)) / WEIGHT_SLOTS;
+	(each > 0).then(|| {
+		(
+			left + position * (each + gap),
+			WEIGHT_TOP * scale,
+			each,
+			WEIGHT_HEIGHT * scale,
+		)
+	})
+}
+
+/// The weight slot at `(x, y)`, if any. Slots past the family's weights
+/// are still reported, so a click there can be ignored.
+pub(crate) fn weight_at((x, y): (usize, usize), width: usize, scale: usize) -> Option<usize> {
+	(0..WEIGHT_SLOTS).find(|&position| {
+		weight_rect(position, width, scale)
+			.is_some_and(|(left, top, w, h)| (left..left + w).contains(&x) && (top..top + h).contains(&y))
+	})
+}
+
+/// The shown weight closest to `current`, for highlighting the cut the
+/// terminal would choose when the config asks for one a family lacks.
+pub(crate) fn selected_weight(weights: &[u16], current: u16) -> Option<u16> {
+	weights
+		.iter()
+		.copied()
+		.min_by_key(|&weight| weight.abs_diff(current))
 }
 
 /// The position of the feature switch at `(x, y)`, if any.
@@ -454,5 +508,209 @@ mod ratio_last_tests {
 	fn a_feature_position_round_trips_at_the_last_cell() {
 		let (x, y, w, h) = feature_rect(11, 760, 1).unwrap();
 		assert_eq!(feature_at((x + w / 2, y + h / 2), 760, 1), Some(11));
+	}
+}
+
+#[cfg(test)]
+mod weight_tests {
+	use super::*;
+
+	#[test]
+	fn weight_choices_keep_the_familys_order_and_fit_the_row() {
+		assert_eq!(weight_choices(&[400, 700]), [400, 700]);
+		assert_eq!(weight_choices(&[]), Vec::<u16>::new());
+		let many: Vec<u16> = (1..=12).map(|weight| weight * 50).collect();
+		let shown = weight_choices(&many);
+		assert_eq!(shown.len(), WEIGHT_SLOTS);
+		assert_eq!(shown[0], 50);
+		assert_eq!(shown[WEIGHT_SLOTS - 1], 450);
+	}
+
+	#[test]
+	fn a_weight_button_sits_below_the_features() {
+		let (x, y, w, h) = weight_rect(0, 760, 1).unwrap();
+		assert_eq!((x, y), (340, WEIGHT_TOP));
+		assert_eq!(h, WEIGHT_HEIGHT);
+		assert_eq!(w, (396 - 4 * (WEIGHT_SLOTS - 1)) / WEIGHT_SLOTS);
+		let (_, last_y, ..) = weight_rect(WEIGHT_SLOTS - 1, 760, 1).unwrap();
+		assert_eq!(last_y, y);
+		let (_, _, _, feature_h) = feature_rect(11, 760, 1).unwrap();
+		assert!(y >= FEATURE_TOP + 5 * FEATURE_STRIDE + feature_h);
+	}
+
+	#[test]
+	fn the_weight_row_scales_and_stays_inside_the_page() {
+		for scale in [1, 2, 3] {
+			let width = 760 * scale;
+			let mut right = 0;
+			for position in 0..WEIGHT_SLOTS {
+				let (x, y, w, h) = weight_rect(position, width, scale).unwrap();
+				assert_eq!(y, WEIGHT_TOP * scale);
+				assert_eq!(h, WEIGHT_HEIGHT * scale);
+				assert!(x >= right, "overlap at {position}");
+				right = x + w;
+			}
+			assert!(right <= width.saturating_sub(20 * scale));
+			assert_eq!(weight_rect(WEIGHT_SLOTS, width, scale), None);
+		}
+	}
+
+	#[test]
+	fn every_weight_slot_is_the_one_a_click_finds() {
+		for scale in [1, 2] {
+			for position in 0..WEIGHT_SLOTS {
+				let (x, y, w, h) = weight_rect(position, 760 * scale, scale).unwrap();
+				assert_eq!(
+					weight_at((x + w / 2, y + h / 2), 760 * scale, scale),
+					Some(position)
+				);
+				assert_eq!(weight_at((x, y), 760 * scale, scale), Some(position));
+			}
+			assert_eq!(
+				weight_at((339 * scale, WEIGHT_TOP * scale), 760 * scale, scale),
+				None
+			);
+			assert_eq!(
+				weight_at((340 * scale, WEIGHT_TOP * scale - 1), 760 * scale, scale),
+				None
+			);
+		}
+	}
+
+	#[test]
+	fn the_weight_hit_test_ignores_the_gaps_and_the_end() {
+		let (x, y, w, h) = weight_rect(0, 760, 1).unwrap();
+		assert_eq!(weight_at((x + w, y + h / 2), 760, 1), None, "the gap");
+		assert_eq!(weight_at((x + w / 2, y + h), 760, 1), None, "below");
+		assert_eq!(weight_at((x, y + h), 760, 1), None, "below");
+		assert_eq!(weight_at((759, y + h / 2), 760, 1), None, "past the row");
+	}
+
+	#[test]
+	fn a_narrow_weight_row_is_empty_rather_than_negative() {
+		for width in [0, 100, 200, 340, 364, 380, 400] {
+			for position in 0..WEIGHT_SLOTS {
+				if let Some((x, _, w, _)) = weight_rect(position, width, 1) {
+					assert!(x + w <= width, "{width} at {position}");
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn the_selected_weight_is_the_closest_cut_lightest_on_a_tie() {
+		assert_eq!(selected_weight(&[400, 700], 400), Some(400));
+		assert_eq!(selected_weight(&[400, 700], 650), Some(700));
+		assert_eq!(selected_weight(&[400, 700], 550), Some(400));
+		assert_eq!(selected_weight(&[300, 500], 400), Some(300));
+		assert_eq!(selected_weight(&[], 400), None);
+	}
+
+	#[test]
+	fn the_weight_row_clears_the_footer_at_the_smallest_window() {
+		let (width, height) = crate::app::settings_view::MIN_SIZE;
+		let (_, y, _, h) = weight_rect(0, width, 1).unwrap();
+		assert!(y + h <= height - 52, "the footer starts at 548");
+	}
+	#[test]
+	fn the_weight_row_fits_the_supported_window_sizes() {
+		for (width, height) in [crate::app::settings_view::MIN_SIZE, (760, 640), (1000, 800)] {
+			for scale in [1, 2, 3] {
+				let width = width * scale;
+				let height = height * scale;
+				for position in 0..WEIGHT_SLOTS {
+					let (x, y, w, h) = weight_rect(position, width, scale).unwrap();
+					assert!(x >= 340 * scale, "{width}x{height} at {position}");
+					assert!(x + w <= width.saturating_sub(20 * scale));
+					assert!(y + h <= height - 52 * scale, "the footer");
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn the_weight_row_is_clear_of_the_family_list_and_features() {
+		let (x, y, _, _) = weight_rect(0, 760, 1).unwrap();
+		assert!(x >= crate::app::settings_view::FONT_LIST_RIGHT);
+		let (_, _, _, feature_height) = feature_rect(11, 760, 1).unwrap();
+		let feature_bottom = FEATURE_TOP + 5 * FEATURE_STRIDE + feature_height;
+		assert!(y > feature_bottom, "the weight row overlaps the sixth row");
+	}
+
+	#[test]
+	fn weight_slots_have_room_for_a_three_digit_label_at_the_minimum_size() {
+		let width = crate::app::settings_view::MIN_SIZE.0;
+		for position in 0..WEIGHT_SLOTS {
+			let (_, _, w, _) = weight_rect(position, width, 1).unwrap();
+			assert!(w >= 26, "slot {position} is {w} pixels wide");
+		}
+	}
+
+	#[test]
+	fn weight_slots_are_evenly_spaced_and_never_overlap_at_scale_three() {
+		let width = 760 * 3;
+		let mut previous = 0;
+		for position in 0..WEIGHT_SLOTS {
+			let (x, _, w, _) = weight_rect(position, width, 3).unwrap();
+			assert!(x >= previous);
+			previous = x + w;
+		}
+	}
+
+	#[test]
+	fn the_weight_hit_test_uses_each_slots_own_bounds() {
+		for scale in [1, 2, 3] {
+			let width = 760 * scale;
+			for position in 0..WEIGHT_SLOTS {
+				let (x, y, w, h) = weight_rect(position, width, scale).unwrap();
+				assert_eq!(weight_at((x, y), width, scale), Some(position));
+				assert_eq!(
+					weight_at((x + w - 1, y + h - 1), width, scale),
+					Some(position)
+				);
+				assert_eq!(weight_at((x, y + h), width, scale), None);
+				assert_eq!(weight_at((x + w, y), width, scale), None);
+			}
+		}
+	}
+
+	#[test]
+	fn a_narrow_page_has_no_weight_hit_targets() {
+		for width in [0, 100, 200, 300, 340, 364, 380] {
+			assert_eq!(weight_at((width, WEIGHT_TOP), width, 1), None);
+		}
+	}
+
+	#[test]
+	fn the_weight_label_sits_on_the_same_left_edge_as_the_buttons() {
+		let (x, y, _, h) = weight_rect(0, 760, 1).unwrap();
+		assert_eq!(x, crate::app::settings_font_preview::LEFT);
+		assert_eq!(y, WEIGHT_TOP);
+		assert!(WEIGHT_LABEL_TOP < y);
+		assert_eq!(h, WEIGHT_HEIGHT);
+	}
+
+	#[test]
+	fn the_closest_weight_prefers_an_exact_match() {
+		for weights in [vec![100, 400, 700, 900], vec![300, 600], vec![400]] {
+			for &weight in &weights {
+				assert_eq!(selected_weight(&weights, weight), Some(weight));
+			}
+		}
+	}
+
+	#[test]
+	fn the_closest_weight_handles_extremes_without_overflow() {
+		assert_eq!(selected_weight(&[1, 1000], 0), Some(1));
+		assert_eq!(selected_weight(&[1, 1000], 1001), Some(1000));
+		assert_eq!(selected_weight(&[1, 1000], u16::MAX), Some(1000));
+	}
+
+	#[test]
+	fn weight_choices_preserve_the_database_order() {
+		let weights = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
+		let shown = weight_choices(&weights);
+		assert_eq!(shown, [100, 200, 300, 400, 500, 600, 700, 800, 900]);
+		assert_eq!(weight_choices(&[400])[0], 400);
 	}
 }

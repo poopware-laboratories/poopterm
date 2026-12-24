@@ -130,23 +130,65 @@ pub(crate) struct Styles {
 	pub bold_italic: Option<Font>,
 }
 
+/// The weight used when the config names none, and when a family has no
+/// real cut to choose from.
+pub(crate) const DEFAULT_WEIGHT: u16 = 400;
+
 pub(crate) fn load_fonts() -> (Font, Vec<Font>, Styles) {
-	load_fonts_source(font_source(
+	let source = font_source(
 		env::var("POOPTERM_FONT").ok(),
 		read_config_value("font_path"),
 		read_config_value("font_family"),
-	))
+	);
+	load_fonts_source(source, configured_weight())
 }
 
 /// The fonts for `family`, ignoring `font_path` and `POOPTERM_FONT`: for the
 /// Settings preview of a family that is not saved yet. An empty family is
 /// the bundled font.
+#[cfg(test)]
 pub(crate) fn load_fonts_for(family: &str) -> (Font, Vec<Font>, Styles) {
-	let family = family.trim();
-	load_fonts_source((!family.is_empty()).then(|| FontSource::Family(family.to_owned())))
+	load_fonts_for_weight(family, DEFAULT_WEIGHT)
 }
 
-fn load_fonts_source(source: Option<FontSource>) -> (Font, Vec<Font>, Styles) {
+/// [`load_fonts_for`] with a regular weight: the Settings preview shows the
+/// weight being chosen before it is saved.
+pub(crate) fn load_fonts_for_weight(family: &str, weight: u16) -> (Font, Vec<Font>, Styles) {
+	let family = family.trim();
+	load_fonts_source(
+		(!family.is_empty()).then(|| FontSource::Family(family.to_owned())),
+		weight,
+	)
+}
+
+/// The regular weight from `font_weight`, or the default when it is absent
+/// or not a number in CSS's 1–1000 range.
+pub(crate) fn configured_weight() -> u16 {
+	parse_weight(read_config_value("font_weight").as_deref())
+}
+
+pub(crate) fn parse_weight(value: Option<&str>) -> u16 {
+	value
+		.and_then(|value| value.trim().parse::<u16>().ok())
+		.map_or(DEFAULT_WEIGHT, |weight| weight.clamp(1, 1000))
+}
+
+/// The real upright weights `family` has, lightest first, for the Settings
+/// page. The bundled font, and a family that is not installed, offer the
+/// default weight.
+pub(crate) fn weights_for(family: &str) -> Vec<u16> {
+	let family = family.trim();
+	if family.is_empty() {
+		return vec![DEFAULT_WEIGHT];
+	}
+	let mut weights = system_fonts().weights(family);
+	if weights.is_empty() {
+		weights.push(DEFAULT_WEIGHT);
+	}
+	weights
+}
+
+fn load_fonts_source(source: Option<FontSource>, weight: u16) -> (Font, Vec<Font>, Styles) {
 	let db = system_fonts();
 	let primary_name = source.as_ref().map(source_name);
 	let family = source.as_ref().and_then(|source| match source {
@@ -155,11 +197,11 @@ fn load_fonts_source(source: Option<FontSource>) -> (Font, Vec<Font>, Styles) {
 	});
 	let bundled = || Font::from_bytes(BUNDLED, 0).expect("bundled font is valid");
 	let mut styles = Styles::default();
-	let (font, mut fallback_fonts) = match source.and_then(|source| locate(source, &db)) {
+	let (font, mut fallback_fonts) = match source.and_then(|source| locate(source, &db, weight)) {
 		Some((path, index)) => match load_font(&path, index) {
 			Ok(font) => {
 				if let Some(family) = family.as_deref() {
-					styles = load_styles(family, &db, &path, index);
+					styles = load_styles_at(family, &db, &path, index, weight);
 				}
 				// The bundled face is the last resort, and named as such.
 				let name = primary_name.unwrap_or_else(|| "Bundled".into());
@@ -191,7 +233,20 @@ fn load_fonts_source(source: Option<FontSource>) -> (Font, Vec<Font>, Styles) {
 /// The primary family's real bold and italic faces, when the database has
 /// them: a missing or unreadable cut stays `None`, for the renderer to
 /// synthesize.
+#[cfg(test)]
 fn load_styles(family: &str, db: &db::Cache, path: &Path, index: u32) -> Styles {
+	load_styles_at(family, db, path, index, DEFAULT_WEIGHT)
+}
+
+/// [`load_styles`] for a chosen regular weight: the bold cut is the next
+/// heavier one, so choosing a heavier regular does not make bold the same
+/// face.
+fn load_styles_at(family: &str, db: &db::Cache, path: &Path, index: u32, weight: u16) -> Styles {
+	let bold = if weight < 600 {
+		700
+	} else {
+		weight.saturating_add(100).min(1000)
+	};
 	let load = |weight, italic| {
 		let (style_path, style_index) = db.find_styled(family, weight, italic)?;
 		if style_path == path && style_index == index {
@@ -205,9 +260,9 @@ fn load_styles(family: &str, db: &db::Cache, path: &Path, index: u32) -> Styles 
 		})
 	};
 	Styles {
-		bold: load(700, false),
-		italic: load(400, true),
-		bold_italic: load(700, true),
+		bold: load(bold, false),
+		italic: load(weight, true),
+		bold_italic: load(bold, true),
 	}
 }
 
@@ -260,12 +315,12 @@ fn font_source(
 
 /// The file and collection index of a font source; a family missing from
 /// the database is reported and falls back to the bundled font.
-fn locate(source: FontSource, db: &db::Cache) -> Option<(PathBuf, u32)> {
+fn locate(source: FontSource, db: &db::Cache, weight: u16) -> Option<(PathBuf, u32)> {
 	match source {
 		FontSource::File(path) => Some((path, 0)),
 		FontSource::Family(family) => {
 			let found = db
-				.find(&family, 400, false)
+				.find(&family, weight, false)
 				.map(|(path, index)| (path.to_owned(), index));
 			if found.is_none() {
 				crate::warnings::warning!("no installed font family {family:?}; using bundled font");
@@ -434,7 +489,7 @@ mod tests {
 		// Whether it exists is only known when it is loaded.
 		let path = PathBuf::from("/nowhere/Mono.ttf");
 		assert_eq!(
-			locate(FontSource::File(path.clone()), &db::Cache::default()),
+			locate(FontSource::File(path.clone()), &db::Cache::default(), 400),
 			Some((path, 0))
 		);
 	}
@@ -467,6 +522,16 @@ mod tests {
 			files: files.collect(),
 			..db::Cache::default()
 		}
+	}
+
+	#[test]
+	fn a_family_is_located_at_the_chosen_weight() {
+		let db = installed(&["Mono:400", "Mono:700", "Mono:800"]);
+		let locate =
+			|weight| locate(FontSource::Family("Mono".into()), &db, weight).map(|(path, _)| path);
+		assert_eq!(locate(400), Some("/Mono:400.ttf".into()));
+		assert_eq!(locate(700), Some("/Mono:700.ttf".into()));
+		assert_eq!(locate(750), Some("/Mono:800.ttf".into()), "ties go heavier");
 	}
 
 	#[test]
@@ -915,6 +980,56 @@ mod style_tests {
 	}
 
 	#[test]
+	fn a_heavier_regular_makes_bold_the_next_cut_up() {
+		let dir = scratch("weights");
+		let regular = dir.join("regular.ttf");
+		let mid = dir.join("mid.ttf");
+		let heavy = dir.join("heavy.ttf");
+		let italic = dir.join("italic.ttf");
+		let bold_italic = dir.join("bold-italic.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 400, false)]),
+				file(&mid, vec![face(0, "Mono Medium", 700, false)]),
+				file(&heavy, vec![face(0, "Mono Heavy", 800, false)]),
+				file(&italic, vec![face(0, "Mono Italic", 700, true)]),
+				file(&bold_italic, vec![face(0, "Mono Heavy Italic", 800, true)]),
+			],
+		};
+		let styles = load_styles_at("Mono", &cache, &mid, 0, 700);
+		assert_eq!(styles.bold.unwrap().name(), Some("Mono Heavy"));
+		assert_eq!(styles.italic.unwrap().name(), Some("Mono Italic"));
+		assert_eq!(
+			styles.bold_italic.unwrap().name(),
+			Some("Mono Heavy Italic")
+		);
+		// At the heaviest weight there is no next cut: bold is synthesized.
+		let styles = load_styles_at("Mono", &cache, &heavy, 0, 800);
+		assert!(styles.bold.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn configured_weights_are_css_range_or_the_default() {
+		assert_eq!(parse_weight(None), DEFAULT_WEIGHT);
+		assert_eq!(parse_weight(Some(" 700 ")), 700);
+		assert_eq!(parse_weight(Some("1")), 1);
+		assert_eq!(parse_weight(Some("1000")), 1000);
+		assert_eq!(parse_weight(Some("0")), 1);
+		assert_eq!(parse_weight(Some("2000")), 1000);
+		assert_eq!(parse_weight(Some("bold")), DEFAULT_WEIGHT);
+		assert_eq!(parse_weight(Some("")), DEFAULT_WEIGHT);
+	}
+
+	#[test]
+	fn the_bundled_font_offers_its_default_weight() {
+		assert_eq!(weights_for(""), [DEFAULT_WEIGHT]);
+		assert_eq!(weights_for("  "), [DEFAULT_WEIGHT]);
+	}
+
+	#[test]
 	fn an_unreadable_style_face_is_left_to_the_synth() {
 		let dir = scratch("unreadable");
 		let regular = dir.join("regular.ttf");
@@ -970,6 +1085,81 @@ mod style_tests {
 		};
 		let styles = load_styles("Mono", &cache, &regular, 0);
 		assert!(styles.bold.is_none() && styles.bold_italic.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+	#[test]
+	fn a_weighted_family_preview_without_the_family_uses_bundled() {
+		let (font, _fallbacks, styles) = load_fonts_for_weight("No Such Weight Family", 700);
+		assert_eq!(font.name(), Some("Bundled"));
+		assert!(styles.bold.is_none() && styles.italic.is_none() && styles.bold_italic.is_none());
+	}
+
+	#[test]
+	fn a_missing_family_offers_the_default_weight() {
+		assert_eq!(weights_for("No Such Weight Family"), [DEFAULT_WEIGHT]);
+	}
+
+	#[test]
+	fn weight_parsing_rejects_negative_and_blank_values() {
+		for value in [None, Some(""), Some("   "), Some("-1"), Some("heavy")] {
+			assert_eq!(parse_weight(value), DEFAULT_WEIGHT, "{value:?}");
+		}
+	}
+
+	#[test]
+	fn a_weight_below_six_hundred_asks_for_a_real_bold_cut() {
+		let dir = scratch("light-styles");
+		let regular = dir.join("regular.ttf");
+		let bold = dir.join("bold.ttf");
+		let italic = dir.join("italic.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 300, false)]),
+				file(&bold, vec![face(0, "Mono Bold", 700, false)]),
+				file(&italic, vec![face(0, "Mono Italic", 300, true)]),
+			],
+		};
+		let styles = load_styles_at("Mono", &cache, &regular, 0, 300);
+		assert_eq!(styles.bold.unwrap().name(), Some("Mono Bold"));
+		assert_eq!(styles.italic.unwrap().name(), Some("Mono Italic"));
+		assert!(styles.bold_italic.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn the_heaviest_cut_has_no_bolder_style_face() {
+		let dir = scratch("heaviest");
+		let regular = dir.join("black.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![file(&regular, vec![face(0, "Mono Black", 900, false)])],
+		};
+		let styles = load_styles_at("Mono", &cache, &regular, 0, 900);
+		assert!(styles.bold.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn bold_italic_at_a_chosen_weight_uses_the_bold_cut_too() {
+		let dir = scratch("weight-bi");
+		let heavy = dir.join("heavy.ttf");
+		let heavy_italic = dir.join("heavy-italic.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&heavy, vec![face(0, "Mono Heavy", 700, false)]),
+				file(&heavy_italic, vec![face(0, "Mono Heavy Italic", 800, true)]),
+			],
+		};
+		let styles = load_styles_at("Mono", &cache, &heavy, 0, 700);
+		assert_eq!(
+			styles.bold_italic.unwrap().name(),
+			Some("Mono Heavy Italic")
+		);
 		fs::remove_dir_all(dir).unwrap();
 	}
 }

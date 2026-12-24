@@ -6,7 +6,10 @@ use super::{
 	settings_diagnostics::compose_diagnostics,
 	settings_focus::{draw_ring, focus_order},
 	settings_font_preview::rect as preview_rect,
-	settings_fonts::{FEATURE_COLUMNS, FEATURE_STRIDE, FEATURE_TOP, feature_choices, feature_rect},
+	settings_fonts::{
+		FEATURE_COLUMNS, FEATURE_STRIDE, FEATURE_TOP, WEIGHT_LABEL_TOP, WEIGHT_TOP, feature_choices,
+		feature_rect, selected_weight, weight_choices, weight_rect,
+	},
 	settings_hit::{SettingsPage, font_list_rows},
 	settings_nav::{NAV_WIDTH, compose_nav},
 	settings_pen::{Pen, blur_switch_rect},
@@ -371,15 +374,21 @@ impl App {
 						(1, 1),
 					);
 				}
-				pen.text(p, px, 300, "Features", 0.78);
+				pen.text(p, px, 270, "Features", 0.78);
 				let available = self
 					.font_preview
 					.as_ref()
 					.map(|preview| preview.available.as_slice())
 					.unwrap_or(&[]);
 				let choices = feature_choices(available);
+				let note = "More in config.toml";
+				let note_width = pen.width(note, 0.62);
+				if available.len() > choices.len() && pw > note_width {
+					let muted = chrome_colors(&self.theme).muted;
+					pen.tinted(p, px + pw - note_width, 272, note, 0.62, muted);
+				}
 				if choices.is_empty() {
-					pen.text(p, px, 320, "No optional features in this font.", 0.7);
+					pen.text(p, px, 292, "No optional features in this font.", 0.7);
 				} else {
 					let accent = crate::ui::contrast::tab_text_colors(&self.theme).1;
 					for (shown, (_, tag)) in choices.iter().enumerate() {
@@ -397,8 +406,26 @@ impl App {
 						let y = FEATURE_TOP + (shown / FEATURE_COLUMNS) * FEATURE_STRIDE + 6;
 						pen.tinted(p, rect.0 + 8 * scale, y, &label, 0.72, color);
 					}
-					if available.len() > choices.len() {
-						pen.text(p, px, 560, "More features in config.toml.", 0.68);
+				}
+				let weights = self
+					.font_preview
+					.as_ref()
+					.map(|preview| weight_choices(&preview.weights))
+					.unwrap_or_default();
+				if !weights.is_empty() {
+					pen.text(p, px, WEIGHT_LABEL_TOP, "Weight", 0.78);
+					let selected = selected_weight(&weights, editor.font_weight);
+					let accent = crate::ui::contrast::tab_text_colors(&self.theme).1;
+					for (index, &weight) in weights.iter().enumerate() {
+						let Some(rect) = weight_rect(index, p.width, scale) else {
+							break;
+						};
+						let lit = selected == Some(weight);
+						p.button(rect, style, lit || hovered(rect.0, rect.1, rect.2, rect.3));
+						let label = weight.to_string();
+						let color = if lit { accent } else { self.theme.fg };
+						let text_x = rect.0 + rect.2.saturating_sub(pen.width(&label, 0.68)) / 2;
+						pen.tinted(p, text_x, WEIGHT_TOP + 6, &label, 0.68, color);
 					}
 				}
 			}

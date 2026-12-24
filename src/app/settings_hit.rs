@@ -3,7 +3,7 @@
 use super::settings_fonts::{FEATURE_STRIDE, FEATURE_TOP};
 use super::{
 	settings_diagnostics::diagnostics_target,
-	settings_fonts::feature_at,
+	settings_fonts::{feature_at, weight_at},
 	settings_pen::{blur_switch_rect, hit_around, segment_at, switch_hit},
 	settings_view::*,
 };
@@ -55,6 +55,8 @@ pub(super) enum SettingsTarget {
 	/// A feature switch beside the font preview, by index in
 	/// [`FEATURE_CHOICES`].
 	FontFeature(usize),
+	/// A weight button, by slot; slots past the family's weights do nothing.
+	FontWeight(usize),
 	/// A stepper button: the row constant and -1 or +1.
 	Step(usize, isize),
 	/// A theme arrow: -1 or +1.
@@ -115,6 +117,9 @@ pub(super) fn settings_target(
 			}
 			if let Some(index) = feature_at((x, y), width, s) {
 				return Some(SettingsTarget::FontFeature(index));
+			}
+			if let Some(index) = weight_at((x, y), width, s) {
+				return Some(SettingsTarget::FontWeight(index));
 			}
 		}
 		let rows: &[(usize, SettingsTarget)] = match page {
@@ -662,7 +667,7 @@ mod extra_tests {
 		assert_eq!(target(330, FEATURE_TOP), None, "between the columns");
 		assert_eq!(
 			target(200, FEATURE_TOP),
-			Some(SettingsTarget::FontRow(5)),
+			Some(SettingsTarget::FontRow(4)),
 			"the list owns its column at every row"
 		);
 	}
@@ -672,7 +677,9 @@ mod extra_tests {
 mod extra_more_tests {
 	use super::*;
 	use crate::app::settings_font_preview::LEFT as PREVIEW_LEFT;
-	use crate::app::settings_fonts::{FEATURE_STRIDE, FEATURE_TOP, feature_rect};
+	use crate::app::settings_fonts::{
+		FEATURE_STRIDE, FEATURE_TOP, WEIGHT_SLOTS, WEIGHT_TOP, feature_rect, weight_rect,
+	};
 
 	const SIZE: (usize, usize) = (760, 640);
 
@@ -707,6 +714,45 @@ mod extra_more_tests {
 	}
 
 	#[test]
+	fn every_weight_slot_is_a_click_target_at_both_scales() {
+		for scale in [1, 2] {
+			for position in 0..WEIGHT_SLOTS {
+				let (x, y, w, h) = weight_rect(position, SIZE.0 * scale, scale).unwrap();
+				assert_eq!(
+					settings_target(
+						(x + w / 2, y + h / 2),
+						(SIZE.0 * scale, SIZE.1 * scale),
+						scale,
+						SettingsPage::Fonts
+					),
+					Some(SettingsTarget::FontWeight(position))
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn the_weight_row_does_not_steal_features_or_the_family_list() {
+		assert_eq!(
+			settings_target((PREVIEW_LEFT, WEIGHT_TOP - 1), SIZE, 1, SettingsPage::Fonts),
+			None
+		);
+		assert!(matches!(
+			settings_target((200, WEIGHT_TOP), SIZE, 1, SettingsPage::Fonts),
+			Some(SettingsTarget::FontRow(_))
+		));
+		assert_eq!(
+			settings_target(
+				(PREVIEW_LEFT, WEIGHT_TOP + 40),
+				SIZE,
+				1,
+				SettingsPage::Fonts
+			),
+			None
+		);
+	}
+
+	#[test]
 	fn the_feature_area_starts_at_the_preview_column() {
 		assert_eq!(
 			settings_target(
@@ -730,5 +776,100 @@ mod extra_more_tests {
 			settings_target((x + w / 2, y + h / 2), (1520, 1280), 2, SettingsPage::Fonts),
 			Some(SettingsTarget::FontFeature(5))
 		);
+	}
+
+	#[test]
+	fn the_weight_row_works_at_the_minimum_window_and_scale_three() {
+		let (width, height) = crate::app::settings_view::MIN_SIZE;
+		for scale in [1, 2, 3] {
+			for position in 0..WEIGHT_SLOTS {
+				let (x, y, w, h) = weight_rect(position, width * scale, scale).unwrap();
+				assert_eq!(
+					settings_target(
+						(x + w / 2, y + h / 2),
+						(width * scale, height * scale),
+						scale,
+						SettingsPage::Fonts
+					),
+					Some(SettingsTarget::FontWeight(position))
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn a_click_in_a_weight_gap_between_buttons_reaches_nothing() {
+		for position in 0..WEIGHT_SLOTS - 1 {
+			let (x, y, w, h) = weight_rect(position, 760, 1).unwrap();
+			let gap = x + w;
+			assert_eq!(
+				settings_target((gap, y + h / 2), SIZE, 1, SettingsPage::Fonts),
+				None,
+				"gap after {position}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_click_above_or_below_the_weight_row_reaches_nothing() {
+		let (x, y, _w, _h) = weight_rect(0, 760, 1).unwrap();
+		assert_eq!(
+			settings_target((x, y - 1), SIZE, 1, SettingsPage::Fonts),
+			None
+		);
+		assert_eq!(
+			settings_target((x, WEIGHT_TOP + 40), SIZE, 1, SettingsPage::Fonts),
+			None
+		);
+	}
+
+	#[test]
+	fn the_weight_row_is_only_on_the_fonts_page() {
+		for page in [
+			SettingsPage::Main,
+			SettingsPage::Layout,
+			SettingsPage::Shortcuts,
+			SettingsPage::Panes,
+			SettingsPage::Clipboard,
+			SettingsPage::About,
+			SettingsPage::Diagnostics,
+		] {
+			assert!(
+				!matches!(
+					settings_target((PREVIEW_LEFT, WEIGHT_TOP), SIZE, 1, page),
+					Some(SettingsTarget::FontWeight(_))
+				),
+				"{page:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn the_weight_row_does_not_hide_the_save_button() {
+		let (save_x, save_y, save_w, save_h) = crate::app::settings_pen::footer_rect(SIZE, 120, 1);
+		assert!(save_y > WEIGHT_TOP + 28);
+		assert_eq!(
+			settings_target(
+				(save_x + save_w / 2, save_y + save_h / 2),
+				SIZE,
+				1,
+				SettingsPage::Fonts
+			),
+			Some(SettingsTarget::Save)
+		);
+	}
+
+	#[test]
+	fn every_weight_row_target_is_a_weight_not_a_feature() {
+		for position in 0..WEIGHT_SLOTS {
+			let (x, y, w, h) = weight_rect(position, 760, 1).unwrap();
+			assert!(
+				!matches!(
+					settings_target((x + w / 2, y + h / 2), SIZE, 1, SettingsPage::Fonts),
+					Some(SettingsTarget::FontFeature(_))
+				),
+				"{position}"
+			);
+		}
 	}
 }

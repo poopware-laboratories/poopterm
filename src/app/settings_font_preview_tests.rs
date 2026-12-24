@@ -55,16 +55,16 @@ fn the_key_changes_when_the_family_or_features_change() {
 #[test]
 fn the_preview_sits_beside_the_family_list() {
 	let (x, y, w, h) = rect(760, 1);
-	assert_eq!((x, y, h), (340, 104, 180));
+	assert_eq!((x, y, h), (340, 104, 150));
 	assert_eq!(w, 760 - 364);
 	let (x, y, w, h) = rect(1520, 2);
-	assert_eq!((x, y, w, h), (680, 208, 792, 360));
+	assert_eq!((x, y, w, h), (680, 208, 792, 300));
 }
 
 #[test]
 fn every_size_in_the_range_renders_or_refuses_cleanly() {
 	for width in [0, 1, 8, 32, 320, 760] {
-		for height in [0, 1, 8, 32, 180, 640] {
+		for height in [0, 1, 8, 32, 150, 640] {
 			let preview = render("", &features::DEFAULT, theme(), 16.0, (width, height));
 			assert_eq!(
 				preview.is_some(),
@@ -143,6 +143,9 @@ fn every_key_field_takes_part_in_equality() {
 	changed.features = vec![*b"zero"];
 	assert_ne!(base, changed);
 	let mut changed = base.clone();
+	changed.weight = 700;
+	assert_ne!(base, changed);
+	let mut changed = base.clone();
 	changed.width = 201;
 	assert_ne!(base, changed);
 	let mut changed = base.clone();
@@ -157,6 +160,51 @@ fn every_key_field_takes_part_in_equality() {
 	let mut changed = base.clone();
 	changed.fg ^= 1;
 	assert_ne!(base, changed);
+}
+
+#[test]
+fn the_default_render_is_the_default_weight() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (200, 80)).unwrap();
+	assert_eq!(preview.key.weight, crate::fonts::DEFAULT_WEIGHT);
+}
+
+#[test]
+fn the_chosen_weight_is_part_of_the_key() {
+	let one = render_weight("", &features::DEFAULT, 400, theme(), 16.0, (200, 80)).unwrap();
+	let two = render_weight("", &features::DEFAULT, 700, theme(), 16.0, (200, 80)).unwrap();
+	assert_eq!(one.key.weight, 400);
+	assert_eq!(two.key.weight, 700);
+	assert_ne!(one.key, two.key);
+}
+
+#[test]
+fn the_bundled_family_offers_its_one_weight() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (200, 80)).unwrap();
+	assert_eq!(preview.weights, [crate::fonts::DEFAULT_WEIGHT]);
+	assert_eq!(
+		crate::app::settings_fonts::selected_weight(&preview.weights, 700),
+		Some(crate::fonts::DEFAULT_WEIGHT)
+	);
+}
+
+#[test]
+fn a_missing_family_still_offers_a_weight_to_draw() {
+	let preview = render(
+		"Poopterm Missing Weight Family",
+		&features::DEFAULT,
+		theme(),
+		16.0,
+		(200, 80),
+	)
+	.unwrap();
+	assert_eq!(preview.weights, [crate::fonts::DEFAULT_WEIGHT]);
+}
+
+#[test]
+fn a_preview_weight_outside_the_family_still_has_a_picture() {
+	let preview = render_weight("", &features::DEFAULT, 900, theme(), 16.0, (300, 100)).unwrap();
+	assert_eq!(preview.key.weight, 900);
+	assert_eq!((preview.bitmap.width, preview.bitmap.height), (300, 100));
 }
 
 #[test]
@@ -178,10 +226,10 @@ fn a_zero_font_size_has_no_cell_to_draw() {
 
 #[test]
 fn the_rect_cannot_overflow_narrow_pages() {
-	assert_eq!(rect(0, 1), (340, 104, 0, 180));
-	assert_eq!(rect(363, 1), (340, 104, 0, 180));
-	assert_eq!(rect(364, 1), (340, 104, 0, 180));
-	assert_eq!(rect(365, 1), (340, 104, 1, 180));
+	assert_eq!(rect(0, 1), (340, 104, 0, 150));
+	assert_eq!(rect(363, 1), (340, 104, 0, 150));
+	assert_eq!(rect(364, 1), (340, 104, 0, 150));
+	assert_eq!(rect(365, 1), (340, 104, 1, 150));
 }
 
 #[test]
@@ -393,4 +441,126 @@ fn a_preview_with_a_feature_choice_keeps_the_choice_in_its_key() {
 	let preview = render("", &[*b"calt", *b"cv04"], theme(), 16.0, (200, 80)).unwrap();
 	assert_eq!(preview.key.features, [*b"calt", *b"cv04"]);
 	assert!(preview.key.features.iter().all(|tag| tag.len() == 4));
+}
+
+#[test]
+fn the_preview_leaves_room_for_the_feature_and_weight_rows() {
+	use crate::app::settings_fonts::{FEATURE_HEIGHT, FEATURE_STRIDE, FEATURE_TOP, WEIGHT_TOP};
+	let (_, top, _, height) = rect(760, 1);
+	let bottom = top + height;
+	assert_eq!(bottom, 254, "the reduced preview ends at 254");
+	assert!(bottom < FEATURE_TOP, "the features start below the preview");
+	let last_feature = FEATURE_TOP + 5 * FEATURE_STRIDE + FEATURE_HEIGHT;
+	assert!(
+		last_feature <= WEIGHT_TOP,
+		"the weight row starts after them"
+	);
+}
+
+#[test]
+fn the_preview_weights_are_sorted_unique_css_weights() {
+	for family in ["", "Poopterm Missing Weight Family"] {
+		let preview = render(family, &features::DEFAULT, theme(), 16.0, (200, 80)).unwrap();
+		let mut sorted = preview.weights.clone();
+		sorted.sort_unstable();
+		sorted.dedup();
+		assert_eq!(preview.weights, sorted, "{family:?}");
+		assert!(
+			preview
+				.weights
+				.iter()
+				.all(|&weight| (1..=1000).contains(&weight)),
+			"{family:?}"
+		);
+	}
+}
+
+#[test]
+fn a_weight_preview_keeps_its_features_theme_and_size() {
+	let theme = Theme::from_kind(ThemeKind::Dracula);
+	let preview = render_weight("", &[*b"zero", *b"ss01"], 700, theme, 18.0, (340, 120)).unwrap();
+	assert_eq!(preview.key.features, [*b"zero", *b"ss01"]);
+	assert_eq!(preview.key.theme, ThemeKind::Dracula);
+	assert_eq!(preview.key.weight, 700);
+	assert_eq!(preview.key.px_bits, 18.0f32.to_bits());
+	assert_eq!((preview.bitmap.width, preview.bitmap.height), (340, 120));
+}
+
+#[test]
+fn the_weight_key_stores_the_requested_value() {
+	let weights = [400, 700];
+	let preview =
+		render_weight("", &features::DEFAULT, weights[0], theme(), 16.0, (200, 80)).unwrap();
+	assert_eq!(preview.key.weight, weights[0]);
+	assert_eq!(preview.weights, [crate::fonts::DEFAULT_WEIGHT]);
+}
+
+#[test]
+fn a_zero_sized_weight_preview_is_absent() {
+	assert!(render_weight("", &features::DEFAULT, 700, theme(), 16.0, (0, 40)).is_none());
+	assert!(render_weight("", &features::DEFAULT, 700, theme(), 16.0, (40, 0)).is_none());
+}
+
+#[test]
+fn extreme_weights_still_produce_a_preview() {
+	for weight in [1, 1000] {
+		let preview = render_weight("", &features::DEFAULT, weight, theme(), 16.0, (240, 100))
+			.unwrap_or_else(|| panic!("{weight}"));
+		assert_eq!(preview.key.weight, weight);
+		assert_eq!(preview.bitmap.pixels.len(), 240 * 100);
+	}
+}
+
+#[test]
+fn a_weight_preview_is_never_blank() {
+	let theme = theme();
+	for weight in [300, 400, 700, 900] {
+		let preview = render_weight("", &features::DEFAULT, weight, theme, 16.0, (320, 150))
+			.unwrap_or_else(|| panic!("{weight}"));
+		assert!(
+			preview.bitmap.pixels.iter().any(|&pixel| pixel != theme.bg),
+			"{weight} drew only the background"
+		);
+	}
+}
+
+#[test]
+fn a_preview_at_a_missing_family_keeps_a_choosable_weight() {
+	let preview = render_weight(
+		"Poopterm Missing Weight Family",
+		&features::DEFAULT,
+		700,
+		theme(),
+		16.0,
+		(220, 90),
+	)
+	.unwrap();
+	assert_eq!(preview.weights, [crate::fonts::DEFAULT_WEIGHT]);
+	assert_eq!(
+		crate::app::settings_fonts::selected_weight(&preview.weights, 700),
+		Some(crate::fonts::DEFAULT_WEIGHT)
+	);
+}
+
+#[test]
+fn two_weight_previews_have_the_same_shape_and_different_keys() {
+	let one = render_weight("", &features::DEFAULT, 400, theme(), 16.0, (300, 120)).unwrap();
+	let two = render_weight("", &features::DEFAULT, 700, theme(), 16.0, (300, 120)).unwrap();
+	assert_eq!(one.bitmap.width, two.bitmap.width);
+	assert_eq!(one.bitmap.height, two.bitmap.height);
+	assert_eq!(one.available, two.available);
+	assert_ne!(one.key, two.key);
+}
+
+#[test]
+fn changing_only_the_weight_changes_the_key_fingerprint() {
+	let base = render_weight("", &features::DEFAULT, 400, theme(), 16.0, (200, 80))
+		.unwrap()
+		.key;
+	let heavier = render_weight("", &features::DEFAULT, 500, theme(), 16.0, (200, 80))
+		.unwrap()
+		.key;
+	assert_eq!(base.width, heavier.width);
+	assert_eq!(base.height, heavier.height);
+	assert_ne!(base, heavier);
 }

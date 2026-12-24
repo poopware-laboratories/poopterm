@@ -242,6 +242,7 @@ mod pages {
 			shortcuts: Shortcuts::from_config(""),
 			fonts: FontPicker::new(Vec::new(), ""),
 			font_features: crate::fonts::features::DEFAULT.to_vec(),
+			font_weight: 400,
 			diagnostics_section: Section::Log,
 			copied: String::new(),
 		}

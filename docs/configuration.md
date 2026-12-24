@@ -237,6 +237,7 @@ color5 = "#B06AC8"
 color6 = "#4FB6B0"
 color7 = "#E8D5B0"
 font_family = "JetBrains Mono"
+font_weight = 400       # Regular cut; Settings lists the weights the family has
 ```
 
 ## Fonts
@@ -249,6 +250,11 @@ It scans `fonts` in each XDG data directory, `~/.fonts`, and the directories
 fontconfig's configuration names (`/etc/fonts/fonts.conf` or `FONTCONFIG_FILE`,
 with the files it includes), so fonts installed only there, as on NixOS, are
 found too.
+`font_weight` picks the regular weight from the cuts the family has, using
+CSS font weights (`400` is regular, `700` bold). The Settings Fonts page lists
+only real upright cuts and previews them; a family without the number uses its
+nearest weight. Bold text uses the next heavier cut, or is synthesized when the
+chosen weight is already the heaviest.
 `font_features` chooses the OpenType features used to shape terminal text.
 The default is `"ccmp,rlig,liga,calt"`, which keeps composition and the
 ligature features fonts expect. Add coding features such as `zero`, `ss01` or

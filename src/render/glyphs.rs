@@ -152,8 +152,23 @@ impl FontSet {
 
 	/// A family Preview in Settings: its faces and styles, the bundled
 	/// fallback, and `features`, without changing the saved configuration.
+	#[cfg(test)]
 	pub(crate) fn for_family(family: &str, features: Vec<[u8; 4]>) -> Self {
-		let (primary, fallbacks, styles) = crate::fonts::load_fonts_for(family);
+		Self::preview(crate::fonts::load_fonts_for(family), features)
+	}
+
+	/// [`Self::for_family`] with the regular weight being previewed.
+	pub(crate) fn for_family_weight(family: &str, features: Vec<[u8; 4]>, weight: u16) -> Self {
+		Self::preview(
+			crate::fonts::load_fonts_for_weight(family, weight),
+			features,
+		)
+	}
+
+	fn preview(
+		(primary, fallbacks, styles): (Font, Vec<Font>, Styles),
+		features: Vec<[u8; 4]>,
+	) -> Self {
 		Self::new(primary, fallbacks)
 			.with_features(features)
 			.with_styles(styles)
@@ -1605,6 +1620,12 @@ mod family_preview_tests {
 	}
 
 	#[test]
+	fn an_explicit_preview_weight_still_uses_the_bundled_font() {
+		let fonts = FontSet::for_family_weight("", features::DEFAULT.to_vec(), 700);
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
 	fn a_preview_has_the_same_default_features_as_the_terminal() {
 		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
 		assert!(!fonts.shape_singles());
@@ -1660,5 +1681,41 @@ mod family_more_tests {
 	fn a_family_preview_has_no_glyph_for_a_missing_character() {
 		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
 		assert!(!fonts.primary().has_glyph(u16::MAX));
+	}
+	#[test]
+	fn a_weighted_preview_keeps_the_features_and_the_bundled_fallback() {
+		let fonts = FontSet::for_family_weight("", vec![*b"zero", *b"ss01"], 700);
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+		assert!(fonts.shape_singles());
+	}
+
+	#[test]
+	fn a_weighted_preview_reports_the_same_features_as_the_default_one() {
+		let regular = FontSet::for_family_weight("", features::DEFAULT.to_vec(), 400);
+		let heavy = FontSet::for_family_weight("", features::DEFAULT.to_vec(), 700);
+		assert_eq!(regular.available_features(), heavy.available_features());
+	}
+
+	#[test]
+	fn a_weighted_preview_shapes_and_measures_like_a_default_one() {
+		let mut regular = FontSet::for_family_weight("", features::DEFAULT.to_vec(), 400);
+		let mut heavy = FontSet::for_family_weight("", features::DEFAULT.to_vec(), 700);
+		assert_eq!(regular.advance('M', 16.0), heavy.advance('M', 16.0));
+		assert_eq!(
+			regular.shape_single('0', FontStyle::REGULAR),
+			heavy.shape_single('0', FontStyle::REGULAR)
+		);
+	}
+
+	#[test]
+	fn a_weighted_preview_of_a_missing_family_is_the_bundled_face() {
+		for weight in [100, 400, 900, 1000] {
+			let fonts = FontSet::for_family_weight(
+				"no-such-family-for-poopterm",
+				features::DEFAULT.to_vec(),
+				weight,
+			);
+			assert_eq!(fonts.primary().name(), Some("Bundled"), "{weight}");
+		}
 	}
 }
