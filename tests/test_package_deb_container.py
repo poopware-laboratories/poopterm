@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -110,7 +111,8 @@ class InsideTheContainer(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        # macOS reaches its temporary directory through a link.
+        self.root = Path(temp.name).resolve()
         (self.root / 'scripts').mkdir()
         shutil.copy(SOURCE / 'scripts/package-deb-container.sh', self.root / 'scripts')
         home = self.root / 'home/.cargo'
@@ -156,6 +158,7 @@ class InsideTheContainer(unittest.TestCase):
         self.assertFalse([line for line in log if 'llvm-tools' in line])
 
 
+@unittest.skipUnless(sys.platform == 'linux', 'runs in Linux containers, and uses sha256sum')
 class FetchBolt(unittest.TestCase):
     """scripts/fetch-bolt.sh, with a small archive instead of LLVM's gigabyte."""
     SCRIPT = (SOURCE / 'scripts/fetch-bolt.sh').read_text()
