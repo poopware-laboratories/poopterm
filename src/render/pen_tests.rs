@@ -656,3 +656,34 @@ fn scaled_text_is_keyed_at_its_scaled_size_and_presentation() {
 	assert_eq!(inks, [a.clone(), heart.clone(), a, heart]);
 	assert_same(&view(&frame(input)), "scaled emoji");
 }
+
+#[test]
+#[ignore = "needs JetBrainsMono Nerd Font installed"]
+fn jetbrains_ellipsis_spans_three_cell_clips() {
+	let bytes = std::fs::read("/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf").unwrap();
+	let mut fonts = FontSet::new(
+		crate::fonts::Font::from_bytes(bytes, 0).unwrap(),
+		Vec::new(),
+	);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("...")), None);
+	let clips: Vec<_> = record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(..),
+				clip,
+				..
+			} => Some(*clip),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(clips.len(), 3, "{clips:?}");
+	assert!(
+		clips
+			.iter()
+			.any(|clip| clip.2 - clip.0 > 3 * CELL.0 as i32),
+		"{clips:?}"
+	);
+}

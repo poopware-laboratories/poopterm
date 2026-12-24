@@ -1317,3 +1317,44 @@ mod shaped_run_more_tests {
 		assert!(fonts.shape_run(&['-', '.'], FontStyle::REGULAR).is_some());
 	}
 }
+
+#[cfg(test)]
+mod shaped_run_cache_tests {
+	use super::*;
+	use crate::fonts::{ligature_test_calt, ligature_test_font};
+
+	fn fonts() -> FontSet {
+		FontSet::new(
+			ligature_test_font(&['-', '.'], vec![(b"GSUB", ligature_test_calt())]),
+			Vec::new(),
+		)
+	}
+
+	#[test]
+	fn a_recached_run_still_returns_its_glyphs() {
+		let mut fonts = fonts();
+		let expected = fonts.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap();
+		for _ in 0..MAX_CACHED_GLYPHS {
+			fonts.shape_run(&['.', '-'], FontStyle::REGULAR);
+		}
+		fonts.trim();
+		assert_eq!(
+			fonts.shape_run(&['-', '.'], FontStyle::REGULAR),
+			Some(expected)
+		);
+	}
+
+	#[test]
+	fn shaped_glyphs_reuse_their_bitmap_across_positions() {
+		let mut fonts = fonts();
+		let first = fonts
+			.glyph_id_style(1, 13.0, FontStyle::REGULAR, FontStyle::REGULAR)
+			.coverage
+			.clone();
+		let second = fonts
+			.glyph_id_style(1, 13.0, FontStyle::REGULAR, FontStyle::REGULAR)
+			.coverage
+			.clone();
+		assert_eq!(first, second);
+	}
+}
