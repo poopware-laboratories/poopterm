@@ -412,3 +412,36 @@ mod layout_more_tests {
 		}
 	}
 }
+
+#[cfg(test)]
+mod layout_last_tests {
+	use super::*;
+
+	#[test]
+	fn duplicate_offered_features_are_drawn_once() {
+		assert_eq!(
+			feature_choices(&[*b"calt", *b"calt", *b"zero"]),
+			[(0, *b"calt"), (3, *b"zero")]
+		);
+	}
+
+	#[test]
+	fn every_feature_at_its_center_is_the_same_at_scale_one_and_three() {
+		for position in 0..12 {
+			let (x, y, w, h) = feature_rect(position, 760, 1).unwrap();
+			assert_eq!(feature_at((x, y + h / 2), 760, 1), Some(position));
+			let (x, y, w, h) = feature_rect(position, 2280, 3).unwrap();
+			assert_eq!(feature_at((x + w / 2, y + h / 2), 2280, 3), Some(position));
+		}
+	}
+
+	#[test]
+	fn a_page_narrower_than_the_preview_still_has_no_panics() {
+		for width in 0..=340 {
+			for position in 0..12 {
+				let rect = feature_rect(position, width, 1);
+				assert!(rect.is_some());
+			}
+		}
+	}
+}

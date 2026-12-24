@@ -367,3 +367,30 @@ fn a_minimum_width_and_height_still_render() {
 	let preview = render("", &features::DEFAULT, theme(), 1.0, (24, 16)).unwrap();
 	assert_eq!((preview.bitmap.width, preview.bitmap.height), (24, 16));
 }
+
+#[test]
+fn the_preview_is_nonempty_at_every_supported_theme_size_pair() {
+	for kind in [ThemeKind::Poop, ThemeKind::MacOsLight] {
+		for (width, height) in [(320, 120), (400, 160), (760, 180)] {
+			let preview = render(
+				"",
+				&features::DEFAULT,
+				Theme::from_kind(kind),
+				16.0,
+				(width, height),
+			)
+			.unwrap();
+			assert_eq!(
+				(preview.bitmap.width, preview.bitmap.height),
+				(width, height)
+			);
+		}
+	}
+}
+
+#[test]
+fn a_preview_with_a_feature_choice_keeps_the_choice_in_its_key() {
+	let preview = render("", &[*b"calt", *b"cv04"], theme(), 16.0, (200, 80)).unwrap();
+	assert_eq!(preview.key.features, [*b"calt", *b"cv04"]);
+	assert!(preview.key.features.iter().all(|tag| tag.len() == 4));
+}
