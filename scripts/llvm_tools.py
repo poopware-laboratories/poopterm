@@ -12,10 +12,10 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-COMPONENTS = ['llvm-profdata', 'llvm-readobj', 'llvm-strip', 'llvm-size']
+COMPONENTS = ['llvm-profdata', 'llvm-readobj', 'llvm-strip', 'llvm-size', 'llvm-nm']
 EXTERNAL = {'llvm-bolt': 'LLVM_BOLT', 'merge-fdata': 'MERGE_FDATA', 'perf2bolt': 'PERF2BOLT'}
 # `pgo.py audit` and curious people; no build needs them.
-OPTIONAL = ['llvm-nm', 'llvm-objdump', 'llvm-symbolizer', 'llvm-cov', 'llvm-bolt-heatmap', 'llvm-ar', 'llvm-ranlib',
+OPTIONAL = ['llvm-objdump', 'llvm-symbolizer', 'llvm-cov', 'llvm-bolt-heatmap', 'llvm-ar', 'llvm-ranlib',
             'opt', 'ld.lld']
 # As in .cargo/config.toml, which these flags replace, and scripts/build.sh.
 X86_64_V2 = '-Ctarget-feature=+sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b'

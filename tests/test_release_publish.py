@@ -38,7 +38,8 @@ class Publish(unittest.TestCase):
         self.git('remote', 'add', 'origin', str(self.remote))
         (self.repo / 'scripts').mkdir()
         (self.repo / 'Formula').mkdir()
-        for name in ['release.py', 'release.sh', 'release-arm64.sh', 'release-armhf.sh', 'release-ios.sh', 'pgo.py', 'llvm_tools.py']:
+        for name in ['release.py', 'release.sh', 'release-arm64.sh', 'release-armhf.sh', 'release-ios.sh', 'pgo.py', 'llvm_tools.py',
+                     'window_training.py']:
             shutil.copy(SOURCE / 'scripts' / name, self.repo / 'scripts' / name)
         today = datetime.datetime.now(datetime.UTC).date()
         self.version = f'{today.year % 100}.{today.month}.0'

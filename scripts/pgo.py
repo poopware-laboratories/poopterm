@@ -42,6 +42,7 @@ import sys
 from pathlib import Path
 
 import llvm_tools
+import window_training
 from llvm_tools import BuildError
 
 COMMANDS = ['all', 'train', 'use', 'build', 'bolt', 'dist', 'install-check', 'install', 'describe', 'compare', 'audit',
@@ -69,8 +70,9 @@ def describe(root):
 
 
 class Runner:
-    def __init__(self, root, env=None, run=llvm_tools.run, out=print, err=lambda text: print(text, file=sys.stderr)):
-        self.root, self.run, self.out, self.err = Path(root), run, out, err
+    def __init__(self, root, env=None, run=llvm_tools.run, out=print, err=lambda text: print(text, file=sys.stderr),
+                 window=window_training):
+        self.root, self.run, self.out, self.err, self.window = Path(root), run, out, err, window
         self.env = dict(os.environ if env is None else env)
         self.tools = llvm_tools.Tools(self.env, run)
         self.target = self.tools.target
@@ -107,17 +109,34 @@ class Runner:
 
     def instrument(self, shipping=False):
         self.profiles.mkdir(parents=True, exist_ok=True)
-        return self.cargo('instrumented', f'-Cprofile-generate={self.profiles}', shipping=shipping)
+        return self.cargo('instrumented', f'-Cprofile-generate={self.profiles}', shipping=shipping,
+                          symbols=self.target.bolt)
 
     def plain(self, shipping=False):
         return self.cargo('plain', shipping=shipping)
 
     def optimize(self, profile, shipping=False):
         """BOLT needs the relocations to move code, and the symbols; what
-        ships is stripped afterwards. Other systems build as a release does."""
+        ships is stripped afterwards. Other systems build as a release does.
+        `instrument` must ask for the same: cargo's profile settings are part
+        of the hash in every symbol, and a profile finds functions by symbol."""
         relocations = ['-Clink-arg=-Wl,--emit-relocs'] if self.target.bolt else []
-        return self.cargo('optimized', *relocations, f'-Cprofile-use={profile}', shipping=shipping,
-                          symbols=self.target.bolt)
+        binary = self.cargo('optimized', *relocations, f'-Cprofile-use={profile}', shipping=shipping,
+                            symbols=self.target.bolt)
+        if self.target.bolt:
+            self.check_profile(binary, profile)
+        return binary
+
+    def check_profile(self, binary, profile):
+        """The compiler ignores a profile of other functions without a word."""
+        listed = self.run([self.tools.component('llvm-profdata'), 'show', '--all-functions', profile])
+        known = set(re.findall(r'^  (?:\S+;)?(\S+):$', listed, re.MULTILINE))
+        symbols = [line.split() for line in self.run([self.tools.component('llvm-nm'), binary]).splitlines()]
+        ours = {symbol[2] for symbol in symbols if len(symbol) == 3 and symbol[1] in 'tT' and 'poopterm' in symbol[2]}
+        if not ours & known:
+            raise BuildError(f"the profile knows none of the {len(ours)} poopterm functions, so it is another build's; "
+                             'run scripts/pgo.py clean and train again')
+        self.out(f'pgo: the profile covers {len(ours & known)} of the {len(ours)} poopterm functions')
 
     # Profiles
 
@@ -129,9 +148,22 @@ class Runner:
             with log.open('w') as output:
                 for size in (['--mib', str(mib)], INTERACTIVE):
                     self.run([binary, '--benchmark', '--repeat', '1', *size], env=env, log=output)
+                self.train_window(binary, env or self.env, output)
         except BuildError:
             self.err(f'pgo: training log:\n{log.read_text()}')
             raise
+
+    def train_window(self, binary, env, log):
+        """The benchmark opens no window; a real one trains the rest: input,
+        the UI, the shell's PTY and what puts frames on the screen."""
+        if self.target.system not in ('linux', 'freebsd'):
+            return
+        try:
+            if lacks := self.window.missing(env):
+                raise window_training.WindowError(lacks)
+            self.out(f"pgo: trained in a window: {', '.join(self.window.train(binary, env, log))}")
+        except (window_training.WindowError, OSError) as error:
+            self.warn(f'no training in a window: {error}')
 
     def train(self, mib):
         if not self.instrumented.exists():
@@ -146,9 +178,11 @@ class Runner:
 
     def merge(self, raws, directory):
         """Merges profiles into a file named after its contents: cargo looks
-        at its flags, not the file, to see whether dependencies are fresh."""
+        at its flags, not the file, to see whether dependencies are fresh.
+        Functions that never ran are left out: counted zero times, they would
+        be compiled as not worth optimizing, whatever training missed."""
         merged = directory / 'merged.tmp'
-        self.run([self.tools.component('llvm-profdata'), 'merge', '-o', merged, *raws])
+        self.run([self.tools.component('llvm-profdata'), 'merge', '--sparse', '-o', merged, *raws])
         final = directory / f'merged-{sha256(merged)[:12]}.profdata'
         for old in directory.glob('merged-*.profdata'):
             old.unlink()

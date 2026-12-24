@@ -776,6 +776,15 @@ class FullBuilds(unittest.TestCase):
             self.assertLess(body.index('scripts/pgo.py dist 1'),
                             body.index("scripts/pgo.py describe | grep 'with profile-guided optimization'"), name)
 
+    def test_linux_runs_the_tests_that_need_the_compiler_and_an_x_server(self):
+        # Without these the tests skip, and nothing would say so.
+        body = job('check')
+        suite = body.index('run: python3 tests/parallel.py')
+        self.assertLess(body.index('rustup component add llvm-tools'), suite)
+        for package in ['xvfb', 'libxtst6']:
+            self.assertRegex(body, rf'apt-get install [^\n]* {package}\b')
+            self.assertLess(body.index(f' {package}'), suite, package)
+
     def test_every_system_runs_the_runners_tests_and_checks_its_tools(self):
         for name in ['windows', 'freebsd']:
             self.assertRegex(job(name), r'python[\d.]* -m unittest tests\.test_llvm_tools tests\.test_pgo\n', name)
