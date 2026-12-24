@@ -52,6 +52,7 @@ impl FontSet {
 		key.clear();
 		key.push(px.to_bits());
 		key.push(style.bits());
+		key.extend(self.features.iter().map(|tag| u32::from_be_bytes(*tag)));
 		key.extend(chars.iter().map(|&ch| u32::from(ch)));
 		if !self.clusters.promote(&key[..]) {
 			let glyph = self.ligature(chars).map(|(font, glyph)| {
@@ -101,7 +102,9 @@ impl FontSet {
 	/// The font (`None` for the primary) and glyph that join `chars`.
 	fn ligature(&mut self, chars: &[char]) -> Option<(Option<usize>, u16)> {
 		let first = *chars.first()?;
-		let joined = |(index, font): (usize, &Font)| Some((Some(index), font.ligature(chars)?));
+		let enabled = self.features.clone();
+		let joined =
+			|(index, font): (usize, &Font)| Some((Some(index), font.ligature_with(chars, &enabled)?));
 		let fallbacks = || self.fallbacks.iter().enumerate();
 		if let Some(found) = fallbacks()
 			.filter(|(_, font)| has(font, first, true))
@@ -111,11 +114,11 @@ impl FontSet {
 		}
 		let system = self.system.as_mut();
 		if let Some(index) = system.and_then(|system| system.find(first, true, &mut self.fallbacks))
-			&& let Some(glyph) = self.fallbacks[index].ligature(chars)
+			&& let Some(glyph) = self.fallbacks[index].ligature_with(chars, &enabled)
 		{
 			return Some((Some(index), glyph));
 		}
-		if let Some(glyph) = self.primary.ligature(chars) {
+		if let Some(glyph) = self.primary.ligature_with(chars, &enabled) {
 			return Some((None, glyph));
 		}
 		let fallbacks = self.fallbacks.iter().enumerate();

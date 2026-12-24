@@ -2,6 +2,7 @@
 //! field by field: feature selection, each lookup type and format, lookup
 //! flags, bounds on hostile tables, and emoji sequences in Noto Color Emoji.
 use super::{super::face::Table, Gsub, MAX_GLYPHS};
+use crate::fonts::features::DEFAULT;
 use crate::fonts::{Font, otl::Gdef};
 
 /// A field of a table being built: a value, or an offset to a child table
@@ -130,12 +131,22 @@ pub(crate) fn gsub(features: &[(&[u8; 4], &[u16])], lookups: Vec<Vec<u8>>) -> Ve
 /// Shapes `glyphs` with a `GSUB` table, and a `GDEF` one when given, both
 /// in one buffer as in a font.
 pub(crate) fn shape(gsub: &[u8], gdef: Option<&[u8]>, glyphs: &[u16]) -> Vec<u16> {
+	shape_with(gsub, gdef, glyphs, &DEFAULT)
+}
+
+/// [`shape`] with `enabled` OpenType features.
+pub(crate) fn shape_with(
+	gsub: &[u8],
+	gdef: Option<&[u8]>,
+	glyphs: &[u16],
+	enabled: &[[u8; 4]],
+) -> Vec<u16> {
 	let data = [gsub, gdef.unwrap_or_default()].concat();
 	let at = |offset, len| Table { offset, len };
 	let parsed = Gsub::parse(&data, at(0, gsub.len())).expect("a GSUB table");
 	let gdef = gdef.map(|gdef| Gdef::parse(&data, at(gsub.len(), gdef.len())).expect("a GDEF table"));
 	let mut glyphs = glyphs.to_vec();
-	parsed.apply(&data, gdef.as_ref(), &mut glyphs);
+	parsed.apply(&data, gdef.as_ref(), &mut glyphs, enabled);
 	glyphs
 }
 
@@ -349,6 +360,64 @@ fn composition_ligature_and_contextual_features_apply() {
 }
 
 #[test]
+fn a_feature_outside_the_default_set_is_off_until_enabled() {
+	let gsub = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape(&gsub, None, &[1]), [1]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero"]), [2]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"calt"]), [1]);
+}
+
+#[test]
+fn a_default_feature_can_be_disabled_without_disabling_the_others() {
+	let gsub = gsub(
+		&[(b"calt", &[0]), (b"smcp", &[1])],
+		vec![
+			lookup(1, 0, vec![single(&[(1, 2)])]),
+			lookup(1, 0, vec![single(&[(3, 4)])]),
+		],
+	);
+	assert_eq!(shape(&gsub, None, &[1, 3]), [2, 3]);
+	assert_eq!(
+		shape_with(&gsub, None, &[1, 3], &[*b"ccmp", *b"rlig", *b"liga"]),
+		[1, 3]
+	);
+}
+
+#[test]
+fn the_required_feature_runs_with_no_enabled_features() {
+	let gsub = gsub_with(
+		vec![(b"DFLT", language(0, &[]))],
+		&[(b"zzzz", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[]), [2]);
+}
+
+#[test]
+fn every_feature_a_font_offers_is_listed_once_in_font_order() {
+	let gsub = gsub(
+		&[(b"zero", &[0]), (b"ss01", &[1]), (b"zero", &[1])],
+		vec![
+			lookup(1, 0, vec![single(&[(1, 2)])]),
+			lookup(1, 0, vec![single(&[(3, 4)])]),
+		],
+	);
+	let data = [&gsub[..], &[][..]].concat();
+	let parsed = Gsub::parse(
+		&data,
+		Table {
+			offset: 0,
+			len: gsub.len(),
+		},
+	)
+	.unwrap();
+	assert_eq!(parsed.available(), [*b"zero", *b"ss01"]);
+}
+
+#[test]
 fn the_required_feature_applies_whatever_its_tag() {
 	let gsub = gsub_with(
 		vec![(b"DFLT", language(0, &[]))],
@@ -484,7 +553,7 @@ fn truncated_tables_never_panic() {
 		let bytes = &full[..len];
 		if let Some(gsub) = Gsub::parse(bytes, Table { offset: 0, len }) {
 			let mut glyphs = vec![1, 2, 3];
-			gsub.apply(bytes, None, &mut glyphs);
+			gsub.apply(bytes, None, &mut glyphs, &DEFAULT);
 			assert!(glyphs.len() <= MAX_GLYPHS);
 		}
 	}
@@ -637,3 +706,13 @@ pub(crate) mod font;
 
 #[path = "gsub_noto_tests.rs"]
 mod noto_sequences;
+
+#[test]
+fn feature_tags_match_without_case() {
+	let gsub = gsub(
+		&[(b"ZERO", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape(&gsub, None, &[1]), [1]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero"]), [2]);
+}

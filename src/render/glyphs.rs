@@ -9,6 +9,7 @@ type ShapeCache = Generations<Box<[u32]>, ShapedRun>;
 use crate::fonts::{
 	Font, FontStyle, Metrics, SMALL_TEXT_LIMIT, Styles, darken_edges,
 	fallback::{SystemFallback, has},
+	features,
 };
 
 use super::{
@@ -87,6 +88,8 @@ pub(crate) struct FontSet {
 	system: Option<SystemFallback>,
 	/// Real cuts of the primary family, when it has them.
 	styles: Styles,
+	/// OpenType features applied while shaping.
+	features: Vec<[u8; 4]>,
 	/// Whether small monochrome text gets extra edge contrast.
 	stem_darkening: bool,
 	cache: Generations<(char, u32, Presentation, FontStyle), Glyph>,
@@ -119,6 +122,7 @@ impl FontSet {
 			fallbacks,
 			system: None,
 			styles: Styles::default(),
+			features: features::DEFAULT.to_vec(),
 			stem_darkening: false,
 			cache: Generations::new(MAX_CACHED_GLYPHS),
 			clusters: Generations::new(MAX_CACHED_GLYPHS),
@@ -138,7 +142,9 @@ impl FontSet {
 	pub(crate) fn load() -> Self {
 		let (primary, fallbacks, styles) = crate::fonts::load_fonts();
 		let system = SystemFallback::new(crate::fonts::system_fonts);
+		let features = features::configured().unwrap_or_else(|| features::DEFAULT.to_vec());
 		Self::new(primary, fallbacks)
+			.with_features(features)
 			.with_styles(styles)
 			.with_stem_darkening(true)
 			.with_system_fallback(system)
@@ -176,6 +182,26 @@ impl FontSet {
 		self
 	}
 
+	/// Shapes with `features` instead of [`features::DEFAULT`].
+	pub(crate) fn with_features(mut self, features: Vec<[u8; 4]>) -> Self {
+		self.features = features;
+		self
+	}
+
+	/// The OpenType feature tags the primary face offers.
+	#[cfg_attr(
+		not(test),
+		expect(dead_code, reason = "the Fonts settings page lists these next")
+	)]
+	pub(crate) fn available_features(&self) -> Vec<[u8; 4]> {
+		self.primary.features()
+	}
+
+	/// Whether an enabled feature can substitute a single character.
+	pub(crate) fn shape_singles(&self) -> bool {
+		features::single(&self.features)
+	}
+
 	/// Darkens the edges of small monochrome text, as the terminal's font
 	/// set does; chrome and tests keep the raw coverage unless they opt in.
 	pub(crate) fn with_stem_darkening(mut self, enabled: bool) -> Self {
@@ -198,6 +224,7 @@ impl FontSet {
 		let mut key = std::mem::take(&mut self.shape_key);
 		key.clear();
 		key.push(style.bits());
+		key.extend(self.features.iter().map(|tag| u32::from_be_bytes(*tag)));
 		key.extend(chars.iter().map(|&ch| u32::from(ch)));
 		if !self.shapes.promote(&key[..]) {
 			let shaped = self.compute_shape(chars, style);
@@ -214,18 +241,27 @@ impl FontSet {
 			bold: style.bold && !bold,
 			italic: style.italic && !italic,
 		};
-		let mut shaped = face.shape(chars);
+		let mut shaped = face.shape_with(chars, &self.features);
 		if shaped.len() != chars.len() || shaped.iter().any(|&glyph| !face.has_glyph(glyph)) {
 			if std::ptr::eq(face, &self.primary) {
 				return None;
 			}
 			synth = style;
-			shaped = self.primary.shape(chars);
+			shaped = self.primary.shape_with(chars, &self.features);
 		}
 		if shaped.len() != chars.len() || shaped.iter().any(|&glyph| !self.primary.has_glyph(glyph)) {
 			return None;
 		}
 		Some((shaped, synth))
+	}
+
+	/// A single character shaped by an enabled feature, when the substitution
+	/// changes its glyph; otherwise the ordinary per-cell path stays.
+	pub(crate) fn shape_single(&mut self, ch: char, style: FontStyle) -> Option<(u16, FontStyle)> {
+		let (face, _, _) = primary_cut(&self.primary, &self.styles, style);
+		let base = face.lookup_glyph_index(ch);
+		let (glyphs, synth) = self.shape_run(&[ch], style)?;
+		(glyphs.len() == 1 && glyphs[0] != base).then(|| (glyphs[0], synth))
 	}
 
 	/// [`Self::primary`]'s glyph `glyph` with `style`, synthesized when the
@@ -1359,5 +1395,67 @@ mod shaped_run_cache_tests {
 			.coverage
 			.clone();
 		assert_eq!(first, second);
+	}
+}
+
+#[cfg(test)]
+mod feature_tests {
+	use super::*;
+	use crate::fonts::gsub_tests::{gsub, lookup, single};
+
+	fn zero_font() -> FontSet {
+		let table = gsub(
+			&[(b"zero", &[0])],
+			vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+		);
+		let font = crate::fonts::ligature_test_font(&['0', '1'], vec![(b"GSUB", table)]);
+		FontSet::new(font, Vec::new())
+	}
+
+	#[test]
+	fn default_features_leave_zero_alone() {
+		let mut fonts = zero_font();
+		assert!(!fonts.shape_singles());
+		assert!(fonts.shape_single('0', FontStyle::REGULAR).is_none());
+		assert_eq!(fonts.shape_run(&['0'], FontStyle::REGULAR).unwrap().0, [1]);
+	}
+
+	#[test]
+	fn enabling_zero_shapes_a_single_character() {
+		let mut fonts = zero_font().with_features(vec![*b"zero"]);
+		println!(
+			"shape {:?} single {:?} has {:?}",
+			fonts.primary().shape_with(&['0'], &[*b"zero"]),
+			fonts.shape_run(&['0'], FontStyle::REGULAR),
+			fonts.primary().has_glyph(2)
+		);
+		assert!(fonts.shape_singles());
+		assert_eq!(
+			fonts.shape_single('0', FontStyle::REGULAR),
+			Some((2, FontStyle::REGULAR))
+		);
+		assert_eq!(fonts.shape_run(&['0'], FontStyle::REGULAR).unwrap().0, [2]);
+	}
+
+	#[test]
+	fn the_primary_fonts_feature_list_reaches_the_settings_ui() {
+		let fonts = zero_font();
+		assert_eq!(fonts.available_features(), [*b"zero"]);
+	}
+
+	#[test]
+	fn changing_features_does_not_reuse_an_old_shaped_run() {
+		let mut fonts = zero_font();
+		assert_eq!(fonts.shape_run(&['0'], FontStyle::REGULAR).unwrap().0, [1]);
+		fonts = fonts.with_features(vec![*b"zero"]);
+		assert_eq!(fonts.shape_run(&['0'], FontStyle::REGULAR).unwrap().0, [2]);
+	}
+
+	#[test]
+	fn a_single_cell_without_a_substitution_keeps_the_ordinary_path() {
+		let font = crate::fonts::ligature_test_font(&['0'], Vec::new());
+		let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+		assert!(fonts.shape_singles(), "zero is enabled even without GSUB");
+		assert!(fonts.shape_single('0', FontStyle::REGULAR).is_none());
 	}
 }

@@ -5,9 +5,6 @@
 //! `gsub_context`.
 use super::{face::Table, otl, otl::Gdef, read::Bytes};
 
-/// The features applied, besides the language system's required one.
-const FEATURES: [&[u8; 4]; 4] = [b"ccmp", b"rlig", b"liga", b"calt"];
-
 /// Bounds against hostile fonts: the glyphs a cluster may grow to, the
 /// subtables tried while shaping one, and how deep contextual lookups nest.
 pub(super) const MAX_GLYPHS: usize = 64;
@@ -24,18 +21,26 @@ const CHAINED_CONTEXT: u16 = 6;
 const EXTENSION: u16 = 7;
 const REVERSE_CHAINED: u16 = 8;
 
-/// A face's substitutions: the lookups its features use, in the order the
-/// lookup list gives them.
+/// One feature record's tag and lookups.
+#[derive(Clone, Debug)]
+struct Feature {
+	tag: [u8; 4],
+	lookups: Vec<u16>,
+}
+
+/// A face's substitutions, by feature, for the default script, or Latin, or
+/// the first one, in its default language system.
 #[derive(Clone, Debug)]
 pub(crate) struct Gsub {
 	table: Table,
 	lookup_list: usize,
-	lookups: Vec<u16>,
+	required: Option<Feature>,
+	features: Vec<Feature>,
 }
 
 impl Gsub {
-	/// Reads the lookups of [`FEATURES`] for the default script, or Latin,
-	/// or the first one, in its default language system.
+	/// Reads every feature of the language system, so a renderer can select
+	/// them per `font_features` without reopening the font.
 	pub(crate) fn parse(data: &[u8], table: Table) -> Option<Self> {
 		let bytes = table.bytes(data);
 		if bytes.u16_at(0)? != 1 {
@@ -46,34 +51,58 @@ impl Gsub {
 		let lang = language_system(bytes, scripts)?;
 		let feature_count = bytes.u16_at(features)?;
 		let required = bytes.u16_at(lang + 2)?;
-		let listed = (0..usize::from(bytes.u16_at(lang + 4)?))
+		let required = (required != 0xffff)
+			.then(|| feature(bytes, features, feature_count, required))
+			.flatten();
+		let features = (0..usize::from(bytes.u16_at(lang + 4)?))
 			.filter_map(|i| bytes.u16_at(lang + 6 + 2 * i))
-			.map(|index| (index, false));
-		let mut lookups = Vec::new();
-		for (index, required) in std::iter::once((required, true)).chain(listed) {
-			if index >= feature_count {
-				continue;
-			}
-			let record = features + 2 + 6 * usize::from(index);
-			let tag = bytes.slice_at(record, 4)?;
-			if !required && !FEATURES.iter().any(|wanted| wanted[..] == *tag) {
-				continue;
-			}
-			let feature = features + offset(record + 4)?;
-			let count = usize::from(bytes.u16_at(feature + 2)?);
-			lookups.extend((0..count).filter_map(|i| bytes.u16_at(feature + 4 + 2 * i)));
-		}
-		lookups.sort_unstable();
-		lookups.dedup();
+			.filter_map(|index| feature(bytes, features, feature_count, index))
+			.collect();
 		Some(Self {
 			table,
 			lookup_list,
-			lookups,
+			required,
+			features,
 		})
 	}
 
-	/// Substitutes `glyphs` with each lookup in turn.
-	pub(crate) fn apply(&self, data: &[u8], gdef: Option<&Gdef>, glyphs: &mut Vec<u16>) {
+	/// The feature tags the font offers, including its required one.
+	pub(crate) fn available(&self) -> Vec<[u8; 4]> {
+		let mut tags = Vec::new();
+		if let Some(required) = &self.required {
+			tags.push(required.tag);
+		}
+		for feature in &self.features {
+			if !tags.contains(&feature.tag) {
+				tags.push(feature.tag);
+			}
+		}
+		tags
+	}
+
+	/// Substitutes `glyphs` with the lookups of `enabled`, plus the required
+	/// feature, in lookup-list order.
+	pub(crate) fn apply(
+		&self,
+		data: &[u8],
+		gdef: Option<&Gdef>,
+		glyphs: &mut Vec<u16>,
+		enabled: &[[u8; 4]],
+	) {
+		let mut lookups = Vec::new();
+		if let Some(required) = &self.required {
+			lookups.extend(&required.lookups);
+		}
+		for feature in &self.features {
+			if enabled
+				.iter()
+				.any(|tag| tag.eq_ignore_ascii_case(&feature.tag))
+			{
+				lookups.extend(&feature.lookups);
+			}
+		}
+		lookups.sort_unstable();
+		lookups.dedup();
 		let mut shaper = Shaper {
 			bytes: self.table.bytes(data),
 			data,
@@ -81,12 +110,27 @@ impl Gsub {
 			list: self.lookup_list,
 			budget: MAX_OPERATIONS,
 		};
-		for &index in &self.lookups {
+		for &index in &lookups {
 			if let Some(lookup) = shaper.lookup(index) {
 				shaper.apply_lookup(&lookup, glyphs);
 			}
 		}
 	}
+}
+
+/// The feature record at `index`, if its tag and table are readable.
+fn feature(bytes: &[u8], features: usize, count: u16, index: u16) -> Option<Feature> {
+	if index >= count {
+		return None;
+	}
+	let record = features + 2 + 6 * usize::from(index);
+	let tag = bytes.slice_at(record, 4)?;
+	let tag = [tag[0], tag[1], tag[2], tag[3]];
+	let at = features + bytes.u16_at(record + 4).map(usize::from)?;
+	let lookups = (0..usize::from(bytes.u16_at(at + 2)?))
+		.filter_map(|i| bytes.u16_at(at + 4 + 2 * i))
+		.collect();
+	Some(Feature { tag, lookups })
 }
 
 /// The language system to shape with: the default script's, else Latin's,

@@ -158,11 +158,14 @@ fn clusters_no_font_joins_are_remembered_across_trims_too() {
 		1,
 		"the unjoined one was drawn, so it stays"
 	);
-	assert!(
-		fonts
-			.clusters
-			.promote(&[16f32.to_bits(), 0, '❤'.into(), 0x200d, '1'.into()][..])
+	let mut key = vec![16f32.to_bits(), 0];
+	key.extend(
+		crate::fonts::features::DEFAULT
+			.iter()
+			.map(|tag| u32::from_be_bytes(*tag)),
 	);
+	key.extend(['❤'.into(), 0x200d, '1'.into()]);
+	assert!(fonts.clusters.promote(&key[..]));
 }
 
 #[test]
@@ -275,3 +278,15 @@ fn a_text_presentation_keeps_a_sequence_apart() {
 
 #[path = "glyph_clusters_grid_tests.rs"]
 pub(crate) mod grid;
+
+#[test]
+fn a_cluster_is_shaped_with_the_enabled_features() {
+	let font = crate::fonts::ligature_test_font(
+		&['a', 'b'],
+		vec![(b"GSUB", crate::fonts::ligature_test_table())],
+	);
+	let mut fonts = crate::render::glyphs::FontSet::new(font, Vec::new());
+	assert!(fonts.cluster(&['a', 'b'], 16.0).is_some());
+	let mut disabled = fonts.with_features(vec![]);
+	assert!(disabled.cluster(&['a', 'b'], 16.0).is_none());
+}

@@ -685,3 +685,17 @@ fn jetbrains_ellipsis_spans_three_cell_clips() {
 		"{clips:?}"
 	);
 }
+
+#[test]
+fn a_single_zero_substitution_is_drawn_as_a_shaped_glyph() {
+	use crate::fonts::gsub_tests::{gsub, lookup, single};
+	let table = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	let font = crate::fonts::ligature_test_font(&['0', '1'], vec![(b"GSUB", table)]);
+	let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("0")), None);
+	assert_eq!(shaped_ids(&record), [2]);
+}

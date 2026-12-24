@@ -21,6 +21,7 @@ mod face;
 pub(crate) mod fallback;
 #[cfg(test)]
 pub(crate) mod fallback_tests;
+pub(crate) mod features;
 mod font;
 #[cfg(test)]
 mod font_bench;
@@ -79,6 +80,11 @@ use crate::{
 
 /// The font that ships inside the binary.
 pub(crate) const BUNDLED: &[u8] = include_bytes!("../../assets/font.ttf");
+
+/// A font-related config value, through the same flat parser as the rest.
+pub(crate) fn read_font_config_value(key: &str) -> Option<String> {
+	read_config_value(key)
+}
 
 /// The style a cell asks for: SGR bold and italic, which may come from a
 /// real face or be synthesized when the family has no such cut.

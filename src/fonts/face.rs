@@ -7,7 +7,7 @@ use super::{
 	cmap::Cmap,
 	colr::{Colr, Layer},
 	data::Data,
-	glyf,
+	features, glyf,
 	gsub::{Gsub, MAX_GLYPHS},
 	otl::Gdef,
 	read::Bytes,
@@ -199,18 +199,28 @@ impl Face {
 		if glyph < self.glyphs { glyph } else { 0 }
 	}
 
-	/// The glyphs for a cluster of `chars`, after the substitutions of the
-	/// glyph composition and ligature features; at most [`MAX_GLYPHS`].
+	/// The glyphs for a cluster of `chars` with the default features; at
+	/// most [`MAX_GLYPHS`].
 	pub(crate) fn shape(&self, chars: &[char]) -> Vec<u16> {
+		self.shape_with(chars, &features::DEFAULT)
+	}
+
+	/// [`Self::shape`] with `enabled` OpenType features.
+	pub(crate) fn shape_with(&self, chars: &[char], enabled: &[[u8; 4]]) -> Vec<u16> {
 		let mut glyphs: Vec<u16> = chars
 			.iter()
 			.take(MAX_GLYPHS)
 			.map(|&ch| self.glyph_index(ch))
 			.collect();
 		if let Some(gsub) = &self.gsub {
-			gsub.apply(&self.data, self.gdef.as_ref(), &mut glyphs);
+			gsub.apply(&self.data, self.gdef.as_ref(), &mut glyphs, enabled);
 		}
 		glyphs
+	}
+
+	/// The OpenType feature tags this face offers.
+	pub(crate) fn features(&self) -> Vec<[u8; 4]> {
+		self.gsub.as_ref().map(Gsub::available).unwrap_or_default()
 	}
 
 	/// Advance width of `glyph` in font units. Glyphs past the last metric
