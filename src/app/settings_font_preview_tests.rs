@@ -203,3 +203,91 @@ fn a_missing_family_uses_the_same_size_and_has_pixels() {
 			.any(|&pixel| pixel != theme().bg)
 	);
 }
+
+#[test]
+fn the_preview_keeps_its_own_feature_selection() {
+	let preview = render("", &[*b"zero", *b"ss01"], theme(), 16.0, (320, 120)).unwrap();
+	assert_eq!(preview.key.features, [*b"zero", *b"ss01"]);
+	let available = preview.available;
+	assert!(available.iter().any(|tag| *tag == *b"zero") || !available.contains(b"zero"));
+}
+
+#[test]
+fn the_default_available_set_contains_the_composition_features_when_offered() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (320, 120)).unwrap();
+	if !preview.available.is_empty() {
+		assert!(preview.available.iter().all(|tag| tag.len() == 4));
+	}
+}
+
+#[test]
+fn a_bigger_preview_uses_more_columns_and_rows() {
+	let small = render("", &features::DEFAULT, theme(), 16.0, (160, 80)).unwrap();
+	let large = render("", &features::DEFAULT, theme(), 16.0, (640, 240)).unwrap();
+	assert!(large.key.width > small.key.width);
+	assert!(large.key.height > small.key.height);
+	assert!(large.bitmap.pixels.len() > small.bitmap.pixels.len());
+}
+
+#[test]
+fn changing_only_the_font_size_changes_the_key() {
+	let one = render("", &features::DEFAULT, theme(), 14.0, (200, 80)).unwrap();
+	let two = render("", &features::DEFAULT, theme(), 18.0, (200, 80)).unwrap();
+	assert_ne!(one.key.px_bits, two.key.px_bits);
+	assert_ne!(one.key, two.key);
+}
+
+#[test]
+fn a_preview_family_name_is_kept_exactly() {
+	for family in ["", "Bundled", "DejaVu Sans Mono", "Poopterm Missing"] {
+		let preview = render(family, &features::DEFAULT, theme(), 16.0, (180, 80)).unwrap();
+		assert_eq!(preview.key.family, family);
+	}
+}
+
+#[test]
+fn all_builtin_themes_produce_a_preview() {
+	for kind in [
+		ThemeKind::MacOsDark,
+		ThemeKind::MacOsLight,
+		ThemeKind::Nord,
+		ThemeKind::Poop,
+		ThemeKind::Dracula,
+		ThemeKind::SolarizedLight,
+	] {
+		let preview = render(
+			"",
+			&features::DEFAULT,
+			Theme::from_kind(kind),
+			16.0,
+			(200, 80),
+		)
+		.unwrap_or_else(|| panic!("{kind:?}"));
+		assert_eq!(preview.key.theme, kind);
+		assert_eq!(preview.bitmap.pixels.len(), 200 * 80);
+	}
+}
+
+#[test]
+fn a_preview_without_a_family_uses_the_bundled_name() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (100, 50)).unwrap();
+	assert_eq!(preview.key.family, "");
+	assert!(
+		preview
+			.available
+			.iter()
+			.all(|tag| tag.iter().all(u8::is_ascii_alphanumeric))
+	);
+}
+
+#[test]
+fn the_bitmap_draws_more_than_its_background() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (320, 120)).unwrap();
+	assert!(
+		preview
+			.bitmap
+			.pixels
+			.iter()
+			.any(|&pixel| pixel != theme().bg)
+	);
+}

@@ -318,3 +318,97 @@ mod layout_tests {
 		);
 	}
 }
+
+#[cfg(test)]
+mod layout_more_tests {
+	use super::*;
+
+	#[test]
+	fn every_offered_feature_is_drawn_once_in_display_order() {
+		let offered = FEATURE_CHOICES;
+		let choices = feature_choices(&offered);
+		for (index, (tag_index, tag)) in choices.iter().enumerate() {
+			assert_eq!(*tag, FEATURE_CHOICES[*tag_index]);
+			assert!(!choices[..index].iter().any(|(_, other)| other == tag));
+		}
+	}
+
+	#[test]
+	fn an_unoffered_feature_is_not_drawn() {
+		let offered = [*b"zero", *b"cv04"];
+		assert_eq!(feature_choices(&offered), [(3, *b"zero"), (11, *b"cv04")]);
+		assert!(feature_choices(&[*b"ccmp"]).is_empty());
+	}
+
+	#[test]
+	fn choices_keep_the_display_order_even_when_the_font_lists_differently() {
+		assert_eq!(
+			feature_choices(&[*b"cv04", *b"zero", *b"calt"]),
+			[(0, *b"calt"), (3, *b"zero"), (11, *b"cv04")]
+		);
+	}
+
+	#[test]
+	fn a_narrow_page_has_no_negative_feature_rectangles() {
+		for width in [0, 100, 300, 340, 364, 400] {
+			for position in 0..12 {
+				let rect = feature_rect(position, width, 1).unwrap();
+				assert!(rect.2 < width + 1, "{width} {position} {rect:?}");
+			}
+		}
+	}
+
+	#[test]
+	fn feature_rectangles_do_not_overlap_their_neighbors() {
+		let mut previous = None;
+		for position in 0..12 {
+			let rect = feature_rect(position, 760, 1).unwrap();
+			if position % FEATURE_COLUMNS == 0 {
+				previous = None;
+			}
+			if let Some((left, top, width, _)) = previous {
+				assert!(rect.0 >= left + width, "{position}");
+				assert_eq!(rect.1, top);
+			}
+			previous = Some(rect);
+		}
+	}
+
+	#[test]
+	fn the_feature_grid_uses_two_columns_and_six_rows() {
+		for position in 0..12 {
+			let (x, y, ..) = feature_rect(position, 760, 1).unwrap();
+			let column = if position % 2 == 0 { 0 } else { 1 };
+			assert_eq!(x, 340 + column * (396 / 2), "{position}");
+			assert_eq!(y, FEATURE_TOP + (position / 2) * FEATURE_STRIDE);
+		}
+	}
+
+	#[test]
+	fn a_feature_click_outside_the_grid_is_not_a_switch() {
+		for position in [12, 13, 20, 100] {
+			assert_eq!(feature_rect(position, 760, 1), None);
+		}
+		assert_eq!(
+			feature_at((340, FEATURE_TOP + 6 * FEATURE_STRIDE), 760, 1),
+			None
+		);
+		assert_eq!(
+			feature_at((340, FEATURE_TOP + 5 * FEATURE_STRIDE + 1), 760, 1),
+			Some(10)
+		);
+	}
+
+	#[test]
+	fn feature_at_handles_every_scale_consistently() {
+		for scale in [1, 2, 3] {
+			for position in 0..12 {
+				let (x, y, w, h) = feature_rect(position, 760 * scale, scale).unwrap();
+				assert_eq!(
+					feature_at((x + w / 2, y + h / 2), 760 * scale, scale),
+					Some(position)
+				);
+			}
+		}
+	}
+}

@@ -965,3 +965,68 @@ fn a_zero_sized_clip_draws_nothing() {
 	scene.image(image(1, 1, vec![0xffff_ffff]), (0, 0), (0, 0, 0, 0), (1, 1));
 	assert_eq!(replay_width(&scene, 2, 2), [0, 0, 0, 0]);
 }
+
+#[test]
+fn a_later_image_covers_an_earlier_one() {
+	let mut scene = Scene::new(2, 1);
+	scene.image(image(1, 1, vec![0xffff_0000]), (0, 0), (0, 0, 2, 1), (1, 1));
+	scene.image(image(1, 1, vec![0xff00_ff00]), (0, 0), (0, 0, 2, 1), (1, 1));
+	assert_eq!(replay_width(&scene, 2, 1)[0], 0x00ff00);
+}
+
+#[test]
+fn a_later_shape_covers_an_image() {
+	let mut scene = Scene::new(2, 1);
+	scene.image(image(1, 1, vec![0xffff_0000]), (0, 0), (0, 0, 2, 1), (1, 1));
+	scene.rect(0, 0, 2, 1, 0x0000_00ff);
+	assert_eq!(replay_width(&scene, 2, 1), [0x0000_00ff, 0x0000_00ff]);
+}
+
+#[test]
+fn an_image_at_the_right_and_bottom_edge_is_clipped() {
+	let mut scene = Scene::new(3, 3);
+	scene.image(
+		image(2, 2, vec![0xffff_ffff; 4]),
+		(2, 2),
+		(0, 0, 3, 3),
+		(1, 1),
+	);
+	let pixels = replay_width(&scene, 3, 3);
+	assert_eq!(pixels[8], 0xffffff);
+	assert_eq!(pixels[7], 0);
+	assert_eq!(pixels[5], 0);
+}
+
+#[test]
+fn a_zero_move_keeps_an_image_command_unchanged() {
+	let mut scene = Scene::new(3, 3);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (1, 1), (0, 0, 3, 3), (1, 1));
+	let original = scene.commands.clone();
+	assert_eq!(scene.moved((0, 0)).commands, original);
+}
+
+#[test]
+fn a_band_that_starts_at_an_image_keeps_it_at_zero() {
+	let mut scene = Scene::new(3, 3);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (1, 1), (0, 0, 3, 3), (1, 1));
+	let band = scene.band(1, 1);
+	let Command::Image { at, .. } = &band.commands[0] else {
+		panic!("image banded");
+	};
+	assert_eq!(*at, (1, 0));
+}
+
+#[test]
+fn an_image_with_an_alpha_zero_pixel_changes_nothing() {
+	let mut scene = Scene::new(1, 1);
+	scene.rect(0, 0, 1, 1, 0x0012_3456);
+	scene.image(image(1, 1, vec![0x00ff_0000]), (0, 0), (0, 0, 1, 1), (1, 1));
+	assert_eq!(replay_width(&scene, 1, 1), [0x0012_3456]);
+}
+
+#[test]
+fn a_scene_with_no_image_has_no_image_commands() {
+	let scene = Scene::new(4, 4);
+	assert!(scene.commands.is_empty());
+	assert!(replay_width(&scene, 4, 4).iter().all(|&pixel| pixel == 0));
+}
