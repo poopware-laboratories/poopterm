@@ -149,6 +149,30 @@ The PTY tests run against a real ConPTY, next to the POSIX ones:
 The benchmark's PTY stage is not wired to ConPTY yet: it refuses to measure
 on Windows instead of reporting a made-up number.
 
+## Security boundaries
+
+The port treats terminal output and the environment as untrusted where they
+reach the desktop:
+
+- A link opens only `http(s)` URLs, or an existing local document after
+  canonicalization. Launchable extensions (PE images, scripts, packages,
+  `.lnk`/`.url`/`.msc`, and every extension in `PATHEXT`) are copied instead;
+  a PE header is detected even when the file is named `notes.txt`. UNC and
+  device paths are copied or refused before any file or directory metadata
+  is read, so a link cannot make Windows contact an SMB server or open a
+  console device by accident.
+- The shell is resolved to an absolute local path before `CreateProcessW`.
+  `$SHELL` and `%COMSPEC%` are looked up only in absolute `PATH` entries;
+  PowerShell prefers `%SystemRoot%\System32\WindowsPowerShell\v1.0`, the
+  `cmd.exe` fallback is `%SystemRoot%\System32\cmd.exe`, and UNC/device
+  candidates are rejected. The Vulkan loader likewise comes from
+  `LOAD_LIBRARY_SEARCH_SYSTEM32`, not the application or current directory.
+- Windows config, data, state and cache directories must be absolute;
+  relative `%APPDATA%`/`%LOCALAPPDATA%` values are ignored. Restored tab
+  directories refuse UNC and device paths. Clipboard reads and writes are
+  bounded, and an external target containing a NUL is refused rather than
+  truncated.
+
 ## Known gaps
 
 - **Foreground detection is a heuristic.** ConPTY has no foreground
