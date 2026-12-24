@@ -777,6 +777,7 @@ mod extra_more_tests {
 			Some(SettingsTarget::FontFeature(5))
 		);
 	}
+
 	#[test]
 	fn the_weight_row_works_at_the_minimum_window_and_scale_three() {
 		let (width, height) = crate::app::settings_view::MIN_SIZE;
