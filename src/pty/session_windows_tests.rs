@@ -429,6 +429,16 @@ fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
 		)],
 	};
 	let dir = crate::scratch_tests::Scratch::new("session", "hooks-cwd");
+	let shell = crate::pty::login_shell::login_shell();
+	eprintln!(
+		"shell={shell:?} args={:?} extra={:?} script={}",
+		crate::shell_integration::inject::shell_args(
+			crate::shell_integration::inject::Shell::from_path(&shell),
+			&env.extra,
+		),
+		env.extra,
+		scripts.join("powershell/poopterm.ps1").is_file(),
+	);
 	let session = session_with(&env, &*dir, 80, 24);
 	// The hooked prompt marks itself, so the phase is a prompt.
 	wait_until(&session, "the hooked prompt", |term| {

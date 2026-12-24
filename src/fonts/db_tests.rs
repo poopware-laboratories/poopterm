@@ -395,7 +395,16 @@ fn a_new_font_makes_the_saved_cache_stale() {
 	assert_eq!(load(std::slice::from_ref(&root), &path).faces().count(), 1);
 	fs::write(root.join("two.ttf"), BUNDLED).unwrap();
 	touch(&root, 1);
-	assert_eq!(load(std::slice::from_ref(&root), &path).faces().count(), 2);
+	// NTFS may update a directory's stamp a little after the entry lands.
+	let mut faces = load(std::slice::from_ref(&root), &path).faces().count();
+	for _ in 0..100 {
+		if faces == 2 {
+			break;
+		}
+		std::thread::sleep(Duration::from_millis(20));
+		faces = load(std::slice::from_ref(&root), &path).faces().count();
+	}
+	assert_eq!(faces, 2);
 	fs::remove_dir_all(root).unwrap();
 }
 
