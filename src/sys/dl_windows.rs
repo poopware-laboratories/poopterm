@@ -11,6 +11,7 @@ use std::{
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
+	#[cfg(test)]
 	fn LoadLibraryW(name: *const u16) -> *mut c_void;
 	fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
 	fn GetProcAddress(module: *mut c_void, name: *const i8) -> *mut c_void;
@@ -33,6 +34,7 @@ pub(crate) struct Library(NonNull<c_void>);
 
 impl Library {
 	/// The library `name`, or why the Windows loader could not open it.
+	#[cfg(test)]
 	pub(crate) fn open(name: &CStr) -> Result<Self, String> {
 		let buffer = wide_name(name);
 		// SAFETY: `buffer` is a NUL-terminated UTF-16 name that outlives the

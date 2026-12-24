@@ -208,8 +208,9 @@ fn wide(text: &str) -> Vec<u16> {
 mod tests {
 	use super::{
 		CF_UNICODETEXT, CloseClipboard, EmptyClipboard, GMEM_MOVEABLE, GlobalAlloc, GlobalFree,
-		GlobalLock, GlobalUnlock, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
-		SetClipboardData, bounded_len, read, wide, write,
+		GlobalLock, GlobalUnlock, IsClipboardFormatAvailable, MAX_CLIPBOARD_BYTES, OpenClipboard,
+		RegisterClipboardFormatW, SetClipboardData, bounded_len, clipboard_units, open_external, read,
+		wide, write,
 	};
 	use std::{io, ptr};
 
