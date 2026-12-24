@@ -117,7 +117,7 @@ branch and a pull request.
    The pull request template carries the checklist, including the
    accessibility checks from [`ACCESSIBILITY.md`](ACCESSIBILITY.md) for
    changes to what users see or do.
-4. CI (Linux, macOS, FreeBSD, Alpine, the Debian, Fedora and Arch
+4. CI (Linux, macOS, Windows, FreeBSD, Alpine, the Debian, Fedora and Arch
    packages, CodeQL) and the pull request
    rules must pass. The pull request is then squashed onto `main`, keeping
    your authorship.
@@ -134,7 +134,7 @@ flowchart TD
 	moved -- no --> skip(["skip: the newer commit's run releases"])
 	moved -- yes --> bump["release.py: next YY.M.PATCH, codename,<br/>changelog from Conventional Commits,<br/>Homebrew formula and PKGBUILD"]
 	bump --> push["one atomic push of the commit<br/>and its tag, with the deploy key"]
-	push --> build[PGO build, Debian and RPM packages]
+	push --> build[PGO and BOLT build, Debian and RPM packages]
 	build --> draft[draft GitHub release with both packages]
 	draft --> arm[arm64 and armhf Debian packages attached]
 	arm --> publish([attach the iOS app, then publish])

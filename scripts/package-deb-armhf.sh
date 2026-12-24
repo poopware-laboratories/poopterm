@@ -10,7 +10,7 @@
 # the binary. Both have the other packages' older glibc.
 #
 # Debian's armhf needs no NEON, and neither does this package: rustc's armv7
-# target and gcc's default leave it out. No PGO: scripts/pgo.sh builds for
+# target and gcc's default leave it out. No PGO: scripts/pgo.py builds for
 # the machine it runs on.
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -21,16 +21,16 @@ env:
   # Python leaves no bytecode in the checkout, where it would change the
   # cache keys hashed from it.
   PYTHONDONTWRITEBYTECODE: 1
-  # The Rust build caches (see the restore and save steps): dependencies,
-  # without Poopterm's own builds, which every run redoes, or the iOS
-  # ports, which have caches of their own.
+  # The Rust build caches (see the restore and save steps), named after the
+  # crates in Cargo.lock (scripts/deps-hash.sh): dependencies, without
+  # Poopterm's own builds, which every run redoes (scripts/prune-cache.sh),
+  # PGO's, or the iOS ports, which have caches of their own.
   RUST_CACHE_PATHS: |
     ~/.cargo/registry/index
     ~/.cargo/registry/cache
-    target
-    !target/**/incremental
-    !target/**/*poopterm*
+    target/*
     !target/ios*
+    !target/pgo
 
 # A new push to a pull request cancels its older run. Each push to main gets
 # its own group, so main's runs neither queue nor get cancelled; the event
@@ -43,7 +43,7 @@ jobs:
   # Formatting, the shaders, the tests with real display servers and Vulkan,
   # and the lints of the Linux and FreeBSD code. macOS has a job of its own.
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +85,7 @@ jobs:
         run: |
           rustup toolchain install --profile minimal
           rustup component add rustfmt clippy
+          rustup component add llvm-tools
           rustup target add x86_64-unknown-freebsd
 
       # The same Python as every other job, not whichever the runner image
@@ -94,17 +95,25 @@ jobs:
         with:
           python-version: '3.15'
 
+      - name: Name the cache after the dependencies
+        id: deps
+        shell: bash
+        run: echo "hash=$(sh scripts/deps-hash.sh)" >> "$GITHUB_OUTPUT"
+
       - name: Restore the Rust build
         id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
-          key: linux-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          key: linux-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ steps.deps.outputs.hash }}
           restore-keys: linux-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Test release tools and PTY benchmark
         # One process per CPU; see tests/parallel.py.
         run: python3 tests/parallel.py
+
+      - name: Check the LLVM tools
+        run: python3 scripts/pgo.py doctor
 
       - name: Run fmt
         run: cargo fmt --check
@@ -150,6 +159,11 @@ jobs:
 
       # Pull requests only restore: their caches cannot be shared, and would
       # crowd main's out of the repository's 10 GB.
+      - name: Drop Poopterm's own builds from the cache
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sh scripts/prune-cache.sh
+
       - name: Save the Rust build
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -161,8 +175,8 @@ jobs:
   # (ios, below), side by side with this one: together they took a quarter
   # of an hour on one runner, and every other job is done in five minutes.
   macos:
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: macos-26
+    timeout-minutes: 45
     # A newer push to main replaces an older push's job here, waiting or
     # running: that run's release waits on this job and is skipped when it is
     # cancelled, and the newer run releases what it would have, since due()
@@ -176,6 +190,13 @@ jobs:
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
+          # The merge commit and its first parent, for build-changed.sh.
+          fetch-depth: 2
+
+      - name: See whether the full builds are needed
+        id: changed
+        shell: bash
+        run: sh scripts/build-changed.sh >> "$GITHUB_OUTPUT"
 
       # The dated nightly rust-toolchain.toml names, read from the checkout.
       # rustup ignores --component and --target on an install without a
@@ -184,6 +205,7 @@ jobs:
         run: |
           rustup toolchain install --profile minimal
           rustup component add clippy
+          rustup component add llvm-tools
 
       # Some Rust tests run Python scripts.
       - name: Install Python
@@ -191,12 +213,17 @@ jobs:
         with:
           python-version: '3.15'
 
+      - name: Name the cache after the dependencies
+        id: deps
+        shell: bash
+        run: echo "hash=$(sh scripts/deps-hash.sh)" >> "$GITHUB_OUTPUT"
+
       - name: Restore the Rust build
         id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
-          key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          key: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ steps.deps.outputs.hash }}
           restore-keys: macos-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
       # The tests take about two minutes here. A hung test used to run into
@@ -206,6 +233,10 @@ jobs:
       - name: Run tests
         timeout-minutes: 15
         run: cargo test --locked
+
+      # The ios job runs the runner's own tests on macOS.
+      - name: Check the LLVM tools
+        run: python3 scripts/pgo.py doctor
 
       - name: Run clippy
         run: cargo clippy --locked --all-targets -- -D warnings
@@ -217,6 +248,20 @@ jobs:
           cargo build --locked
           ./target/debug/poopterm --version
 
+      # Trained on 1 MiB, enough to prove each step works on macOS. dist
+      # falls back to a plain build, so what it built is checked too.
+      - name: Make a PGO build
+        if: steps.changed.outputs.full == 'true'
+        shell: bash
+        run: |
+          python3 scripts/pgo.py dist 1
+          python3 scripts/pgo.py describe | grep 'with profile-guided optimization'
+
+      - name: Drop Poopterm's own builds from the cache
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sh scripts/prune-cache.sh
+
       - name: Save the Rust build
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -225,11 +270,11 @@ jobs:
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
   # The native Windows build: ConPTY shells, the software presenter and
-  # the optional Vulkan renderer, tested and linted on windows-latest.
+  # the optional Vulkan renderer, tested and linted on Windows.
   # The Python release tools are not run there; the check job covers them.
   windows:
-    runs-on: windows-latest
-    timeout-minutes: 30
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
     concurrency:
       group: ci-windows-${{ github.event_name == 'push' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'push' }}
@@ -238,6 +283,13 @@ jobs:
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
+          # The merge commit and its first parent, for build-changed.sh.
+          fetch-depth: 2
+
+      - name: See whether the full builds are needed
+        id: changed
+        shell: bash
+        run: sh scripts/build-changed.sh >> "$GITHUB_OUTPUT"
 
       # The dated nightly rust-toolchain.toml names, read from the checkout.
       # rustup ignores --component and --target on an install without a
@@ -246,6 +298,7 @@ jobs:
         run: |
           rustup toolchain install --profile minimal
           rustup component add rustfmt clippy
+          rustup component add llvm-tools
 
       # Some Rust tests run Python scripts.
       - name: Install Python
@@ -253,12 +306,17 @@ jobs:
         with:
           python-version: '3.15'
 
+      - name: Name the cache after the dependencies
+        id: deps
+        shell: bash
+        run: echo "hash=$(sh scripts/deps-hash.sh)" >> "$GITHUB_OUTPUT"
+
       - name: Restore the Rust build
         id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
-          key: windows-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          key: windows-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ steps.deps.outputs.hash }}
           restore-keys: windows-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Run fmt
@@ -266,6 +324,12 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked
+
+      - name: Check the LLVM tools and the PGO runner
+        shell: bash
+        run: |
+          python scripts/pgo.py doctor
+          python -m unittest tests.test_llvm_tools tests.test_pgo
 
       - name: Run clippy
         run: cargo clippy --locked --all-targets -- -D warnings
@@ -275,6 +339,20 @@ jobs:
         run: |
           cargo build --release --locked
           ./target/release/poopterm.exe --version
+
+      # Trained on 1 MiB, enough to prove each step works on Windows. dist
+      # falls back to a plain build, so what it built is checked too.
+      - name: Make a PGO build
+        if: steps.changed.outputs.full == 'true'
+        shell: bash
+        run: |
+          python scripts/pgo.py dist 1
+          python scripts/pgo.py describe | grep 'with profile-guided optimization'
+
+      - name: Drop Poopterm's own builds from the cache
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sh scripts/prune-cache.sh
 
       - name: Save the Rust build
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
@@ -286,7 +364,7 @@ jobs:
   # The unsigned iPhone and iPad app, and the release tools' tests, some of
   # which patch and build ports with Apple's tools.
   ios:
-    runs-on: macos-latest
+    runs-on: macos-26
     # About five minutes once the ports are cached; ten more when they are not.
     timeout-minutes: 45
     # As the macos job's, for the same reasons.
@@ -313,12 +391,17 @@ jobs:
 
       # The app's release build for aarch64-apple-ios, which no other job
       # builds, so it has a cache of its own.
+      - name: Name the cache after the dependencies
+        id: deps
+        shell: bash
+        run: echo "hash=$(sh scripts/deps-hash.sh)" >> "$GITHUB_OUTPUT"
+
       - name: Restore the Rust build
         id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
-          key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ steps.deps.outputs.hash }}
           restore-keys: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-
 
       # The ports' sources, pinned by SHA-256 in ios/ports/sources: each
@@ -378,6 +461,11 @@ jobs:
             target/ios-packages
           key: ${{ steps.built-ports.outputs.cache-primary-key }}
 
+      - name: Drop Poopterm's own builds from the cache
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: sh scripts/prune-cache.sh
+
       - name: Save the Rust build
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -386,25 +474,35 @@ jobs:
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
   freebsd:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # Booting the VM and a cold build take a few minutes; a hang should not take 6 hours.
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
+          # The merge commit and its first parent, for build-changed.sh.
+          fetch-depth: 2
+      - name: See whether the full builds are needed
+        id: changed
+        shell: bash
+        run: sh scripts/build-changed.sh >> "$GITHUB_OUTPUT"
       - name: Build and test on FreeBSD
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        env:
+          FULL_BUILDS: ${{ steps.changed.outputs.full }}
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           usesh: true
+          envs: FULL_BUILDS
           # Nothing after this step reads the VM's files; copying target/
           # back took minutes.
           copyback: false
           # Only what needs FreeBSD itself: the tests (PTYs, shells, paths)
           # and a binary that runs. Formatting and lints, BSD code included,
-          # run on Linux; no FreeBSD release binary ships, so no slow LTO
-          # build. Libraries only, not the whole X server.
+          # run on Linux. No FreeBSD release binary ships, so the slow PGO
+          # build runs only when the build itself changed. Libraries only,
+          # not the whole X server.
           prepare: |
             pkg install -y curl pkgconf libX11 libxkbcommon wayland bash zsh python311
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh
@@ -412,14 +510,21 @@ jobs:
           run: |
             . "$HOME/.cargo/env"
             rustup toolchain install --profile minimal
+            rustup component add llvm-tools
             cargo test --locked
             cargo build --locked
             ./target/debug/poopterm --version
+            python3.11 scripts/pgo.py doctor
+            python3.11 -m unittest tests.test_llvm_tools tests.test_pgo
+            if [ "$FULL_BUILDS" = true ]; then
+              python3.11 scripts/pgo.py dist 1
+              python3.11 scripts/pgo.py describe | grep 'with profile-guided optimization'
+            fi
 
   # musl and rustup's static default: the binary must stay dynamically
   # linked, or winit cannot load the Wayland and X11 libraries.
   alpine:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     container: alpine:latest
     steps:
@@ -457,26 +562,43 @@ jobs:
           test "$status" = 1
           grep -q 'needs an x86-64-v2 CPU.*lacks SSE4.2, POPCNT' refused.txt
 
+  # The amd64 package: built in a container with an older glibc than the
+  # runner's, so it installs on Debian 12, then installed and run on Debian
+  # 13. The PGO and BOLT build releases ship when the build itself changed.
   debian-package:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
+          # The merge commit and its first parent, for build-changed.sh.
+          fetch-depth: 2
 
-      - name: Install Linux and Debian packaging libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev dpkg-dev ncurses-bin
+      - name: See whether the full builds are needed
+        id: changed
+        shell: bash
+        run: sh scripts/build-changed.sh >> "$GITHUB_OUTPUT"
 
-      - name: Install nightly Rust
-        run: rustup toolchain install --profile minimal
+      - name: Build the package and try it on Debian 13
+        env:
+          BUILD: ${{ steps.changed.outputs.full == 'true' && 'dist' || 'release' }}
+        run: bash scripts/package-deb-container.sh amd64 "$BUILD"
 
-      - name: Build release binary
-        run: cargo build --release --locked
+      # dist falls back when BOLT or PGO fails; a release must not find out.
+      - name: Check the full build kept every optimization
+        if: steps.changed.outputs.full == 'true'
+        run: python3 scripts/pgo.py describe | grep 'profile-guided optimization and BOLT'
 
-      - name: Build Debian package
-        run: bash scripts/package-deb.sh
+      # For fedora-package, which packages it as releases do.
+      - name: Hand the binary to the Fedora job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: poopterm-linux-amd64
+          path: target/release/poopterm
+          if-no-files-found: error
+          retention-days: 1
 
       # For trying out a pull request's package; releases build their own.
       # Uploaded as the .deb itself, named after it, so it installs as is.
@@ -492,16 +614,30 @@ jobs:
   # container with the amd64 package's older glibc, then installed and run on
   # a clean Debian 13.
   debian-package-arm:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
+          # The merge commit and its first parent, for build-changed.sh.
+          fetch-depth: 2
+
+      - name: See whether the full builds are needed
+        id: changed
+        shell: bash
+        run: sh scripts/build-changed.sh >> "$GITHUB_OUTPUT"
 
       - name: Build the arm64 package and try it on Debian 13
-        run: bash scripts/package-deb-arm64.sh
+        env:
+          BUILD: ${{ steps.changed.outputs.full == 'true' && 'dist' || 'release' }}
+        run: bash scripts/package-deb-container.sh arm64 "$BUILD"
+
+      # No BOLT here: it would undo the linker's fix for Cortex-A53 CPUs.
+      - name: Check the full arm64 build kept every optimization
+        if: steps.changed.outputs.full == 'true'
+        run: python3 scripts/pgo.py describe | grep 'with profile-guided optimization'
 
       # For trying out a pull request's package; releases build their own.
       - name: Upload arm64 Debian package
@@ -516,7 +652,7 @@ jobs:
   # without NEON included: cross-compiled, then packed, installed and run
   # under qemu, as these runners' CPUs run no 32-bit code.
   debian-package-armhf:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -539,10 +675,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Builds and installs the RPM on current Fedora. Releases package the
-  # Ubuntu-built PGO binary instead, whose older glibc Fedora also runs.
+  # Packages the Debian job's binary as an RPM, as releases do, and installs
+  # it on current Fedora, which also runs that binary's older glibc.
   fedora-package:
-    runs-on: ubuntu-latest
+    needs: [debian-package]
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     container: registry.fedoraproject.org/fedora:latest
     steps:
@@ -551,15 +688,18 @@ jobs:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
 
-      - name: Install Fedora packaging libraries and nightly Rust
-        run: |
-          dnf install -y gcc pkgconf-pkg-config libX11-devel libxkbcommon-devel wayland-devel rpm-build ncurses cpio python3 curl
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh
-          sh /tmp/rustup.sh -y --default-toolchain none --profile minimal
-          . "$HOME/.cargo/env" && rustup toolchain install --profile minimal
+      - name: Install Fedora packaging tools
+        run: dnf install -y rpm-build ncurses cpio python3
 
-      - name: Build release binary
-        run: . "$HOME/.cargo/env" && cargo build --release --locked
+      - name: Take the binary from the Debian job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: poopterm-linux-amd64
+          path: target/release
+
+      # Artifacts keep no file modes.
+      - name: Make the binary executable
+        run: chmod +x target/release/poopterm
 
       - name: Test the RPM packaging script
         run: python3 -m unittest tests.test_package_rpm
@@ -585,7 +725,7 @@ jobs:
 
   # Builds the PKGBUILD with makepkg and installs the result on Arch Linux.
   arch-package:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     container: archlinux:latest
     steps:
@@ -620,12 +760,13 @@ jobs:
   # The Nix flake on both Linux architectures: `nix flake check` builds the
   # package as it ships (fat LTO, PGO, BOLT) with its install check, runs
   # the tests, clippy and rustfmt in the sandbox, and checks the Nix files'
-  # formatting; then the package is run and its terminfo entry read.
+  # formatting; then the package is run and its terminfo entry read. A pull
+  # request that leaves the build alone gets the plain package instead.
   nix:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -633,17 +774,38 @@ jobs:
         with:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
+          # The merge commit and its first parent, for build-changed.sh.
+          fetch-depth: 2
 
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: See whether the full builds are needed
+        id: changed
+        shell: bash
+        run: sh scripts/build-changed.sh >> "$GITHUB_OUTPUT"
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
       # flake.lock must already hold every input: a flake that needs
       # updating to evaluate fails here instead of fetching something new.
       - name: Check the flake
+        if: steps.changed.outputs.full == 'true'
         run: nix flake check -L --no-update-lock-file
 
-      - name: Run the Nix package
+      # The same checks around one plain build: the package's three builds
+      # and two training runs took most of the slowest job here.
+      - name: Check the flake without the PGO build
+        if: steps.changed.outputs.full != 'true'
         run: |
-          nix build -L --no-update-lock-file
+          nix flake check --no-build --no-update-lock-file
+          system=$(nix eval --raw --impure --expr builtins.currentSystem)
+          for check in tests clippy rustfmt nixfmt; do
+            nix build -L --no-link --no-update-lock-file ".#checks.$system.$check"
+          done
+
+      - name: Run the Nix package
+        env:
+          PACKAGE: ${{ steps.changed.outputs.full == 'true' && 'poopterm' || 'poopterm-plain' }}
+        run: |
+          nix build -L --no-update-lock-file ".#$PACKAGE"
           ./result/bin/poopterm --version
           TERMINFO_DIRS=$PWD/result/share/terminfo nix shell --inputs-from . nixpkgs#ncurses -c infocmp xterm-poopterm >/dev/null
 
@@ -652,7 +814,7 @@ jobs:
   # shellcheck checks the repository's shell scripts, and ruff its Python
   # (the rules are in ruff.toml).
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -699,7 +861,7 @@ jobs:
     name: CI passed
     needs: [check, lint, windows, freebsd, alpine, debian-package, debian-package-arm, debian-package-armhf, fedora-package, arch-package, nix]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Check every non-Apple job succeeded
@@ -717,9 +879,10 @@ jobs:
     # security fix or after a missed week. The Apple jobs are here, not in
     # ci-passed, so a release still waits for them while a merge does not.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    # Builds the Debian and RPM packages after the version bump, on the same
-    # old glibc as the debian-package job.
-    runs-on: ubuntu-22.04
+    # Builds the Debian and RPM packages after the version bump, in the same
+    # container as the debian-package job. No caches: what ships is built
+    # from the tag and pinned downloads alone.
+    runs-on: ubuntu-26.04
     # The PGO build compiles three times and trains in between.
     timeout-minutes: 60
     permissions:
@@ -741,14 +904,10 @@ jobs:
           # main is protected; this write deploy key is the ruleset's only
           # bypass, so the release commits can land there.
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
-      - name: Install Linux, Debian and RPM packaging libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev dpkg-dev ncurses-bin rpm
-      - name: Install nightly Rust and its LLVM tools
-        # llvm-tools holds the llvm-profdata that matches rustc's LLVM.
-        run: |
-          rustup toolchain install --profile minimal
-          rustup component add llvm-tools
-      # Ubuntu 22.04 ships Python 3.10; the release scripts need tomllib (3.11).
+      # Rust and LLVM are installed in the container.
+      - name: Install RPM packaging tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ncurses-bin rpm
+      # The same Python as every other job; the release scripts need tomllib.
       - name: Install Python for the release scripts
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -774,7 +933,7 @@ jobs:
   release-arm:
     needs: [release]
     if: needs.release.outputs.version != ''
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     # As the release job: the PGO build compiles three times.
     timeout-minutes: 60
     permissions:
@@ -815,7 +974,7 @@ jobs:
   release-armhf:
     needs: [release]
     if: needs.release.outputs.version != ''
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     permissions:
       contents: write
@@ -859,7 +1018,7 @@ jobs:
   release-ios:
     needs: [release, release-arm, release-armhf]
     if: needs.release.outputs.version != ''
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 60
     permissions:
       contents: write
@@ -894,12 +1053,16 @@ jobs:
           path: target/ios-ports-cache
           key: ios-ports-${{ hashFiles('ios/ports/sources') }}
           restore-keys: ios-ports-
+      - name: Name the cache after the dependencies
+        id: deps
+        shell: bash
+        run: echo "hash=$(sh scripts/deps-hash.sh)" >> "$GITHUB_OUTPUT"
       # The ios job's dependencies; the ports are built from scratch.
       - name: Restore the Rust build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
-          key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ steps.deps.outputs.hash }}
           restore-keys: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Attach the iOS app and publish the release
         env:

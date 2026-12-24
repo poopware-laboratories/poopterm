@@ -7,7 +7,7 @@
 # they go on the binary's run path.
 #
 # By default it ships what the releases ship: the release profile's fat LTO,
-# then scripts/pgo.sh trains an instrumented build on the benchmark corpus
+# then scripts/pgo.py trains an instrumented build on the benchmark corpus
 # (headless, so it runs in the sandbox), rebuilds it with the profile and,
 # with llvm-bolt, lays it out again. `enablePgo = false` is the plain release
 # build, quicker for development; `enableBolt = false` stops after PGO.
@@ -22,6 +22,7 @@
   llvmPackages,
   ncurses,
   patchelf,
+  python3,
   vulkan-loader,
   wayland,
   libxkbcommon,
@@ -50,7 +51,7 @@ let
     libxi
     libxrandr
   ];
-  # scripts/pgo.sh's outputs; the plain build is cargo's own.
+  # scripts/pgo.py's outputs; the plain build is cargo's own.
   binary =
     if enableBolt then
       "target/pgo/bolt/poopterm"
@@ -85,7 +86,8 @@ rustPlatform.buildRustPackage {
       ../terminfo
       ../packaging/poopterm.desktop
       ../scripts/install.sh
-      ../scripts/pgo.sh
+      ../scripts/pgo.py
+      ../scripts/llvm_tools.py
       ../scripts/build.sh
       ../LICENSE
       ../THIRD_PARTY_NOTICES
@@ -99,9 +101,10 @@ rustPlatform.buildRustPackage {
     ncurses
     patchelf
   ]
+  ++ lib.optional enablePgo python3
   ++ lib.optional enableBolt llvmPackages.bolt;
 
-  # Each step on its own rather than `pgo.sh dist`, which falls back to a
+  # Each step on its own rather than `pgo.py dist`, which falls back to a
   # plain build when one fails: here a failure fails the build, so the
   # package never ships less optimized than it says.
   buildPhase = lib.optionalString enablePgo ''
@@ -111,8 +114,8 @@ rustPlatform.buildRustPackage {
     mkdir -p "$HOME"
     # Never tuned to the builder's CPU: the x86-64-v2 baseline, as releases.
     export POOPTERM_PORTABLE=1
-    sh scripts/pgo.sh all
-    ${lib.optionalString enableBolt "sh scripts/pgo.sh bolt"}
+    python3 scripts/pgo.py all
+    ${lib.optionalString enableBolt "python3 scripts/pgo.py bolt"}
     runHook postBuild
   '';
   dontCargoBuild = enablePgo;

@@ -38,11 +38,15 @@ cd fuzz && cargo fuzz run tokenizer     # one fuzz target (needs cargo install c
 - Formatting: hard tabs, width 100 (`rustfmt.toml`). Always run `cargo fmt`.
 - Linux build deps: `pkg-config libx11-dev libxkbcommon-dev libwayland-dev`.
 - CI (`.github/workflows/ci.yml`) runs fmt, test and clippy (including
-  clippy for FreeBSD) on Linux; test and clippy in one macOS job and the
-  iOS app (a fat LTO release build) in another, side by side; release
-  builds in the Debian (amd64, arm64 and armhf), Fedora and Arch package jobs; `nix flake check` (the PGO and BOLT
-  package, tests, clippy, rustfmt) on x86-64 and arm64; and the tests and
-  a debug build in a FreeBSD VM and on Alpine (musl). The ruleset requires
+  clippy for FreeBSD) on Linux; the same on Windows; test and clippy in one
+  macOS job and the iOS app (a fat LTO release build) in another, side by
+  side; release builds in the Debian (amd64, arm64 and armhf) and Arch
+  package jobs, the Fedora job packaging the amd64 one's binary; the Nix
+  flake's checks (package, tests, clippy, rustfmt) on x86-64 and arm64; and
+  the tests and a debug build in a FreeBSD VM and on Alpine (musl). The slow
+  PGO and BOLT builds (Debian amd64 and arm64, Nix, macOS, Windows, FreeBSD)
+  run on `main` and for pull requests that change the build itself:
+  `scripts/build-changed.sh` lists those files. The ruleset requires
   `CI passed`, which waits for every job except the macOS and iOS ones: they
   still run on every pull request, but only a release on `main` waits for
   them. A queued or failed Apple job must not hold up a merge.

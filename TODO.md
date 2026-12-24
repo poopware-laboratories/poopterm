@@ -139,15 +139,17 @@ packaging side of that is vgs499p's area.
 
 Open:
 
-- A staged PGO + BOLT pipeline producing the binary in every release
-  artifact ([#34](https://github.com/poopware-laboratories/poopterm/issues/34));
-  PGO (#32) and BOLT (#33) work for local builds already.
 - Sample-based PGO (AutoFDO) from perf profiles of real use, with nightly
   `-Zprofile-sample-use` ([#35](https://github.com/poopware-laboratories/poopterm/issues/35)).
 - Hot-function ordering and identical code folding at link time, which
   also works on macOS ([#38](https://github.com/poopware-laboratories/poopterm/issues/38)).
 
 Done (the issues hold the numbers):
+
+- A staged PGO + BOLT pipeline (`scripts/pgo.py`) producing the binary in the
+  amd64 and arm64 Debian packages and the RPM, without BOLT on arm64
+  ([#34](https://github.com/poopware-laboratories/poopterm/issues/34)). armhf
+  and iOS are cross-compiled, so they cannot be trained where they are built.
 
 - Runtime CPU dispatch to x86-64-v3 copies of the tokenizer,
   printing, cell fills, UTF-8 validation and glyph blending (#36, #125);

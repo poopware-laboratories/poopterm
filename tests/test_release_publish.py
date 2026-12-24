@@ -38,7 +38,7 @@ class Publish(unittest.TestCase):
         self.git('remote', 'add', 'origin', str(self.remote))
         (self.repo / 'scripts').mkdir()
         (self.repo / 'Formula').mkdir()
-        for name in ['release.py', 'release.sh', 'release-arm64.sh', 'release-armhf.sh', 'release-ios.sh']:
+        for name in ['release.py', 'release.sh', 'release-arm64.sh', 'release-armhf.sh', 'release-ios.sh', 'pgo.py', 'llvm_tools.py']:
             shutil.copy(SOURCE / 'scripts' / name, self.repo / 'scripts' / name)
         today = datetime.datetime.now(datetime.UTC).date()
         self.version = f'{today.year % 100}.{today.month}.0'
@@ -71,15 +71,21 @@ echo "rpm $version" >> "$FAKE_GH_ROOT/build.log"
 echo built > "dist/poopterm-${version}-1.x86_64.rpm"
 ''')
         rpm.chmod(0o755)
-        # The arm64 package, built and tried in containers (package-deb-arm64.sh).
-        arm = self.repo / 'scripts/package-deb-arm64.sh'
-        arm.write_text('''#!/usr/bin/env bash
+        # The 64-bit packages, built and tried in containers; `pgo.py dist`,
+        # which runs there, leaves a manifest and is tested in test_pgo.
+        container = self.repo / 'scripts/package-deb-container.sh'
+        container.write_text('''#!/usr/bin/env bash
 set -euo pipefail
-version=${FAKE_ARM_VERSION:-$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)}
+version=$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)
+echo "$* $version" >> "$FAKE_GH_ROOT/build.log"
+[ ! -e "$FAKE_GH_ROOT/fail-$1" ]
+if [[ $1 == amd64 ]]; then
+  mkdir -p target/pgo
+  echo '{"tier": "pgo+bolt", "rustc": "1.2.3", "llvm": "4.5.6"}' > target/pgo/manifest.json
+  exec bash scripts/package-deb.sh
+fi
 rm -f dist/poopterm_*.deb
-echo "arm64 $* $version" >> "$FAKE_GH_ROOT/build.log"
-[ ! -e "$FAKE_GH_ROOT/fail-arm" ]
-echo built > "dist/poopterm_${version}-1_arm64.deb"
+echo built > "dist/poopterm_${FAKE_ARM_VERSION:-$version}-1_arm64.deb"
 ''')
         armhf = self.repo / 'scripts/package-deb-armhf.sh'
         armhf.write_text('''#!/usr/bin/env bash
@@ -131,6 +137,7 @@ if sys.argv[1] == 'api':
         releases.insert(0, {'tag_name': tag, 'draft': draft, 'assets': [{'name': name} for name in assets]})
     print(json.dumps(releases))
 if sys.argv[1:3] == ['release', 'create']:
+    (root / 'notes').write_text(Path(sys.argv[sys.argv.index('--notes-file') + 1]).read_text())
     (root / 'released').write_text(sys.argv[3])
     if '--draft' in sys.argv:
         (root / 'draft').touch()
@@ -148,12 +155,6 @@ if sys.argv[1:3] == ['release', 'edit'] and '--draft=false' in sys.argv:
     (root / 'draft').unlink(missing_ok=True)
 ''')
         gh.chmod(0o755)
-        # Releases ship the PGO build; pgo.sh itself is tested in test_pgo.
-        pgo = self.repo / 'scripts/pgo.sh'
-        pgo.write_text('''#!/bin/sh
-echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_ROOT/build.log"
-[ ! -e "$FAKE_GH_ROOT/fail-build" ]
-''')
         # The scripts' scratch files, apart from every other test's and run's.
         self.tmp = self.root / 'tmp'
         self.tmp.mkdir()
@@ -399,7 +400,7 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         version = self.version.rsplit('.', 1)[0] + '.1'
         self.assertEqual(self.uploads(), self.everything(version))
         build = (self.root / 'build.log').read_text().splitlines()
-        self.assertEqual(build, [f'pgo dist {version}', f'package {version}', f'rpm {version}',
+        self.assertEqual(build, [f'amd64 dist {version}', f'package {version}', f'rpm {version}',
                                  f'arm64 dist {version}', f'armhf {version}', f'ipa {version}'])
 
     def packages(self, version):
@@ -465,10 +466,10 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
         self.assertEqual(self.uploads(), [])
 
     def test_a_failed_build_stops_before_the_github_release(self):
-        (self.root / 'fail-build').touch()
+        (self.root / 'fail-amd64').touch()
         self.assertNotEqual(self.publish().returncode, 0)
         self.assertNotIn('release create', (self.root / 'api.log').read_text())
-        (self.root / 'fail-build').unlink()
+        (self.root / 'fail-amd64').unlink()
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         version = self.version.rsplit('.', 1)[0] + '.1'
@@ -501,6 +502,28 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
             self.assertNotIn('/tmp/', source, name)
             self.assertIn('mktemp', source, name)
             self.assertIn('trap ', source, name)
+
+    def notes(self):
+        """The notes the release was created with; the fake keeps a copy."""
+        return (self.root / 'notes').read_text()
+
+    def test_the_notes_say_how_the_x86_64_packages_were_optimized(self):
+        self.assertEqual(self.publish().returncode, 0)
+        self.assertTrue(self.notes().startswith(f'## {self.next_version()} '), self.notes())
+        self.assertTrue(self.notes().endswith(
+            '### Build\n\n- x86-64 packages: Built with profile-guided optimization and BOLT '
+            '(rustc 1.2.3, LLVM 4.5.6).\n'), self.notes())
+
+    def test_a_release_without_a_build_manifest_still_gets_its_notes(self):
+        container = self.repo / 'scripts/package-deb-container.sh'
+        container.write_text(container.read_text().replace("> target/pgo/manifest.json", "> /dev/null"))
+        self.git('commit', '-am', 'Build without a manifest')
+        self.git('push', 'origin', 'main')
+        self.env['GITHUB_SHA'] = self.git('rev-parse', 'HEAD').strip()
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('### Build', self.notes())
+        self.assertIn(f'## {self.next_version()} ', self.notes())
 
     def output(self):
         """What release.sh handed the iOS job, run alone."""
@@ -591,11 +614,11 @@ echo "pgo $* $(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml)" >> "$FAKE_GH_
 
     def test_a_failed_arm64_build_leaves_a_draft_that_a_rerun_finishes(self):
         (self.root / 'immutable').touch()
-        (self.root / 'fail-arm').touch()
+        (self.root / 'fail-arm64').touch()
         self.assertNotEqual(self.publish().returncode, 0)
         self.assertTrue((self.root / 'draft').exists())
         self.assertEqual(self.uploads(), self.packages(self.next_version()))
-        (self.root / 'fail-arm').unlink()
+        (self.root / 'fail-arm64').unlink()
         (self.root / 'api.log').unlink()
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -147,7 +147,7 @@ The profile includes generating the corpus; look at the costs under
 
 ### Profile-guided optimization
 
-`scripts/pgo.sh` (or the `make pgo*` targets) builds an instrumented
+`scripts/pgo.py` (or the `make pgo*` targets) builds an instrumented
 binary, trains it, merges the profiles with the toolchain's own
 `llvm-profdata` (from the `llvm-tools` component, added if missing) and
 rebuilds with them. No other tools are needed.
@@ -160,6 +160,8 @@ make bolt            # Linux: profile the PGO build and lay it out with BOLT
 make pgo-compare     # release vs PGO vs BOLT, same benchmark
 make pgo-install     # build what releases ship and install it system-wide
 make pgo-clean       # forget the profiles
+make pgo-clean-all   # forget the PGO and BOLT builds too
+make doctor          # the LLVM tools found and their versions; changes nothing
 ```
 
 `poopterm --benchmark` needs no window and covers every workload, the
@@ -175,13 +177,32 @@ go to `target/pgo/training.log` (BOLT's to `target/pgo/bolt/training.log`)
 instead of the screen; they say nothing about the build being installed.
 Measure that with `make pgo-compare`.
 
-Released Debian and RPM packages ship the PGO build: the release job runs
-`scripts/pgo.sh dist`, which instruments, trains and rebuilds, then puts the
-result at `target/release/poopterm`. The arm64 package gets the same build, trained on
-an arm64 runner (`scripts/package-deb-arm64.sh dist`). If any step fails, it builds a plain
-release binary instead and logs a warning. The armhf package is a plain,
-cross-compiled release build. `make pgo-install` builds and
-installs the same binary. On an i3-N305 (headless, medians
+Released amd64 and arm64 Debian packages and the RPM ship the PGO build, laid
+out by BOLT on x86-64. arm64 goes without: BOLT would undo the linker's fix
+for a bug of Cortex-A53 CPUs (erratum 843419), which many phones and boards
+have, and refuses a binary that holds it. The release jobs run `scripts/pgo.py dist` in an Ubuntu
+22.04 container on a machine of that architecture
+(`scripts/package-deb-container.sh ARCH dist`). It instruments, trains and
+rebuilds, then puts the result at `target/release/poopterm`. It ships the
+best build that worked and warns about the rest: PGO without BOLT if BOLT
+fails, a plain release build if PGO does. `target/pgo/manifest.json` records
+which one, with the tools' versions and the binary's hash, and the release
+notes say so for the x86-64 packages. The armhf package is a plain,
+cross-compiled release build.
+
+`dist` trains from scratch each time; `SESSIONS=1` adds what `make pgo-use`
+saved. `make pgo-install` builds and installs the same binary, after checking
+that the tools and the destination are there, and compares what it installed
+with what it built. `TUNE=native` tunes it for this CPU and `TUNE=portable`
+for any; the default is native on macOS and portable elsewhere.
+
+PGO needs rustup's `llvm-tools` component (`rustup component add
+llvm-tools`); nothing installs it for you. It works on Linux, macOS, FreeBSD
+and Windows (`python scripts/pgo.py dist`, without `make`); BOLT works on
+64-bit Linux only. CI makes these builds on all four when a pull request
+changes the build itself (`scripts/build-changed.sh`), and on `main`.
+
+On an i3-N305 (headless, medians
 of three alternating runs) the trained build is 5% faster overall: cursor
 +14%, editor +14%, shell +12%, source +10%, tui +10%, compiler +9%, and
 emoji −2.5%. Fed interactively (`--read 16 --frame-every 64`) it is 13%
@@ -192,7 +213,10 @@ faster.
 On Linux, `make bolt` (and `dist`, when `llvm-bolt` and `merge-fdata` are
 installed: Fedora `llvm-bolt`, Debian and Ubuntu `bolt-<version>`, named
 through `LLVM_BOLT` and `MERGE_FDATA` when they carry the version) lays the
-PGO build out again. The PGO build links with `--emit-relocs` and keeps its
+PGO build out again. Its major version must match rustc's LLVM for `dist`;
+`make bolt` only warns. Releases use LLVM's own build, pinned in
+`scripts/fetch-bolt.sh`: move that pin with `rust-toolchain.toml` when rustc
+moves to another LLVM. The PGO build links with `--emit-relocs` and keeps its
 symbols so BOLT can move code; `bolt` instruments it, runs the same training,
 merges the profiles and rewrites it: basic blocks by ext-TSP, functions by
 cache-directed sort, cold code split off, identical functions folded. The new
@@ -202,7 +226,9 @@ unbolted build for comparison, and `make pgo-compare` runs all three. If BOLT
 fails, `dist` ships the PGO build with a warning; without the tools it says
 so and does the same.
 
-Instrumentation works everywhere, CI VMs included, which have no LBR. On the
+Instrumentation works everywhere, CI VMs included, which have no LBR. On
+hardware with branch records, `scripts/pgo.py bolt --lbr` samples them with
+perf instead (not tried on such a CPU yet). On the
 i3-N305 (medians of three alternating runs, PGO against PGO + BOLT) BOLT adds
 2.9% overall and 2.3% fed interactively: shell +9.6%, compiler +7.0%, sixel
 +6.5%, truecolor +5.0%, cjk +3.8%, cursor +3.1%; kitty-png −0.9% is within
@@ -620,8 +646,8 @@ ASCII, raw UTF-8, common-width UTF-8, styled, grapheme and retention fixtures.
 x86-64 builds target x86-64-v2 (SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT,
 CMPXCHG16B) instead of the original SSE2-only x86-64: `.cargo/config.toml`
 enables those features, and `scripts/build.sh` adds them whenever
-`RUSTFLAGS` is set, since that variable replaces the config (`pgo.sh`
-release builds, makepkg). They are enabled one by one, not with
+`RUSTFLAGS` is set, since that variable replaces the config (makepkg);
+`pgo.py` adds them to its own. They are enabled one by one, not with
 `-Ctarget-cpu=x86-64-v2`: LLVM's x86-64-v2 model also brings Sandy Bridge
 tuning, which turns rotates into `shld`. On this Alder Lake-N that made
 SipHash (the hyperlink table) take about 10% of the shell workload, and
@@ -645,7 +671,7 @@ so try it with a static binary there.
 
 `make`, `make install` and local PGO builds use `-Ctarget-cpu=native` on
 macOS. Rustc detects the processor and tunes dependencies as well as the
-terminal. CI, cross compilation, staged packages and `pgo.sh dist` default
+terminal. CI, cross compilation, staged packages and `pgo.py dist` default
 to portable architecture builds; `POOPTERM_PORTABLE=1` opts out locally.
 Explicit `target-cpu` flags take precedence. This is a source-build policy,
 not compilation at app startup.

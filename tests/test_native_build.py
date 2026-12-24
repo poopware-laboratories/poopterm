@@ -172,7 +172,7 @@ class NativeBuildTests(BuildScript):
         result = subprocess.run(['make', '-n', 'pgo-install', 'POOPTERM_PORTABLE=1'],
                                 cwd=ROOT, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('POOPTERM_PORTABLE=1 sh scripts/pgo.sh dist', result.stdout)
+        self.assertRegex(result.stdout, r'(?m)^POOPTERM_PORTABLE=1 .*sh scripts/pgo\.sh dist')
 
     def test_make_run_builds_with_the_shared_wrapper_before_launching(self):
         result = subprocess.run(['make', '-n', 'run'], cwd=ROOT,
