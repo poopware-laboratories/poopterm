@@ -309,9 +309,10 @@ fn shaped_row(
 			end += 1;
 		}
 		let chars: Vec<char> = cells[start..end].iter().map(|cell| cell.ch).collect();
-		if chars
-			.iter()
-			.any(|&ch| ch == 'w' || ch.is_ascii_punctuation())
+		if end - start >= 2
+			&& chars
+				.iter()
+				.any(|&ch| ch == 'w' || ch.is_ascii_punctuation())
 			&& let Some((glyphs, synth)) = fonts.shape_run(&chars, style)
 		{
 			for (slot, glyph) in shaped[start..end].iter_mut().zip(glyphs) {
@@ -325,8 +326,12 @@ fn shaped_row(
 
 fn shape_cell(view: &GridView, cells: &[Cell], row: usize, at: usize) -> bool {
 	let cell = &cells[at];
+	let plain_extra = cell.extra == NO_EXTRA
+		|| (view.frame.marks(cell).is_empty()
+			&& view.frame.multicell(cell).is_none()
+			&& !view.frame.is_link(cell));
 	cell.width == 1
-		&& cell.extra == NO_EXTRA
+		&& plain_extra
 		&& cell.ch != PLACEHOLDER
 		&& !boxdraw::covers(cell.ch)
 		&& cell.attrs
@@ -337,9 +342,22 @@ fn shape_cell(view: &GridView, cells: &[Cell], row: usize, at: usize) -> bool {
 				| attr::CONCEAL
 				| attr::BLINK)
 			== 0
-		&& !view.frame.is_link(cell)
 		&& view.frame.cursor != Some((at, row))
 		&& view.frame.guide != Some(row)
+		&& !contains(
+			view.selection,
+			CellPoint {
+				row: view.frame.first_row + row,
+				col: at,
+			},
+		)
+		&& !contains(
+			view.search_match,
+			CellPoint {
+				row: view.frame.first_row + row,
+				col: at,
+			},
+		)
 		&& soft_glyph(view.frame, cell.ch).is_none()
 }
 

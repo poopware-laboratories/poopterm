@@ -306,6 +306,29 @@ fn an_italic_letter_and_its_upright_form_never_share_a_slot() {
 }
 
 #[test]
+fn shaped_glyph_ids_keep_their_own_atlas_slots() {
+	let mut fonts = fonts();
+	let glyph = fonts.glyph('H', 16.0);
+	let mut pen = pen();
+	pen.begin_frame(SIZE);
+	let whole = (0, 0, SIZE.0 as i32, SIZE.1 as i32);
+	for (x, glyph_id) in [(0, 1), (20, 2), (40, 1)] {
+		pen.glyph(
+			glyph,
+			Ink::Text(
+				Shape::Glyph(glyph_id, FontStyle::REGULAR),
+				16.0,
+				FontStyle::REGULAR,
+			),
+			(x, 0),
+			whole,
+			0xffff_ffff,
+		);
+	}
+	assert_eq!(pen.uploads.len(), 2, "repeated shaped ids reuse a slot");
+}
+
+#[test]
 fn bold_and_bold_italic_letters_keep_their_own_slots() {
 	let mut pen = pen();
 	pen.begin_frame(SIZE);

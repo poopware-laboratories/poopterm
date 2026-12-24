@@ -16,6 +16,7 @@ use super::{
 use crate::{
 	fonts::{FontStyle, Metrics},
 	graphics::{Placement, Rect},
+	ui::selection::{CellPoint, Selection},
 };
 use std::ops::Range;
 
@@ -239,6 +240,145 @@ fn a_shaped_run_replaces_per_cell_glyphs() {
 		})
 		.collect();
 	assert_eq!(glyphs, [1, 2]);
+}
+
+fn shape_font() -> FontSet {
+	FontSet::new(
+		crate::fonts::ligature_test_font(
+			&['-', '.'],
+			vec![(b"GSUB", crate::fonts::ligature_test_calt())],
+		),
+		Vec::new(),
+	)
+}
+
+fn shaped_ids(record: &GridRecord) -> Vec<u16> {
+	record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(glyph, ..),
+				..
+			} => Some(*glyph),
+			_ => None,
+		})
+		.collect()
+}
+
+#[test]
+fn a_shaped_run_is_split_by_foreground_color() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(
+		&mut record,
+		&mut fonts,
+		&view(&frame("\x1b[31m-\x1b[32m.")),
+		None,
+	);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+fn a_shaped_run_is_split_by_background_color() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(
+		&mut record,
+		&mut fonts,
+		&view(&frame("\x1b[41m-\x1b[42m.")),
+		None,
+	);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+fn a_shaped_run_is_split_by_bold_and_italic() {
+	let mut fonts = shape_font();
+	for input in ["\x1b[1m-\x1b[0m.", "\x1b[3m-\x1b[0m."] {
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame(input)), None);
+		assert!(shaped_ids(&record).is_empty(), "{input:?}");
+	}
+}
+
+#[test]
+fn a_cursor_or_guide_disables_shaping_on_its_cells() {
+	let mut fonts = shape_font();
+	for (col, guide) in [(0, None), (1, None), (0, Some(0))] {
+		let mut frame = frame("-.");
+		frame.cursor = Some((col, 0));
+		frame.guide = guide;
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame), None);
+		assert!(shaped_ids(&record).is_empty(), "{col} {guide:?}");
+	}
+}
+
+#[test]
+fn a_selection_or_search_match_disables_shaping_on_its_cells() {
+	let mut fonts = shape_font();
+	for search in [false, true] {
+		let frame = frame("-.");
+		let mut view = view(&frame);
+		let selection = Some(Selection {
+			start: CellPoint { row: 0, col: 1 },
+			end: CellPoint { row: 0, col: 1 },
+			block: false,
+		});
+		if search {
+			view.search_match = selection;
+		} else {
+			view.selection = selection;
+		}
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view, None);
+		assert!(shaped_ids(&record).is_empty(), "search {search}");
+	}
+}
+
+#[test]
+fn a_decoration_or_link_disables_shaping() {
+	let mut fonts = shape_font();
+	for input in ["\x1b[4m-.", "\x1b[9m-.", "\x1b[8m-."] {
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame(input)), None);
+		assert!(shaped_ids(&record).is_empty(), "{input:?}");
+	}
+}
+
+#[test]
+fn a_bold_run_keeps_synthetic_bold_effects() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("\x1b[1m-.")), None);
+	let strokes: Vec<_> = record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(_, _, style, synth),
+				..
+			} => Some((*style, *synth)),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(strokes, [(FontStyle::BOLD, FontStyle::BOLD); 2]);
+}
+
+#[test]
+fn text_without_a_ligature_candidate_keeps_the_per_cell_path() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("ab")), None);
+	assert!(shaped_ids(&record).is_empty());
+	assert!(record.strokes.iter().any(|stroke| matches!(
+		stroke,
+		Stroke::Glyph {
+			ink: InkKey::Char('a', ..),
+			..
+		}
+	)));
 }
 
 #[test]

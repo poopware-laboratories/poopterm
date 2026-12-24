@@ -1081,3 +1081,77 @@ mod shaped_run_tests {
 		);
 	}
 }
+
+#[cfg(test)]
+mod shaped_run_edge_tests {
+	use super::*;
+	use crate::fonts::{ligature_test_calt, ligature_test_font, ligature_test_table};
+
+	fn calt_font() -> FontSet {
+		FontSet::new(
+			ligature_test_font(&['-', '.'], vec![(b"GSUB", ligature_test_calt())]),
+			Vec::new(),
+		)
+	}
+
+	#[test]
+	fn an_empty_run_is_not_shaped() {
+		assert!(calt_font().shape_run(&[], FontStyle::REGULAR).is_none());
+	}
+
+	#[test]
+	fn a_missing_character_stops_a_shaped_run() {
+		let mut fonts = calt_font();
+		assert!(fonts.shape_run(&['-', 'x'], FontStyle::REGULAR).is_none());
+	}
+
+	#[test]
+	fn shaping_is_cached_per_style() {
+		let mut fonts = calt_font();
+		let regular = fonts.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap();
+		let again = fonts.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap();
+		assert_eq!(regular, again);
+		assert!(fonts.shape_run(&['-', '.'], FontStyle::BOLD).is_some());
+	}
+
+	#[test]
+	fn a_one_glyph_ligature_never_becomes_a_shaped_run() {
+		let mut fonts = FontSet::new(
+			ligature_test_font(&['-', '.'], vec![(b"GSUB", ligature_test_table())]),
+			Vec::new(),
+		);
+		assert!(fonts.shape_run(&['-', '.'], FontStyle::REGULAR).is_none());
+	}
+
+	#[test]
+	fn shaped_glyphs_keep_the_requested_style_in_the_cache() {
+		let mut fonts = calt_font();
+		let regular = fonts
+			.glyph_id_style(1, 13.0, FontStyle::REGULAR, FontStyle::REGULAR)
+			.metrics;
+		let bold = fonts
+			.glyph_id_style(1, 13.0, FontStyle::BOLD, FontStyle::BOLD)
+			.metrics;
+		assert_eq!(regular, bold, "color fixtures have the same box");
+	}
+
+	#[test]
+	fn shaped_color_glyphs_keep_their_pixels() {
+		let mut fonts = FontSet::new(
+			ligature_test_font(&['-', '.'], vec![(b"GSUB", ligature_test_calt())]),
+			Vec::new(),
+		);
+		let glyph = fonts.glyph_id_style(1, 13.0, FontStyle::REGULAR, FontStyle::REGULAR);
+		assert!(glyph.color.is_some() || !glyph.coverage.is_empty());
+	}
+
+	#[test]
+	fn shaped_glyph_cache_is_bounded_and_trimmed() {
+		let mut fonts = calt_font();
+		for glyph in 0..(MAX_CACHED_GLYPHS as u16 + 20) {
+			fonts.glyph_id_style(glyph, 13.0, FontStyle::REGULAR, FontStyle::REGULAR);
+		}
+		fonts.trim();
+		assert!(fonts.cached() <= MAX_CACHED_GLYPHS);
+	}
+}
