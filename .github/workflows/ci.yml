@@ -339,7 +339,10 @@ jobs:
       - name: Build and run the binary
         run: |
           cargo build --release --locked
-          ./target/release/poopterm.exe --version
+          # A windowed program: PowerShell only waits for it to read its output.
+          $said = ./target/release/poopterm.exe --version | Out-String
+          if ($LASTEXITCODE -ne 0 -or $said -notmatch '^poopterm \d') { throw "it said: $said" }
+          $said
 
       # Trained on 1 MiB, enough to prove each step works on Windows. dist
       # falls back to a plain build, so what it built is checked too.
