@@ -1619,3 +1619,46 @@ mod family_preview_tests {
 		}
 	}
 }
+
+#[cfg(test)]
+mod family_more_tests {
+	use super::*;
+
+	#[test]
+	fn an_empty_family_preview_is_independent_of_the_configured_family() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
+	fn a_missing_family_preview_keeps_the_default_features() {
+		let fonts = FontSet::for_family("missing-for-poopterm", features::DEFAULT.to_vec());
+		assert!(!fonts.shape_singles());
+	}
+
+	#[test]
+	fn a_preview_takes_an_explicit_empty_feature_set() {
+		let fonts = FontSet::for_family("", Vec::new());
+		assert!(!fonts.shape_singles());
+		assert_eq!(fonts.available_features(), fonts.primary().features());
+	}
+
+	#[test]
+	fn a_preview_exposes_the_same_glyph_metrics_as_a_normal_set() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert!(fonts.primary().metrics('M', 16.0).advance_width > 0.0);
+	}
+
+	#[test]
+	fn a_family_preview_can_be_trimmed_and_keeps_its_font() {
+		let mut fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		fonts.trim();
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
+	fn a_family_preview_has_no_glyph_for_a_missing_character() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert!(!fonts.primary().has_glyph(u16::MAX));
+	}
+}

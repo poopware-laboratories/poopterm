@@ -1030,3 +1030,61 @@ fn a_scene_with_no_image_has_no_image_commands() {
 	assert!(scene.commands.is_empty());
 	assert!(replay_width(&scene, 4, 4).iter().all(|&pixel| pixel == 0));
 }
+
+#[test]
+fn a_band_keeps_the_image_clip_size_when_it_fits() {
+	let mut scene = Scene::new(5, 5);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (2, 1), (1, 1, 3, 3), (1, 1));
+	let band = scene.band(1, 1);
+	let Command::Image { at, clip, .. } = &band.commands[0] else {
+		panic!("image banded");
+	};
+	assert_eq!(*at, (2, 0));
+	assert_eq!(*clip, (1, 0, 3, 1));
+}
+
+#[test]
+fn a_band_drops_an_image_below_its_bottom() {
+	let mut scene = Scene::new(3, 4);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (1, 3), (0, 0, 3, 4), (1, 1));
+	assert!(scene.band(0, 2).commands.is_empty());
+}
+
+#[test]
+fn moving_an_image_moves_both_at_and_an_outer_clip() {
+	let mut scene = Scene::new(4, 4);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (1, 1), (0, 0, 2, 2), (1, 1));
+	let moved = scene.moved((5, 6));
+	let Command::Image { at, clip, .. } = &moved.commands[0] else {
+		panic!("image moved");
+	};
+	assert_eq!(*at, (6, 7));
+	assert_eq!(*clip, (5, 6, 2, 2));
+}
+
+#[test]
+fn an_image_command_keeps_its_bitmap_identity_through_banding() {
+	let bitmap = image(1, 1, vec![0xffff_ffff]);
+	let mut scene = Scene::new(3, 3);
+	scene.image(bitmap.clone(), (1, 1), (0, 0, 3, 3), (1, 1));
+	let band = scene.band(1, 1);
+	let Command::Image { bitmap: moved, .. } = &band.commands[0] else {
+		panic!("image banded");
+	};
+	assert!(std::sync::Arc::ptr_eq(&bitmap, moved));
+}
+
+#[test]
+fn an_image_is_not_a_focusable_control() {
+	let mut scene = Scene::new(3, 3);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (0, 0), (0, 0, 3, 3), (1, 1));
+	let focus = scene.focus_rects();
+	assert_eq!(focus.len(), 0);
+}
+
+#[test]
+fn an_image_clip_that_starts_outside_the_scene_draws_nothing() {
+	let mut scene = Scene::new(2, 2);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (0, 0), (5, 5, 1, 1), (1, 1));
+	assert_eq!(replay_width(&scene, 2, 2), [0, 0, 0, 0]);
+}

@@ -318,3 +318,43 @@ fn saving_keeps_the_font_feature_selection() {
 		[*b"calt", *b"zero", *b"ss01"]
 	);
 }
+
+#[test]
+fn saving_the_default_features_writes_the_default_list() {
+	let mut editor = editor();
+	editor.font_features = crate::fonts::features::DEFAULT.to_vec();
+	let (_, saved) = editor
+		.saved_values()
+		.into_iter()
+		.find(|(key, _)| *key == "font_features")
+		.unwrap();
+	assert_eq!(saved, "\"ccmp,rlig,liga,calt\"");
+}
+
+#[test]
+fn saving_an_empty_feature_list_writes_an_empty_string() {
+	let mut editor = editor();
+	editor.font_features = Vec::new();
+	let (_, saved) = editor
+		.saved_values()
+		.into_iter()
+		.find(|(key, _)| *key == "font_features")
+		.unwrap();
+	assert_eq!(saved, "\"\"");
+	assert!(crate::fonts::features::parse(saved.trim_matches('"')).is_empty());
+}
+
+#[test]
+fn saving_unknown_features_keeps_them_for_the_config() {
+	let mut editor = editor();
+	editor.font_features = vec![*b"calt", *b"cv99"];
+	let (_, saved) = editor
+		.saved_values()
+		.into_iter()
+		.find(|(key, _)| *key == "font_features")
+		.unwrap();
+	assert_eq!(
+		crate::fonts::features::parse(saved.trim_matches('"')),
+		[*b"calt", *b"cv99"]
+	);
+}

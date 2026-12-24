@@ -667,3 +667,68 @@ mod extra_tests {
 		);
 	}
 }
+
+#[cfg(test)]
+mod extra_more_tests {
+	use super::*;
+	use crate::app::settings_font_preview::LEFT as PREVIEW_LEFT;
+	use crate::app::settings_fonts::{FEATURE_STRIDE, FEATURE_TOP, feature_rect};
+
+	const SIZE: (usize, usize) = (760, 640);
+
+	#[test]
+	fn the_last_feature_is_clickable_at_both_scales() {
+		for scale in [1, 2] {
+			let (x, y, w, h) = feature_rect(11, SIZE.0 * scale, scale).unwrap();
+			assert_eq!(
+				settings_target(
+					(x + w / 2, y + h / 2),
+					(SIZE.0 * scale, SIZE.1 * scale),
+					scale,
+					SettingsPage::Fonts
+				),
+				Some(SettingsTarget::FontFeature(11))
+			);
+		}
+	}
+
+	#[test]
+	fn the_feature_area_stops_before_its_seventh_row() {
+		let below = FEATURE_TOP + 6 * FEATURE_STRIDE;
+		assert_eq!(
+			settings_target((PREVIEW_LEFT + 10, below), SIZE, 1, SettingsPage::Fonts),
+			None
+		);
+		assert_eq!(
+			settings_target((PREVIEW_LEFT + 10, below - 1), SIZE, 1, SettingsPage::Fonts),
+			None,
+			"the row's bottom gap"
+		);
+	}
+
+	#[test]
+	fn the_feature_area_starts_at_the_preview_column() {
+		assert_eq!(
+			settings_target(
+				(PREVIEW_LEFT - 1, FEATURE_TOP),
+				SIZE,
+				1,
+				SettingsPage::Fonts
+			),
+			None
+		);
+		assert_eq!(
+			settings_target((PREVIEW_LEFT, FEATURE_TOP), SIZE, 1, SettingsPage::Fonts),
+			Some(SettingsTarget::FontFeature(0))
+		);
+	}
+
+	#[test]
+	fn feature_rectangles_and_the_hit_test_use_the_same_scale() {
+		let (x, y, w, h) = feature_rect(5, 1520, 2).unwrap();
+		assert_eq!(
+			settings_target((x + w / 2, y + h / 2), (1520, 1280), 2, SettingsPage::Fonts),
+			Some(SettingsTarget::FontFeature(5))
+		);
+	}
+}

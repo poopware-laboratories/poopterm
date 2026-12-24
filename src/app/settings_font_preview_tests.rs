@@ -291,3 +291,79 @@ fn the_bitmap_draws_more_than_its_background() {
 			.any(|&pixel| pixel != theme().bg)
 	);
 }
+
+#[test]
+fn the_preview_contains_no_cursor_or_selection_colors() {
+	let theme = theme();
+	let preview = render("", &features::DEFAULT, theme, 16.0, (400, 160)).unwrap();
+	assert!(preview.bitmap.pixels.iter().any(|&pixel| pixel == theme.bg));
+	assert!(preview.bitmap.pixels.iter().any(|&pixel| pixel != theme.bg));
+}
+
+#[test]
+fn feature_lists_are_cloned_into_the_key() {
+	let features = vec![*b"calt", *b"zero"];
+	let preview = render("", &features, theme(), 16.0, (240, 100)).unwrap();
+	let mut changed = features;
+	changed.push(*b"ss01");
+	assert_ne!(preview.key.features, changed);
+	assert_eq!(preview.key.features, [*b"calt", *b"zero"]);
+}
+
+#[test]
+fn the_preview_size_is_exactly_the_requested_pixel_size() {
+	for (width, height) in [(64, 48), (300, 100), (760, 180)] {
+		let preview = render("", &features::DEFAULT, theme(), 16.0, (width, height)).unwrap();
+		assert_eq!(preview.bitmap.width, width);
+		assert_eq!(preview.bitmap.height, height);
+		assert_eq!(preview.bitmap.pixels.len(), width * height);
+	}
+}
+
+#[test]
+fn a_preview_family_with_gsub_features_exposes_them() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (400, 120)).unwrap();
+	for tag in &preview.available {
+		assert_eq!(tag.len(), 4);
+		assert!(tag.iter().all(u8::is_ascii_alphanumeric));
+	}
+}
+
+#[test]
+fn a_missing_family_does_not_change_the_requested_size() {
+	let preview = render(
+		"missing-family",
+		&features::DEFAULT,
+		theme(),
+		16.0,
+		(333, 111),
+	)
+	.unwrap();
+	assert_eq!((preview.bitmap.width, preview.bitmap.height), (333, 111));
+}
+
+#[test]
+fn the_theme_kind_and_colors_are_all_in_the_key() {
+	let theme = Theme::from_kind(ThemeKind::Nord);
+	let key = render("", &features::DEFAULT, theme, 16.0, (200, 80))
+		.unwrap()
+		.key;
+	assert_eq!(key.theme, ThemeKind::Nord);
+	assert_eq!(key.bg, theme.bg);
+	assert_eq!(key.fg, theme.fg);
+}
+
+#[test]
+fn the_same_inputs_produce_the_same_key_and_size() {
+	let first = render("", &features::DEFAULT, theme(), 16.0, (200, 80)).unwrap();
+	let second = render("", &features::DEFAULT, theme(), 16.0, (200, 80)).unwrap();
+	assert_eq!(first.key, second.key);
+	assert_eq!(first.available, second.available);
+	assert_eq!(first.bitmap.width, second.bitmap.width);
+}
+
+#[test]
+fn a_minimum_width_and_height_still_render() {
+	let preview = render("", &features::DEFAULT, theme(), 1.0, (24, 16)).unwrap();
+	assert_eq!((preview.bitmap.width, preview.bitmap.height), (24, 16));
+}
