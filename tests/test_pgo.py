@@ -5,6 +5,7 @@ cargo, the LLVM tools and poopterm itself are played by `Machine`, inside
 this process: no shell scripts, so the tests run on Windows too."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,7 +38,8 @@ class Machine:
 
     def __call__(self, args, env=None, log=None, show=False):
         args = [str(arg) for arg in args]
-        name = Path(args[0]).name.removesuffix('.exe')
+        # Windows finds llvm-bolt.exe as llvm-bolt.EXE, as PATHEXT spells it.
+        name = re.sub(r'(?i)\.exe$', '', Path(args[0]).name)
         self.calls.append([name, *args[1:]])
         play = {'rustc': self.rustc, 'cargo': self.cargo, 'llvm-profdata': self.profdata, 'llvm-strip': self.strip,
                 'llvm-readobj': self.readobj, 'llvm-bolt': self.bolt, 'merge-fdata': self.merge_fdata,
