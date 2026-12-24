@@ -49,10 +49,6 @@ pub(crate) fn single(features: &[[u8; 4]]) -> bool {
 }
 
 /// `features` as `font_features` stores them.
-#[cfg_attr(
-	not(test),
-	expect(dead_code, reason = "the Fonts settings page saves this next")
-)]
 pub(crate) fn config_value(features: &[[u8; 4]]) -> String {
 	let joined = features
 		.iter()

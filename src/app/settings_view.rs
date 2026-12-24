@@ -5,6 +5,8 @@ use super::*;
 use super::{
 	settings_diagnostics::compose_diagnostics,
 	settings_focus::{draw_ring, focus_order},
+	settings_font_preview::rect as preview_rect,
+	settings_fonts::{FEATURE_CHOICES, FEATURE_COLUMNS, FEATURE_HEIGHT, FEATURE_STRIDE, FEATURE_TOP},
 	settings_hit::{SettingsPage, font_list_rows},
 	settings_nav::{NAV_WIDTH, compose_nav},
 	settings_pen::{Pen, blur_switch_rect},
@@ -65,6 +67,8 @@ const fn rows<const N: usize>(actions: [ShortcutAction; N]) -> [(ShortcutAction,
 /// Top of the Fonts page's list and the distance between its rows.
 pub(super) const FONT_LIST_TOP: usize = 104;
 pub(super) const FONT_LIST_STRIDE: usize = 44;
+/// The family list's right edge, leaving the rest of the page for preview.
+pub(super) const FONT_LIST_RIGHT: usize = 320;
 /// Default and minimum Settings window size, in logical pixels.
 pub(super) const DEFAULT_SIZE: (usize, usize) = (760, 640);
 pub(super) const MIN_SIZE: (usize, usize) = (680, MIN_HEIGHT);
@@ -276,6 +280,9 @@ impl App {
 				&& cursor.1 >= y as f64
 				&& cursor.1 < (y + h) as f64
 		};
+		if self.settings_editor.page == SettingsPage::Fonts {
+			self.refresh_font_preview(scale, p.width);
+		}
 		let diagnostics =
 			(self.settings_editor.page == SettingsPage::Diagnostics).then(|| self.diagnostics());
 		let editor = &self.settings_editor;
@@ -336,6 +343,7 @@ impl App {
 				};
 				pen.hint(p, hint);
 				let selected = fonts.selected();
+				let list_width = FONT_LIST_RIGHT * scale;
 				for row in 0..visible {
 					let Some(entry) = fonts.entry_at(row) else {
 						break;
@@ -344,12 +352,66 @@ impl App {
 					let rect = (
 						x,
 						top * scale,
-						p.width.saturating_sub(48 * scale),
+						list_width.saturating_sub(24 * scale),
 						ROW_HEIGHT * scale,
 					);
 					let lit = selected == Some(entry) || hovered(rect.0, rect.1, rect.2, rect.3);
 					p.button(rect, style, lit);
-					pen.text(p, x + 16 * scale, top + 9, fonts.label(entry), 0.82);
+					let label = pen.fit(fonts.label(entry), rect.2.saturating_sub(32 * scale), 0.82);
+					pen.text(p, x + 16 * scale, top + 9, &label, 0.82);
+				}
+				let (px, py, pw, ph) = preview_rect(p.width, scale);
+				pen.text(p, px, 84, "Preview", 0.78);
+				p.round_rect(px, py, pw, ph, 6 * scale, self.theme.border);
+				if let Some(preview) = &self.font_preview {
+					p.image(
+						preview.bitmap.clone(),
+						(px as isize, py as isize),
+						(px, py, px + pw, py + ph),
+						(1, 1),
+					);
+				}
+				pen.text(p, px, 300, "Features", 0.78);
+				let available = self
+					.font_preview
+					.as_ref()
+					.map(|preview| preview.available.as_slice())
+					.unwrap_or(&[]);
+				let choices: Vec<(usize, [u8; 4])> = FEATURE_CHOICES
+					.iter()
+					.copied()
+					.enumerate()
+					.filter(|(_, tag)| available.contains(tag))
+					.take(FEATURE_COLUMNS * 6)
+					.collect();
+				if choices.is_empty() {
+					pen.text(p, px, 320, "No optional features in this font.", 0.7);
+				} else {
+					let accent = crate::ui::contrast::tab_text_colors(&self.theme).1;
+					let column = pw / FEATURE_COLUMNS;
+					for (shown, (_, tag)) in choices.iter().enumerate() {
+						let (row, col) = (shown / FEATURE_COLUMNS, shown % FEATURE_COLUMNS);
+						let top = FEATURE_TOP + row * FEATURE_STRIDE;
+						let left = px + col * column;
+						let rect = (
+							left,
+							top * scale,
+							column.saturating_sub(8 * scale),
+							FEATURE_HEIGHT * scale,
+						);
+						let selected = editor.font_features.contains(tag);
+						p.button(
+							rect,
+							style,
+							selected || hovered(rect.0, rect.1, rect.2, rect.3),
+						);
+						let label = String::from_utf8_lossy(tag);
+						let color = if selected { accent } else { self.theme.fg };
+						pen.tinted(p, left + 8 * scale, top + 6, &label, 0.72, color);
+					}
+					if available.len() > choices.len() {
+						pen.text(p, px, 560, "More features in config.toml.", 0.68);
+					}
 				}
 			}
 			SettingsPage::Main => compose_main_settings(editor, style, p, &mut pen),

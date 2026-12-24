@@ -150,6 +150,17 @@ impl FontSet {
 			.with_system_fallback(system)
 	}
 
+	/// A family Preview in Settings: its faces and styles, the bundled
+	/// fallback, and `features`, without changing the saved configuration.
+	pub(crate) fn for_family(family: &str, features: Vec<[u8; 4]>) -> Self {
+		let (primary, fallbacks, styles) = crate::fonts::load_fonts_for(family);
+		Self::new(primary, fallbacks)
+			.with_features(features)
+			.with_styles(styles)
+			.with_stem_darkening(true)
+			.with_system_fallback(SystemFallback::new(crate::fonts::system_fonts))
+	}
+
 	/// The proportional font for window chrome, falling back to every
 	/// installed font.
 	pub(crate) fn load_ui() -> Self {
@@ -189,10 +200,6 @@ impl FontSet {
 	}
 
 	/// The OpenType feature tags the primary face offers.
-	#[cfg_attr(
-		not(test),
-		expect(dead_code, reason = "the Fonts settings page lists these next")
-	)]
 	pub(crate) fn available_features(&self) -> Vec<[u8; 4]> {
 		self.primary.features()
 	}

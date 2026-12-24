@@ -815,3 +815,33 @@ mod bands {
 		assert_eq!(band.commands[0], Command::Rect((0, 0, 100, 300), 9));
 	}
 }
+
+#[test]
+fn an_image_is_replayed_at_its_position_and_clipped() {
+	use crate::graphics::Bitmap;
+	use std::sync::Arc;
+	let bitmap = Arc::new(Bitmap::new(2, 2, vec![0xffff_ffff; 4]));
+	let mut scene = Scene::new(4, 4);
+	scene.image(bitmap, (1, 1), (0, 0, 3, 3), (1, 1));
+	let mut pixels = vec![0u32; 16];
+	let mut fonts = FontSet::new(Font::from_bytes(BUNDLED, 0).unwrap(), Vec::new());
+	let mut painter = Painter::new(&mut pixels, 4, 4);
+	scene.replay(&mut painter, &mut fonts);
+	assert_eq!(pixels[5], 0x00ff_ffff);
+	assert_eq!(pixels[10], 0x00ff_ffff);
+	assert_eq!(pixels[0], 0);
+}
+
+#[test]
+fn a_page_band_moves_an_image_with_the_page() {
+	use crate::graphics::Bitmap;
+	use std::sync::Arc;
+	let bitmap = Arc::new(Bitmap::new(1, 1, vec![0xffff_ffff]));
+	let mut scene = Scene::new(3, 6);
+	scene.image(bitmap, (1, 2), (0, 0, 3, 6), (1, 1));
+	let band = scene.band(2, 2);
+	let [Command::Image { at, .. }] = band.commands.as_slice() else {
+		panic!("image moved");
+	};
+	assert_eq!(*at, (1, 0));
+}

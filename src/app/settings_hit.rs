@@ -1,6 +1,8 @@
 //! Hit-testing for the Settings window: which control a click lands on.
 use super::{
 	settings_diagnostics::diagnostics_target,
+	settings_font_preview::LEFT as PREVIEW_LEFT,
+	settings_fonts::{FEATURE_CHOICES, FEATURE_COLUMNS, FEATURE_HEIGHT, FEATURE_STRIDE, FEATURE_TOP},
 	settings_pen::{blur_switch_rect, hit_around, segment_at, switch_hit},
 	settings_view::*,
 };
@@ -49,6 +51,9 @@ pub(super) enum SettingsTarget {
 	SetShortcut(ShortcutAction),
 	/// A visible row of the font list, counted from the top.
 	FontRow(usize),
+	/// A feature switch beside the font preview, by index in
+	/// [`FEATURE_CHOICES`].
+	FontFeature(usize),
 	/// A stepper button: the row constant and -1 or +1.
 	Step(usize, isize),
 	/// A theme arrow: -1 or +1.
@@ -103,9 +108,23 @@ pub(super) fn settings_target(
 			if y >= top
 				&& within < ROW_HEIGHT * s
 				&& row < font_list_rows(height, s)
-				&& (24 * s..right(24)).contains(&x)
+				&& (24 * s..FONT_LIST_RIGHT * s).contains(&x)
 			{
 				return Some(SettingsTarget::FontRow(row));
+			}
+			let left = PREVIEW_LEFT * s;
+			let width = width.saturating_sub((PREVIEW_LEFT + 24) * s);
+			let top = FEATURE_TOP * s;
+			if x >= left && y >= top && width > 0 {
+				let column_width = width / FEATURE_COLUMNS;
+				let column = x.saturating_sub(left) / column_width.max(1);
+				let row = y.saturating_sub(top) / (FEATURE_STRIDE * s);
+				let within = y.saturating_sub(top) % (FEATURE_STRIDE * s);
+				let index = row * FEATURE_COLUMNS + column;
+				if column < FEATURE_COLUMNS && within < FEATURE_HEIGHT * s && index < FEATURE_CHOICES.len()
+				{
+					return Some(SettingsTarget::FontFeature(index));
+				}
 			}
 		}
 		let rows: &[(usize, SettingsTarget)] = match page {
@@ -371,7 +390,7 @@ mod tests {
 			Some(SettingsTarget::FontRow(0))
 		);
 		assert_eq!(
-			target(700, FONT_LIST_TOP + 2 * FONT_LIST_STRIDE + 20),
+			target(200, FONT_LIST_TOP + 2 * FONT_LIST_STRIDE + 20),
 			Some(SettingsTarget::FontRow(2))
 		);
 		// The gap between rows and the margins are not rows.
@@ -384,6 +403,28 @@ mod tests {
 		assert_eq!(target(40, below), None, "rows end above the footer");
 		assert!(FONT_LIST_TOP + rows * FONT_LIST_STRIDE <= SIZE.1 - 64);
 		assert_eq!(font_list_rows(SIZE.1 * 2, 2), rows);
+	}
+
+	#[test]
+	fn font_feature_switches_are_clickable_beside_the_preview() {
+		let target = |x, y| settings_target((x, y), SIZE, 1, SettingsPage::Fonts);
+		assert_eq!(
+			target(PREVIEW_LEFT + 10, FEATURE_TOP + 4),
+			Some(SettingsTarget::FontFeature(0))
+		);
+		assert_eq!(
+			target(PREVIEW_LEFT + 230, FEATURE_TOP + 4),
+			Some(SettingsTarget::FontFeature(1))
+		);
+		assert_eq!(
+			target(PREVIEW_LEFT + 10, FEATURE_TOP + FEATURE_STRIDE + 4),
+			Some(SettingsTarget::FontFeature(2))
+		);
+		assert_eq!(target(PREVIEW_LEFT + 10, FEATURE_TOP - 10), None);
+		assert_eq!(
+			target(PREVIEW_LEFT + 10, FEATURE_TOP + 6 * FEATURE_STRIDE),
+			None
+		);
 	}
 
 	#[test]

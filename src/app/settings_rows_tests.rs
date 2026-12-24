@@ -28,6 +28,7 @@ pub(super) fn editor() -> SettingsEditor {
 		recording_shortcut: None,
 		shortcuts: Shortcuts::from_config(""),
 		fonts: FontPicker::new(Vec::new(), ""),
+		font_features: crate::fonts::features::DEFAULT.to_vec(),
 		diagnostics_section: Section::Log,
 		copied: String::new(),
 	}
@@ -300,4 +301,20 @@ fn the_square_window_knob_sits_right_when_on_and_left_when_off() {
 	let (off, on) = (frame_switch_knob(false), frame_switch_knob(true));
 	assert!(on.0 > off.0, "{on:?} against {off:?}");
 	assert_eq!((on.1, on.2, on.3), (off.1, off.2, off.3));
+}
+
+#[test]
+fn saving_keeps_the_font_feature_selection() {
+	let mut editor = editor();
+	editor.font_features = vec![*b"calt", *b"zero", *b"ss01"];
+	let values = editor.saved_values();
+	let (_, saved) = values
+		.iter()
+		.find(|(key, _)| *key == "font_features")
+		.unwrap();
+	assert_eq!(saved, "\"calt,zero,ss01\"");
+	assert_eq!(
+		crate::fonts::features::parse(saved.trim_matches('"')),
+		[*b"calt", *b"zero", *b"ss01"]
+	);
 }

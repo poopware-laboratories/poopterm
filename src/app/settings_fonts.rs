@@ -14,6 +14,17 @@ pub(crate) struct FontPicker {
 
 pub(super) const BUNDLED_LABEL: &str = "Bundled (DejaVu Sans Mono)";
 
+/// Feature switches shown beside the preview, in display order. Only those
+/// the selected family actually offers are drawn.
+pub(super) const FEATURE_CHOICES: [[u8; 4]; 12] = [
+	*b"calt", *b"liga", *b"dlig", *b"zero", *b"ss01", *b"ss02", *b"ss03", *b"ss04", *b"cv01",
+	*b"cv02", *b"cv03", *b"cv04",
+];
+pub(super) const FEATURE_TOP: usize = 324;
+pub(super) const FEATURE_STRIDE: usize = 32;
+pub(super) const FEATURE_HEIGHT: usize = 28;
+pub(super) const FEATURE_COLUMNS: usize = 2;
+
 impl FontPicker {
 	pub(crate) fn new(families: Vec<String>, chosen: &str) -> Self {
 		Self {
@@ -31,6 +42,15 @@ impl FontPicker {
 		match entry {
 			0 => BUNDLED_LABEL,
 			_ => self.families.get(entry - 1).map_or("", String::as_str),
+		}
+	}
+
+	/// Toggles `tag` in the feature list edited by Settings.
+	pub(crate) fn toggle_feature(features: &mut Vec<[u8; 4]>, tag: [u8; 4]) {
+		if let Some(index) = features.iter().position(|&feature| feature == tag) {
+			features.remove(index);
+		} else {
+			features.push(tag);
 		}
 	}
 
@@ -141,5 +161,33 @@ mod tests {
 		assert_eq!(fonts.entry_at(2), None);
 		fonts.scroll_by(10, 10);
 		assert_eq!(fonts.scroll, 0, "a list that fits does not scroll");
+	}
+}
+
+#[cfg(test)]
+mod feature_tests {
+	use super::*;
+
+	#[test]
+	fn toggling_adds_and_removes_a_feature() {
+		let mut features = vec![*b"calt", *b"zero"];
+		FontPicker::toggle_feature(&mut features, *b"ss01");
+		assert_eq!(features, [*b"calt", *b"zero", *b"ss01"]);
+		FontPicker::toggle_feature(&mut features, *b"zero");
+		assert_eq!(features, [*b"calt", *b"ss01"]);
+		FontPicker::toggle_feature(&mut features, *b"calt");
+		assert_eq!(features, [*b"ss01"]);
+	}
+
+	#[test]
+	fn the_choices_are_unique_four_character_tags() {
+		for (index, tag) in FEATURE_CHOICES.iter().enumerate() {
+			assert_eq!(tag.len(), 4);
+			assert!(
+				!FEATURE_CHOICES[..index].contains(tag),
+				"{}",
+				String::from_utf8_lossy(tag)
+			);
+		}
 	}
 }

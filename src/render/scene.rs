@@ -9,6 +9,8 @@ use super::{
 	pen::{Ink, Pen},
 	window_icons::WindowIcon,
 };
+use crate::graphics::{Bitmap, Placement};
+use std::sync::Arc;
 
 /// A rectangle in physical pixels: x, y, width, height.
 pub(crate) type Rect = (usize, usize, usize, usize);
@@ -40,6 +42,13 @@ pub(crate) enum Command {
 		icon: WindowIcon,
 		scale: usize,
 		color: u32,
+	},
+	/// A bitmap at `at`, its top-left corner, clipped to `clip`.
+	Image {
+		at: (isize, isize),
+		clip: Rect,
+		bitmap: Arc<Bitmap>,
+		cell: (usize, usize),
 	},
 }
 
@@ -156,6 +165,22 @@ impl Scene {
 		});
 	}
 
+	/// A bitmap at `at`, clipped to `clip`, with `cell` for scaled views.
+	pub(crate) fn image(
+		&mut self,
+		bitmap: Arc<Bitmap>,
+		at: (isize, isize),
+		clip: Rect,
+		cell: (usize, usize),
+	) {
+		self.commands.push(Command::Image {
+			at,
+			clip,
+			bitmap,
+			cell,
+		});
+	}
+
 	/// A line of text in the fonts' monospace face, as [`Self::text`] draws
 	/// proportional text.
 	pub(crate) fn mono_text(
@@ -228,6 +253,17 @@ impl Scene {
 				scale,
 				color,
 			},
+			Command::Image {
+				at: (x, y),
+				clip,
+				bitmap,
+				cell,
+			} => Command::Image {
+				at: (x + dx as isize, y + dy as isize),
+				clip: at(clip),
+				bitmap,
+				cell,
+			},
 		});
 		Scene {
 			width: width + dx,
@@ -298,6 +334,22 @@ impl Scene {
 						color,
 					})
 				}
+				Command::Image {
+					at: (x, y),
+					clip,
+					bitmap,
+					cell,
+				} => {
+					if y < top as isize || y >= bottom as isize {
+						return None;
+					}
+					Some(Command::Image {
+						at: (x, y - top as isize),
+						clip: cut(clip)?,
+						bitmap,
+						cell,
+					})
+				}
 			});
 		Scene {
 			width,
@@ -348,6 +400,21 @@ impl Scene {
 					let (w, h) = (glyph.metrics.width as i32, glyph.metrics.height as i32);
 					let clip = (x, y, x + w, y + h);
 					p.glyph(glyph, Ink::Icon(icon, scale), (x, y), clip, color);
+				}
+				Command::Image {
+					at,
+					clip,
+					ref bitmap,
+					cell,
+				} => {
+					let placement = Placement::natural(bitmap.clone(), 0, 0);
+					let clip = crate::graphics::Rect {
+						x: clip.0,
+						y: clip.1,
+						width: clip.2,
+						height: clip.3,
+					};
+					p.placement(clip, &placement, at, cell);
 				}
 			}
 		}

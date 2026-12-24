@@ -70,6 +70,7 @@ mod settings_draw;
 mod settings_focus;
 #[cfg(test)]
 mod settings_focus_tests;
+mod settings_font_preview;
 mod settings_fonts;
 #[cfg(test)]
 mod settings_header_tests;
@@ -222,6 +223,8 @@ pub(crate) struct App {
 	settings_height: u32,
 	settings_cursor_pos: (f64, f64),
 	settings_editor: SettingsEditor,
+	/// The Fonts page's rendered preview.
+	font_preview: Option<settings_font_preview::FontPreview>,
 	width: u32,
 	height: u32,
 	mods: Modifiers,
@@ -592,6 +595,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
 		settings_height: 0,
 		settings_cursor_pos: (0.0, 0.0),
 		settings_editor,
+		font_preview: None,
 		width: 0,
 		height: 0,
 		mods: Modifiers::default(),
