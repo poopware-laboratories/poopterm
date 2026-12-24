@@ -68,7 +68,7 @@ class Hardening(unittest.TestCase):
 
     def test_release_jobs_are_never_cancelled_midway(self):
         released = [(job, body) for job, body in jobs(WORKFLOWS['ci.yml']).items() if job.startswith('release')]
-        self.assertEqual(len(released), 4)
+        self.assertEqual(len(released), 5)
         for job, body in released:
             self.assertRegex(body, r'(?m)^      cancel-in-progress: false$', job)
 
