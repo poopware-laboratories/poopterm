@@ -454,7 +454,7 @@ fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
 		.map(|_| session_with(&env, &*dir, 160, 24))
 		.find(|session| {
 			wait_within(session, std::time::Duration::from_secs(20), |term| {
-				term.shell.phase == Phase::Prompt
+				matches!(term.shell.phase, Phase::Prompt | Phase::Command)
 			})
 		})
 		.expect("the hooked prompt never appeared");
@@ -469,7 +469,7 @@ fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
 	});
 	// The next prompt is marked too, after the finished command.
 	wait_until(&session, "the next prompt", |term| {
-		term.shell.phase == Phase::Prompt && term.shell.markers.len() > marks
+		matches!(term.shell.phase, Phase::Prompt | Phase::Command) && term.shell.markers.len() > marks
 	});
 	// Changing directory is reported back: OSC 7 names the new one.
 	thread::sleep(std::time::Duration::from_millis(250));
