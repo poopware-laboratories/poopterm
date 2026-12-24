@@ -220,11 +220,102 @@ fn inks(input: &str) -> (GridRecord, Vec<InkKey>) {
 }
 
 #[test]
+fn a_shaped_run_skips_box_drawing_and_wide_cells() {
+	let mut fonts = shape_font();
+	for input in ["-\u{2500}", "-🇺🇸", "-\u{ff21}", "-é"] {
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame(input)), None);
+		assert!(
+			!record.strokes.iter().any(|stroke| matches!(
+				stroke,
+				Stroke::Glyph {
+					ink: InkKey::Glyph(..),
+					..
+				}
+			)),
+			"{input:?}"
+		);
+	}
+}
+
+#[test]
+fn a_shaped_run_skips_marked_and_linked_cells() {
+	let mut fonts = shape_font();
+	let linked = "\x1b]8;;https://example.com\x07-.\x1b]8;;\x07";
+	for input in ["e\u{301}-", linked] {
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame(input)), None);
+		assert!(
+			!record.strokes.iter().any(|stroke| matches!(
+				stroke,
+				Stroke::Glyph {
+					ink: InkKey::Glyph(..),
+					..
+				}
+			)),
+			"{input:?}"
+		);
+	}
+}
+
+#[test]
+fn a_shape_run_keeps_one_stroke_per_cell() {
+	let mut fonts = shape_font();
+	let expected = fonts.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap().0;
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("-.")), None);
+	let glyphs: Vec<_> = record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(glyph, ..),
+				..
+			} => Some(*glyph),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(glyphs.len(), 2);
+	assert_eq!(glyphs, expected.iter().rev().copied().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_shape_run_leaves_plain_text_without_a_candidate_alone() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("aé")), None);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+#[ignore = "needs JetBrainsMono Nerd Font installed"]
+fn jetbrains_arrow_gets_an_overhanging_clip() {
+	let bytes = std::fs::read("/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf").unwrap();
+	let mut fonts = FontSet::new(
+		crate::fonts::Font::from_bytes(bytes, 0).unwrap(),
+		Vec::new(),
+	);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("->")), None);
+	let clip = record.strokes.iter().find_map(|stroke| match stroke {
+		Stroke::Glyph {
+			ink: InkKey::Glyph(..),
+			clip,
+			..
+		} => Some(*clip),
+		_ => None,
+	});
+	let clip = clip.expect("the arrow is a shaped glyph");
+	assert!(clip.2 - clip.0 > CELL.0 as i32, "{clip:?}");
+}
+
+#[test]
 fn a_shaped_run_replaces_per_cell_glyphs() {
 	let font = crate::fonts::ligature_test_font(
 		&['-', '.'],
 		vec![(b"GSUB", crate::fonts::ligature_test_calt())],
 	);
+	let expected = font.shape(&['-', '.']);
 	let mut fonts = FontSet::new(font, Vec::new());
 	let mut record = GridRecord::new(SIZE.0, SIZE.1);
 	draw_grid(&mut record, &mut fonts, &view(&frame("-.")), None);
@@ -239,7 +330,7 @@ fn a_shaped_run_replaces_per_cell_glyphs() {
 			_ => None,
 		})
 		.collect();
-	assert_eq!(glyphs, [1, 2]);
+	assert_eq!(glyphs, expected.iter().rev().copied().collect::<Vec<_>>());
 }
 
 fn shape_font() -> FontSet {

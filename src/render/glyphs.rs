@@ -1155,3 +1155,107 @@ mod shaped_run_edge_tests {
 		assert!(fonts.cached() <= MAX_CACHED_GLYPHS);
 	}
 }
+
+#[cfg(test)]
+mod shaped_run_property_tests {
+	use super::*;
+	use crate::fonts::{ligature_test_calt, ligature_test_font, ligature_test_table};
+
+	fn calt_font(chars: &[char]) -> FontSet {
+		FontSet::new(
+			ligature_test_font(chars, vec![(b"GSUB", ligature_test_calt())]),
+			Vec::new(),
+		)
+	}
+
+	#[test]
+	fn every_style_shapes_the_same_number_of_cells() {
+		let mut fonts = calt_font(&['-', '.']);
+		for style in [
+			FontStyle::REGULAR,
+			FontStyle::BOLD,
+			FontStyle::ITALIC,
+			FontStyle::BOLD_ITALIC,
+		] {
+			let found = fonts.shape_run(&['-', '.'], style).unwrap();
+			assert_eq!(found.0.len(), 2, "{style:?}");
+			assert_eq!(found.1.bold, style.bold, "{style:?}");
+			assert_eq!(found.1.italic, style.italic, "{style:?}");
+		}
+	}
+
+	#[test]
+	fn shaped_runs_are_cached_by_content_and_style() {
+		let mut fonts = calt_font(&['-', '.']);
+		let a = fonts.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap();
+		let b = fonts.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap();
+		let c = fonts.shape_run(&['-', '.'], FontStyle::BOLD).unwrap();
+		assert_eq!(a, b);
+		assert_ne!(a.1, c.1);
+	}
+
+	#[test]
+	fn a_shaped_run_accepts_one_character_but_not_an_unknown_one() {
+		let mut fonts = calt_font(&['-', '.']);
+		assert!(fonts.shape_run(&['-'], FontStyle::REGULAR).is_some());
+		assert!(fonts.shape_run(&['x'], FontStyle::REGULAR).is_none());
+		assert!(fonts.shape_run(&['-', 'x'], FontStyle::REGULAR).is_none());
+	}
+
+	#[test]
+	fn a_real_style_cut_without_the_ligature_falls_back_to_synthesis() {
+		// A real bold cut that has no GSUB table must still shape through the
+		// regular face and carry synthetic bold.
+		let bold = crate::fonts::ligature_test_font(&['-'], Vec::new());
+		let mut fonts = calt_font(&['-', '.']).with_styles(Styles {
+			bold: Some(bold),
+			..Styles::default()
+		});
+		let (glyphs, synth) = fonts.shape_run(&['-', '.'], FontStyle::BOLD).unwrap();
+		assert_eq!(glyphs.len(), 2);
+		assert!(synth.bold);
+	}
+
+	#[test]
+	fn a_one_glyph_table_never_passes_the_run_check() {
+		let mut fonts = FontSet::new(
+			ligature_test_font(&['-', '.'], vec![(b"GSUB", ligature_test_table())]),
+			Vec::new(),
+		);
+		for style in [
+			FontStyle::REGULAR,
+			FontStyle::BOLD,
+			FontStyle::ITALIC,
+			FontStyle::BOLD_ITALIC,
+		] {
+			assert!(fonts.shape_run(&['-', '.'], style).is_none(), "{style:?}");
+		}
+	}
+
+	#[test]
+	fn glyph_id_cache_keys_every_style_and_synth_combination() {
+		let mut fonts = calt_font(&['-', '.']);
+		let mut metrics = Vec::new();
+		for style in [
+			FontStyle::REGULAR,
+			FontStyle::BOLD,
+			FontStyle::ITALIC,
+			FontStyle::BOLD_ITALIC,
+		] {
+			for synth in [FontStyle::REGULAR, style] {
+				metrics.push(fonts.glyph_id_style(1, 13.0, style, synth).metrics);
+			}
+		}
+		assert_eq!(metrics.len(), 8);
+	}
+
+	#[test]
+	fn shaping_uses_the_primary_family_before_fallbacks() {
+		let mut fonts = FontSet::new(
+			ligature_test_font(&['-', '.'], vec![(b"GSUB", ligature_test_calt())]),
+			vec![ligature_test_font(&['x'], Vec::new())],
+		);
+		assert!(fonts.shape_run(&['-', '.'], FontStyle::REGULAR).is_some());
+		assert!(fonts.shape_run(&['x'], FontStyle::REGULAR).is_none());
+	}
+}
