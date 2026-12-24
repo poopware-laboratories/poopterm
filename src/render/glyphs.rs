@@ -1,5 +1,8 @@
 //! Font fallback resolution and the rasterized-glyph cache.
-use std::collections::hash_map::Entry;
+use std::{
+	collections::hash_map::Entry,
+	sync::atomic::{AtomicU32, Ordering},
+};
 
 use cache::Generations;
 
@@ -79,6 +82,8 @@ pub(crate) struct FontFacts {
 /// Lookups are keyed by `(char, pixel size, presentation)` and resolve the fallback font
 /// only on a cache miss, so drawing a cell costs a single hash lookup.
 pub(crate) struct FontSet {
+	/// Tells this set's glyphs from another's.
+	id: u32,
 	primary: Font,
 	/// The configured fallbacks, then the installed fonts loaded so far.
 	fallbacks: Vec<Font>,
@@ -116,7 +121,9 @@ pub(crate) struct FontSet {
 
 impl FontSet {
 	pub(crate) fn new(primary: Font, fallbacks: Vec<Font>) -> Self {
+		static NEXT_ID: AtomicU32 = AtomicU32::new(0);
 		Self {
+			id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
 			primary,
 			configured: fallbacks.len(),
 			fallbacks,
@@ -136,6 +143,12 @@ impl FontSet {
 			mono: None,
 			mono_cache: Generations::new(MAX_CACHED_GLYPHS),
 		}
+	}
+
+	/// Which fonts these are: another set's glyphs differ, whatever their
+	/// characters and size.
+	pub(crate) fn id(&self) -> u32 {
+		self.id
 	}
 
 	/// The configured fonts, falling back to every installed font.

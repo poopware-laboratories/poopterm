@@ -79,6 +79,9 @@ pub(crate) struct QuadPen {
 	pub(super) atlas: Atlas<Box<[u32]>>,
 	/// The last frame's grid rows, for the next to keep.
 	pub(super) rows: Rows,
+	/// The fonts text comes from, in its keys: Settings may load others at
+	/// the same size. What the atlas holds of the old ones makes room.
+	fonts: u32,
 	/// The key being looked up, kept to save allocating one per glyph.
 	key: Vec<u32>,
 }
@@ -98,6 +101,7 @@ impl QuadPen {
 			wanted: Wanted::default(),
 			atlas: Atlas::new(side, pages),
 			rows: Rows::default(),
+			fonts: 0,
 			key: Vec::new(),
 		}
 	}
@@ -125,6 +129,7 @@ impl QuadPen {
 			Ink::Text(Shape::Char(ch, presentation), px, style) => {
 				(self.key).extend([
 					0,
+					self.fonts,
 					px.to_bits(),
 					presentation as u32,
 					ch as u32,
@@ -132,12 +137,13 @@ impl QuadPen {
 				]);
 			}
 			Ink::Text(Shape::Cluster(chars), px, style) => {
-				self.key.extend([1, px.to_bits(), style.bits()]);
+				(self.key).extend([1, self.fonts, px.to_bits(), style.bits()]);
 				self.key.extend(chars.iter().map(|&ch| ch as u32));
 			}
 			Ink::Text(Shape::Glyph(glyph, synth), px, style) => {
 				self.key.extend([
 					6,
+					self.fonts,
 					px.to_bits(),
 					style.bits(),
 					u32::from(glyph),
@@ -224,6 +230,10 @@ fn coverage_texels(coverage: impl Iterator<Item = u8>) -> Vec<u32> {
 impl Pen for QuadPen {
 	fn size(&self) -> (usize, usize) {
 		self.size
+	}
+
+	fn use_fonts(&mut self, id: u32) {
+		self.fonts = id;
 	}
 
 	fn begin_row(&mut self, row: usize) {

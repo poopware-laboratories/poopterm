@@ -10,12 +10,12 @@ use crate::{
 	graphics::{Bitmap, Extent, Placement, Rect},
 	render::{
 		blend::blend,
-		glyphs::{Glyph, Presentation, Shape},
+		glyphs::{FontSet, Glyph, Presentation, Shape},
 		grid::{GridView, draw_grid},
 		grid_case_tests::{BG, SAMPLE, SIZE, assert_paints_like_software, cases, fonts, frame, view},
 		images::draw_placement,
 		painter::Painter,
-		pen::{Ink, Pen},
+		pen::{Ink, Pen, Untracked},
 	},
 };
 use std::sync::Arc;
@@ -101,8 +101,13 @@ fn pen() -> QuadPen {
 
 /// Draws `view` with `pen` as a new frame, then on `gpu`.
 fn draw(pen: &mut QuadPen, gpu: &mut Gpu, view: &GridView) -> Vec<u32> {
+	draw_with(&mut fonts(), pen, gpu, view)
+}
+
+/// [`draw`] with `fonts`, which the window keeps from frame to frame.
+fn draw_with(fonts: &mut FontSet, pen: &mut QuadPen, gpu: &mut Gpu, view: &GridView) -> Vec<u32> {
 	pen.begin_frame(SIZE);
-	draw_grid(pen, &mut fonts(), view, None);
+	draw_grid(pen, fonts, view, None);
 	gpu.upload(&pen.uploads);
 	gpu.draw(pen)
 }
@@ -120,13 +125,13 @@ fn every_case_drawn_as_quads_paints_what_software_paints() {
 
 #[test]
 fn glyphs_upload_once_and_keep_their_slots_across_frames() {
-	let (mut pen, mut gpu) = (pen(), Gpu::default());
+	let (mut fonts, mut pen, mut gpu) = (fonts(), pen(), Gpu::default());
 	let frame = frame("abcabc ❤\u{fe0f}❤\u{fe0f} ╭╭");
-	draw(&mut pen, &mut gpu, &view(&frame));
+	draw_with(&mut fonts, &mut pen, &mut gpu, &view(&frame));
 	// a, b, c, the heart and the arc: one upload each.
 	assert_eq!(pen.uploads.len(), 5);
 	let quads = pen.quads.clone();
-	let drawn = draw(&mut pen, &mut gpu, &view(&frame));
+	let drawn = draw_with(&mut fonts, &mut pen, &mut gpu, &view(&frame));
 	assert_eq!(pen.uploads.len(), 0);
 	assert_eq!(pen.quads, quads);
 	assert_paints_like_software(&view(&frame), &drawn, "second frame");
@@ -414,6 +419,90 @@ fn presentations_clusters_and_drawn_cells_never_share_a_slot() {
 		pen.glyph(&glyph, ink, (0, 0), (0, 0, 9, 9), 0);
 	}
 	assert_eq!(pen.uploads.len(), 3);
+}
+
+/// Fonts whose letters look nothing like [`fonts`]' ones.
+fn other_fonts() -> FontSet {
+	let letters = ['H', 'a', 'e', 'm'];
+	FontSet::new(crate::fonts::ligature_test_font(&letters, vec![]), vec![])
+}
+
+#[test]
+fn new_fonts_draw_their_own_glyphs_at_the_same_size() {
+	// Settings load a new family or weight while the window, its atlas and
+	// the text size stay: no letter of the old font may be left over.
+	let frame = frame("Hame");
+	let (mut pen, mut gpu) = (pen(), Gpu::default());
+	let (mut old, mut new) = (fonts(), other_fonts());
+	for (step, fonts) in [(0, &mut old), (1, &mut new)] {
+		pen.begin_frame(SIZE);
+		draw_grid(&mut pen, fonts, &view(&frame), None);
+		gpu.upload(&pen.uploads);
+		let mut software = vec![BG; SIZE.0 * SIZE.1];
+		let painter = &mut Painter::new(&mut software, SIZE.0, SIZE.1);
+		draw_grid(painter, fonts, &view(&frame), None);
+		assert!(gpu.draw(&pen) == software, "fonts {step}");
+	}
+}
+
+#[test]
+fn every_kind_of_text_is_told_apart_by_its_fonts() {
+	let mut fonts = fonts();
+	let glyph = fonts.glyph('H', 16.0);
+	let whole = (0, 0, SIZE.0 as i32, SIZE.1 as i32);
+	for shape in [
+		Shape::Char('H', Presentation::Default),
+		Shape::Cluster(&['H', 'a']),
+		Shape::Glyph(1, FontStyle::REGULAR),
+	] {
+		let mut pen = pen();
+		pen.begin_frame(SIZE);
+		for (id, uploads) in [(1, 1), (2, 2), (1, 2), (2, 2)] {
+			pen.use_fonts(id);
+			let ink = Ink::Text(shape, 16.0, FontStyle::REGULAR);
+			pen.glyph(glyph, ink, (0, 0), whole, 0xffff_ffff);
+			assert_eq!(pen.uploads.len(), uploads, "{shape:?} of fonts {id}");
+		}
+	}
+}
+
+#[test]
+fn the_same_fonts_upload_each_glyph_once_across_frames() {
+	let (mut pen, mut fonts, frame) = (pen(), fonts(), frame("Hame"));
+	for uploads in [4, 0, 0] {
+		pen.begin_frame(SIZE);
+		draw_grid(&mut pen, &mut fonts, &view(&frame), None);
+		assert_eq!(pen.uploads.len(), uploads);
+	}
+	// Dropping its bitmaps, as a new size does, keeps the fonts' identity.
+	fonts.clear();
+	pen.begin_frame(SIZE);
+	draw_grid(&mut pen, &mut fonts, &view(&frame), None);
+	assert!(pen.uploads.is_empty());
+}
+
+#[test]
+fn every_font_set_has_an_identity_of_its_own() {
+	let ids = [fonts().id(), fonts().id(), other_fonts().id()];
+	assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+	let fonts = fonts();
+	let id = fonts.id();
+	assert_eq!(
+		fonts.with_stem_darkening(true).id(),
+		id,
+		"while it is set up"
+	);
+}
+
+#[test]
+fn split_panes_tell_the_pen_which_fonts_they_draw_with() {
+	let frame = frame("Hame");
+	let mut pen = pen();
+	for (uploads, fonts) in [(4, &mut fonts()), (4, &mut other_fonts())] {
+		pen.begin_frame(SIZE);
+		draw_grid(&mut Untracked(&mut pen), fonts, &view(&frame), None);
+		assert_eq!(pen.uploads.len(), uploads);
+	}
 }
 
 #[test]

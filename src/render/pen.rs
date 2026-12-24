@@ -62,6 +62,10 @@ pub(crate) trait Pen {
 		cell: (usize, usize),
 	);
 
+	/// The [`Ink::Text`] from here on comes from the fonts with this
+	/// [`super::glyphs::FontSet::id`].
+	fn use_fonts(&mut self, _id: u32) {}
+
 	/// Grid row `row` is drawn next, until the next row or the grid's end.
 	fn begin_row(&mut self, _row: usize) {}
 
@@ -112,6 +116,10 @@ pub(crate) struct Untracked<'a, P: Pen>(pub &'a mut P);
 impl<P: Pen> Pen for Untracked<'_, P> {
 	fn size(&self) -> (usize, usize) {
 		self.0.size()
+	}
+
+	fn use_fonts(&mut self, id: u32) {
+		self.0.use_fonts(id);
 	}
 
 	fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, color: u32) {
