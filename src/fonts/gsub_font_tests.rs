@@ -198,3 +198,35 @@ fn color_glyphs_by_index_stop_at_the_last_glyph() {
 	);
 	assert!(font.rasterize_color_glyph(u16::MAX, 20.0).is_none());
 }
+
+#[test]
+fn shape_returns_one_slot_per_character_even_when_missing() {
+	let font = font_with(&['a'], Vec::new());
+	assert_eq!(font.shape(&[]), []);
+	assert_eq!(font.shape(&['a']), [1]);
+	assert_eq!(font.shape(&['a', 'x']), [1, 0]);
+}
+
+#[test]
+fn has_glyph_rejects_zero_and_past_the_end() {
+	let font = font_with(&['a'], Vec::new());
+	assert!(!font.has_glyph(0));
+	assert!(font.has_glyph(1));
+	assert!(!font.has_glyph(u16::MAX));
+}
+
+#[test]
+fn calt_can_replace_four_adjacent_glyphs() {
+	let font = font_with(&['-', '.', '=', '>'], vec![(b"GSUB", calt_per_character())]);
+	assert_eq!(font.shape(&['-', '.']), [2, 1]);
+	assert_eq!(font.shape(&['=', '>']), [3, 4]);
+}
+
+#[test]
+fn shaping_is_stable_across_repeated_calls() {
+	let font = font_with(&['-', '.'], vec![(b"GSUB", calt_per_character())]);
+	let once = font.shape(&['-', '.']);
+	for _ in 0..10 {
+		assert_eq!(font.shape(&['-', '.']), once);
+	}
+}

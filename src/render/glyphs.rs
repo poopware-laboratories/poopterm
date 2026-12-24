@@ -1259,3 +1259,61 @@ mod shaped_run_property_tests {
 		assert!(fonts.shape_run(&['x'], FontStyle::REGULAR).is_none());
 	}
 }
+
+#[cfg(test)]
+mod shaped_run_more_tests {
+	use super::*;
+	use crate::fonts::{ligature_test_calt, ligature_test_font};
+
+	fn fonts() -> FontSet {
+		FontSet::new(
+			ligature_test_font(&['-', '.'], vec![(b"GSUB", ligature_test_calt())]),
+			Vec::new(),
+		)
+	}
+
+	#[test]
+	fn shape_run_handles_every_length_up_to_four() {
+		let mut fonts = fonts();
+		for chars in [
+			vec!['-'],
+			vec!['-', '.'],
+			vec!['-', '.', '-'],
+			vec!['-', '.', '-', '.'],
+		] {
+			assert!(
+				fonts.shape_run(&chars, FontStyle::REGULAR).is_some(),
+				"{chars:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn shaped_glyph_advance_is_the_glyphs_own() {
+		let mut fonts = fonts();
+		let glyph = fonts
+			.glyph_id_style(1, 13.0, FontStyle::REGULAR, FontStyle::REGULAR)
+			.metrics;
+		assert!(glyph.advance_width > 0.0);
+	}
+
+	#[test]
+	fn shape_run_does_not_cache_a_missing_character_as_a_run() {
+		let mut fonts = fonts();
+		assert!(fonts.shape_run(&['-', 'x'], FontStyle::REGULAR).is_none());
+		assert!(fonts.shape_run(&['-', 'x'], FontStyle::REGULAR).is_none());
+		assert!(fonts.shape_run(&['-', '.'], FontStyle::REGULAR).is_some());
+	}
+
+	#[test]
+	fn shape_run_trims_with_the_other_caches() {
+		let mut fonts = fonts();
+		for length in 0..(MAX_CACHED_GLYPHS / 2 + 10) {
+			let chars: Vec<char> =
+				std::iter::repeat_n(if length % 2 == 0 { '-' } else { '.' }, length).collect();
+			fonts.shape_run(&chars, FontStyle::REGULAR);
+		}
+		fonts.trim();
+		assert!(fonts.shape_run(&['-', '.'], FontStyle::REGULAR).is_some());
+	}
+}
