@@ -25,6 +25,58 @@ pub(super) const FEATURE_STRIDE: usize = 32;
 pub(super) const FEATURE_HEIGHT: usize = 28;
 pub(super) const FEATURE_COLUMNS: usize = 2;
 
+/// The switches to draw for `available`, as `(static choice index, tag)`.
+pub(crate) fn feature_choices(available: &[[u8; 4]]) -> Vec<(usize, [u8; 4])> {
+	FEATURE_CHOICES
+		.iter()
+		.copied()
+		.enumerate()
+		.filter(|(_, tag)| available.contains(tag))
+		.take(FEATURE_COLUMNS * 6)
+		.collect()
+}
+
+/// The rectangle of the `position`th drawn feature switch, in a page
+/// `width` physical pixels wide.
+pub(crate) fn feature_rect(
+	position: usize,
+	width: usize,
+	scale: usize,
+) -> Option<(usize, usize, usize, usize)> {
+	if position >= FEATURE_COLUMNS * 6 {
+		return None;
+	}
+	let x = crate::app::settings_font_preview::LEFT * scale;
+	let room = width.saturating_sub((crate::app::settings_font_preview::LEFT + 24) * scale);
+	let column = room / FEATURE_COLUMNS;
+	let left = x + (position % FEATURE_COLUMNS) * column;
+	let top = FEATURE_TOP + (position / FEATURE_COLUMNS) * FEATURE_STRIDE;
+	Some((
+		left,
+		top * scale,
+		column.saturating_sub(8 * scale),
+		FEATURE_HEIGHT * scale,
+	))
+}
+
+/// The position of the feature switch at `(x, y)`, if any.
+pub(crate) fn feature_at((x, y): (usize, usize), width: usize, scale: usize) -> Option<usize> {
+	let left = crate::app::settings_font_preview::LEFT * scale;
+	let top = FEATURE_TOP * scale;
+	let room = width.saturating_sub((crate::app::settings_font_preview::LEFT + 24) * scale);
+	let column_width = (room / FEATURE_COLUMNS).max(1);
+	if x < left || y < top {
+		return None;
+	}
+	let column = (x - left) / column_width;
+	let row = (y - top) / (FEATURE_STRIDE * scale);
+	let within = (y - top) % (FEATURE_STRIDE * scale);
+	if column >= FEATURE_COLUMNS || row >= 6 || within >= FEATURE_HEIGHT * scale {
+		return None;
+	}
+	Some(row * FEATURE_COLUMNS + column)
+}
+
 impl FontPicker {
 	pub(crate) fn new(families: Vec<String>, chosen: &str) -> Self {
 		Self {
@@ -189,5 +241,80 @@ mod feature_tests {
 				String::from_utf8_lossy(tag)
 			);
 		}
+	}
+}
+
+#[cfg(test)]
+mod layout_tests {
+	use super::*;
+
+	#[test]
+	fn the_choices_follow_the_font_and_the_display_order() {
+		let offered = [*b"zero", *b"calt", *b"cv02"];
+		assert_eq!(
+			feature_choices(&offered),
+			[(0, *b"calt"), (3, *b"zero"), (9, *b"cv02")]
+		);
+		assert!(feature_choices(&[]).is_empty());
+	}
+
+	#[test]
+	fn only_the_first_twelve_choices_fit_the_panel() {
+		let offered = FEATURE_CHOICES;
+		assert_eq!(feature_choices(&offered).len(), 12);
+		assert_eq!(feature_choices(&offered)[11].1, *b"cv04");
+	}
+
+	#[test]
+	fn a_feature_rectangle_is_on_the_preview_side() {
+		let (x, y, w, h) = feature_rect(0, 760, 1).unwrap();
+		assert_eq!((x, y, h), (340, FEATURE_TOP, FEATURE_HEIGHT));
+		assert_eq!(w, 396 / 2 - 8);
+		let (x, y, w, h) = feature_rect(1, 760, 1).unwrap();
+		assert_eq!((x, y, h), (340 + 198, FEATURE_TOP, FEATURE_HEIGHT));
+		assert_eq!(w, 198 - 8);
+		let (_, y, ..) = feature_rect(2, 760, 1).unwrap();
+		assert_eq!(y, FEATURE_TOP + FEATURE_STRIDE);
+		assert_eq!(feature_rect(12, 760, 1), None);
+		assert_eq!(feature_rect(99, 760, 1), None);
+	}
+
+	#[test]
+	fn feature_rectangles_scale_with_the_window() {
+		let (x, y, w, h) = feature_rect(0, 1520, 2).unwrap();
+		assert_eq!((x, y, h), (680, FEATURE_TOP * 2, FEATURE_HEIGHT * 2));
+		assert_eq!(w, (792 / 2) - 16);
+	}
+
+	#[test]
+	fn each_rectangle_center_maps_back_to_its_position() {
+		for position in 0..12 {
+			let (x, y, w, h) = feature_rect(position, 760, 1).unwrap();
+			assert_eq!(
+				feature_at((x + w / 2, y + h / 2), 760, 1),
+				Some(position),
+				"{position}"
+			);
+			let (x, y, w, h) = feature_rect(position, 1520, 2).unwrap();
+			assert_eq!(
+				feature_at((x + w / 2, y + h / 2), 1520, 2),
+				Some(position),
+				"scaled {position}"
+			);
+		}
+	}
+
+	#[test]
+	fn the_gaps_and_margins_are_not_switches() {
+		assert_eq!(feature_at((320, FEATURE_TOP), 760, 1), None);
+		assert_eq!(feature_at((340, FEATURE_TOP - 1), 760, 1), None);
+		assert_eq!(
+			feature_at((340, FEATURE_TOP + FEATURE_HEIGHT + 1), 760, 1),
+			None
+		);
+		assert_eq!(
+			feature_at((340, FEATURE_TOP + 6 * FEATURE_STRIDE), 760, 1),
+			None
+		);
 	}
 }

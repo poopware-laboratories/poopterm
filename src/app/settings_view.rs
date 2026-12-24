@@ -6,7 +6,7 @@ use super::{
 	settings_diagnostics::compose_diagnostics,
 	settings_focus::{draw_ring, focus_order},
 	settings_font_preview::rect as preview_rect,
-	settings_fonts::{FEATURE_CHOICES, FEATURE_COLUMNS, FEATURE_HEIGHT, FEATURE_STRIDE, FEATURE_TOP},
+	settings_fonts::{FEATURE_COLUMNS, FEATURE_STRIDE, FEATURE_TOP, feature_choices, feature_rect},
 	settings_hit::{SettingsPage, font_list_rows},
 	settings_nav::{NAV_WIDTH, compose_nav},
 	settings_pen::{Pen, blur_switch_rect},
@@ -377,28 +377,15 @@ impl App {
 					.as_ref()
 					.map(|preview| preview.available.as_slice())
 					.unwrap_or(&[]);
-				let choices: Vec<(usize, [u8; 4])> = FEATURE_CHOICES
-					.iter()
-					.copied()
-					.enumerate()
-					.filter(|(_, tag)| available.contains(tag))
-					.take(FEATURE_COLUMNS * 6)
-					.collect();
+				let choices = feature_choices(available);
 				if choices.is_empty() {
 					pen.text(p, px, 320, "No optional features in this font.", 0.7);
 				} else {
 					let accent = crate::ui::contrast::tab_text_colors(&self.theme).1;
-					let column = pw / FEATURE_COLUMNS;
 					for (shown, (_, tag)) in choices.iter().enumerate() {
-						let (row, col) = (shown / FEATURE_COLUMNS, shown % FEATURE_COLUMNS);
-						let top = FEATURE_TOP + row * FEATURE_STRIDE;
-						let left = px + col * column;
-						let rect = (
-							left,
-							top * scale,
-							column.saturating_sub(8 * scale),
-							FEATURE_HEIGHT * scale,
-						);
+						let Some(rect) = feature_rect(shown, p.width, scale) else {
+							break;
+						};
 						let selected = editor.font_features.contains(tag);
 						p.button(
 							rect,
@@ -407,7 +394,8 @@ impl App {
 						);
 						let label = String::from_utf8_lossy(tag);
 						let color = if selected { accent } else { self.theme.fg };
-						pen.tinted(p, left + 8 * scale, top + 6, &label, 0.72, color);
+						let y = FEATURE_TOP + (shown / FEATURE_COLUMNS) * FEATURE_STRIDE + 6;
+						pen.tinted(p, rect.0 + 8 * scale, y, &label, 0.72, color);
 					}
 					if available.len() > choices.len() {
 						pen.text(p, px, 560, "More features in config.toml.", 0.68);
