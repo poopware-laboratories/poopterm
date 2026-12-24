@@ -1087,4 +1087,79 @@ mod style_tests {
 		assert!(styles.bold.is_none() && styles.bold_italic.is_none());
 		fs::remove_dir_all(dir).unwrap();
 	}
+	#[test]
+	fn a_weighted_family_preview_without_the_family_uses_bundled() {
+		let (font, _fallbacks, styles) = load_fonts_for_weight("No Such Weight Family", 700);
+		assert_eq!(font.name(), Some("Bundled"));
+		assert!(styles.bold.is_none() && styles.italic.is_none() && styles.bold_italic.is_none());
+	}
+
+	#[test]
+	fn a_missing_family_offers_the_default_weight() {
+		assert_eq!(weights_for("No Such Weight Family"), [DEFAULT_WEIGHT]);
+	}
+
+	#[test]
+	fn weight_parsing_rejects_negative_and_blank_values() {
+		for value in [None, Some(""), Some("   "), Some("-1"), Some("heavy")] {
+			assert_eq!(parse_weight(value), DEFAULT_WEIGHT, "{value:?}");
+		}
+	}
+
+	#[test]
+	fn a_weight_below_six_hundred_asks_for_a_real_bold_cut() {
+		let dir = scratch("light-styles");
+		let regular = dir.join("regular.ttf");
+		let bold = dir.join("bold.ttf");
+		let italic = dir.join("italic.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&regular, vec![face(0, "Mono Regular", 300, false)]),
+				file(&bold, vec![face(0, "Mono Bold", 700, false)]),
+				file(&italic, vec![face(0, "Mono Italic", 300, true)]),
+			],
+		};
+		let styles = load_styles_at("Mono", &cache, &regular, 0, 300);
+		assert_eq!(styles.bold.unwrap().name(), Some("Mono Bold"));
+		assert_eq!(styles.italic.unwrap().name(), Some("Mono Italic"));
+		assert!(styles.bold_italic.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn the_heaviest_cut_has_no_bolder_style_face() {
+		let dir = scratch("heaviest");
+		let regular = dir.join("black.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![file(&regular, vec![face(0, "Mono Black", 900, false)])],
+		};
+		let styles = load_styles_at("Mono", &cache, &regular, 0, 900);
+		assert!(styles.bold.is_none());
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn bold_italic_at_a_chosen_weight_uses_the_bold_cut_too() {
+		let dir = scratch("weight-bi");
+		let heavy = dir.join("heavy.ttf");
+		let heavy_italic = dir.join("heavy-italic.ttf");
+		let cache = Cache {
+			roots: Vec::new(),
+			dirs: Vec::new(),
+			files: vec![
+				file(&heavy, vec![face(0, "Mono Heavy", 700, false)]),
+				file(&heavy_italic, vec![face(0, "Mono Heavy Italic", 800, true)]),
+			],
+		};
+		let styles = load_styles_at("Mono", &cache, &heavy, 0, 700);
+		assert_eq!(
+			styles.bold_italic.unwrap().name(),
+			Some("Mono Heavy Italic")
+		);
+		fs::remove_dir_all(dir).unwrap();
+	}
 }

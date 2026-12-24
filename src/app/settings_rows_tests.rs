@@ -394,3 +394,44 @@ fn a_saved_weight_round_trips_through_the_config_parser() {
 		);
 	}
 }
+
+#[test]
+fn saving_a_weight_replaces_an_old_weight_and_keeps_unknown_keys() {
+	let mut editor = editor();
+	editor.font_weight = 700;
+	let before = "font_weight = 300\nsomething_new = \"keep me\"\n";
+	let after = crate::config::updated(before, &editor.saved_values());
+	assert_eq!(
+		crate::config::value(&after, "font_weight").as_deref(),
+		Some("700")
+	);
+	assert_eq!(
+		crate::config::value(&after, "something_new").as_deref(),
+		Some("\"keep me\"")
+	);
+	assert_eq!(after.matches("font_weight").count(), 1);
+}
+
+#[test]
+fn saving_a_weight_alongside_the_family_and_features() {
+	let mut editor = editor();
+	editor.fonts.chosen = "JetBrains Mono".into();
+	editor.font_weight = 800;
+	editor.font_features = vec![*b"calt", *b"zero"];
+	let values = editor.saved_values();
+	let find = |key: &str| {
+		values
+			.iter()
+			.find(|(name, _)| *name == key)
+			.map(|(_, value)| value.clone())
+			.unwrap()
+	};
+	assert_eq!(find("font_family"), "\"JetBrains Mono\"");
+	assert_eq!(find("font_weight"), "800");
+	assert_eq!(find("font_features"), "\"calt,zero\"");
+}
+
+#[test]
+fn the_default_weight_is_four_hundred() {
+	assert_eq!(editor().font_weight, 400);
+}

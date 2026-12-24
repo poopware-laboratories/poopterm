@@ -777,4 +777,98 @@ mod extra_more_tests {
 			Some(SettingsTarget::FontFeature(5))
 		);
 	}
+	#[test]
+	fn the_weight_row_works_at_the_minimum_window_and_scale_three() {
+		let (width, height) = crate::app::settings_view::MIN_SIZE;
+		for scale in [1, 2, 3] {
+			for position in 0..WEIGHT_SLOTS {
+				let (x, y, w, h) = weight_rect(position, width * scale, scale).unwrap();
+				assert_eq!(
+					settings_target(
+						(x + w / 2, y + h / 2),
+						(width * scale, height * scale),
+						scale,
+						SettingsPage::Fonts
+					),
+					Some(SettingsTarget::FontWeight(position))
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn a_click_in_a_weight_gap_between_buttons_reaches_nothing() {
+		for position in 0..WEIGHT_SLOTS - 1 {
+			let (x, y, w, h) = weight_rect(position, 760, 1).unwrap();
+			let gap = x + w;
+			assert_eq!(
+				settings_target((gap, y + h / 2), SIZE, 1, SettingsPage::Fonts),
+				None,
+				"gap after {position}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_click_above_or_below_the_weight_row_reaches_nothing() {
+		let (x, y, _w, _h) = weight_rect(0, 760, 1).unwrap();
+		assert_eq!(
+			settings_target((x, y - 1), SIZE, 1, SettingsPage::Fonts),
+			None
+		);
+		assert_eq!(
+			settings_target((x, WEIGHT_TOP + 40), SIZE, 1, SettingsPage::Fonts),
+			None
+		);
+	}
+
+	#[test]
+	fn the_weight_row_is_only_on_the_fonts_page() {
+		for page in [
+			SettingsPage::Main,
+			SettingsPage::Layout,
+			SettingsPage::Shortcuts,
+			SettingsPage::Panes,
+			SettingsPage::Clipboard,
+			SettingsPage::About,
+			SettingsPage::Diagnostics,
+		] {
+			assert!(
+				!matches!(
+					settings_target((PREVIEW_LEFT, WEIGHT_TOP), SIZE, 1, page),
+					Some(SettingsTarget::FontWeight(_))
+				),
+				"{page:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn the_weight_row_does_not_hide_the_save_button() {
+		let (save_x, save_y, save_w, save_h) = crate::app::settings_pen::footer_rect(SIZE, 120, 1);
+		assert!(save_y > WEIGHT_TOP + 28);
+		assert_eq!(
+			settings_target(
+				(save_x + save_w / 2, save_y + save_h / 2),
+				SIZE,
+				1,
+				SettingsPage::Fonts
+			),
+			Some(SettingsTarget::Save)
+		);
+	}
+
+	#[test]
+	fn every_weight_row_target_is_a_weight_not_a_feature() {
+		for position in 0..WEIGHT_SLOTS {
+			let (x, y, w, h) = weight_rect(position, 760, 1).unwrap();
+			assert!(
+				!matches!(
+					settings_target((x + w / 2, y + h / 2), SIZE, 1, SettingsPage::Fonts),
+					Some(SettingsTarget::FontFeature(_))
+				),
+				"{position}"
+			);
+		}
+	}
 }

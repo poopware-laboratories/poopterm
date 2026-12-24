@@ -612,4 +612,105 @@ mod weight_tests {
 		let (_, y, _, h) = weight_rect(0, width, 1).unwrap();
 		assert!(y + h <= height - 52, "the footer starts at 548");
 	}
+	#[test]
+	fn the_weight_row_fits_the_supported_window_sizes() {
+		for (width, height) in [crate::app::settings_view::MIN_SIZE, (760, 640), (1000, 800)] {
+			for scale in [1, 2, 3] {
+				let width = width * scale;
+				let height = height * scale;
+				for position in 0..WEIGHT_SLOTS {
+					let (x, y, w, h) = weight_rect(position, width, scale).unwrap();
+					assert!(x >= 340 * scale, "{width}x{height} at {position}");
+					assert!(x + w <= width.saturating_sub(20 * scale));
+					assert!(y + h <= height - 52 * scale, "the footer");
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn the_weight_row_is_clear_of_the_family_list_and_features() {
+		let (x, y, _, _) = weight_rect(0, 760, 1).unwrap();
+		assert!(x >= crate::app::settings_view::FONT_LIST_RIGHT);
+		let (_, _, _, feature_height) = feature_rect(11, 760, 1).unwrap();
+		let feature_bottom = FEATURE_TOP + 5 * FEATURE_STRIDE + feature_height;
+		assert!(y > feature_bottom, "the weight row overlaps the sixth row");
+	}
+
+	#[test]
+	fn weight_slots_have_room_for_a_three_digit_label_at_the_minimum_size() {
+		let width = crate::app::settings_view::MIN_SIZE.0;
+		for position in 0..WEIGHT_SLOTS {
+			let (_, _, w, _) = weight_rect(position, width, 1).unwrap();
+			assert!(w >= 26, "slot {position} is {w} pixels wide");
+		}
+	}
+
+	#[test]
+	fn weight_slots_are_evenly_spaced_and_never_overlap_at_scale_three() {
+		let width = 760 * 3;
+		let mut previous = 0;
+		for position in 0..WEIGHT_SLOTS {
+			let (x, _, w, _) = weight_rect(position, width, 3).unwrap();
+			assert!(x >= previous);
+			previous = x + w;
+		}
+	}
+
+	#[test]
+	fn the_weight_hit_test_uses_each_slots_own_bounds() {
+		for scale in [1, 2, 3] {
+			let width = 760 * scale;
+			for position in 0..WEIGHT_SLOTS {
+				let (x, y, w, h) = weight_rect(position, width, scale).unwrap();
+				assert_eq!(weight_at((x, y), width, scale), Some(position));
+				assert_eq!(
+					weight_at((x + w - 1, y + h - 1), width, scale),
+					Some(position)
+				);
+				assert_eq!(weight_at((x, y + h), width, scale), None);
+				assert_eq!(weight_at((x + w, y), width, scale), None);
+			}
+		}
+	}
+
+	#[test]
+	fn a_narrow_page_has_no_weight_hit_targets() {
+		for width in [0, 100, 200, 300, 340, 364, 380] {
+			assert_eq!(weight_at((width, WEIGHT_TOP), width, 1), None);
+		}
+	}
+
+	#[test]
+	fn the_weight_label_sits_on_the_same_left_edge_as_the_buttons() {
+		let (x, y, _, h) = weight_rect(0, 760, 1).unwrap();
+		assert_eq!(x, crate::app::settings_font_preview::LEFT);
+		assert_eq!(y, WEIGHT_TOP);
+		assert!(WEIGHT_LABEL_TOP < y);
+		assert_eq!(h, WEIGHT_HEIGHT);
+	}
+
+	#[test]
+	fn the_closest_weight_prefers_an_exact_match() {
+		for weights in [vec![100, 400, 700, 900], vec![300, 600], vec![400]] {
+			for &weight in &weights {
+				assert_eq!(selected_weight(&weights, weight), Some(weight));
+			}
+		}
+	}
+
+	#[test]
+	fn the_closest_weight_handles_extremes_without_overflow() {
+		assert_eq!(selected_weight(&[1, 1000], 0), Some(1));
+		assert_eq!(selected_weight(&[1, 1000], 1001), Some(1000));
+		assert_eq!(selected_weight(&[1, 1000], u16::MAX), Some(1000));
+	}
+
+	#[test]
+	fn weight_choices_preserve_the_database_order() {
+		let weights = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
+		let shown = weight_choices(&weights);
+		assert_eq!(shown, [100, 200, 300, 400, 500, 600, 700, 800, 900]);
+		assert_eq!(weight_choices(&[400])[0], 400);
+	}
 }
