@@ -88,6 +88,7 @@ rustPlatform.buildRustPackage {
       ../scripts/install.sh
       ../scripts/pgo.py
       ../scripts/llvm_tools.py
+      ../scripts/window_training.py
       ../scripts/build.sh
       ../LICENSE
       ../THIRD_PARTY_NOTICES

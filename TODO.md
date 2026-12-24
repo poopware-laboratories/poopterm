@@ -150,6 +150,8 @@ Done (the issues hold the numbers):
   amd64 and arm64 Debian packages and the RPM, without BOLT on arm64
   ([#34](https://github.com/poopware-laboratories/poopterm/issues/34)). armhf
   and iOS are cross-compiled, so they cannot be trained where they are built.
+  Training includes a real window on a private X server
+  (`scripts/window_training.py`).
 
 - Runtime CPU dispatch to x86-64-v3 copies of the tokenizer,
   printing, cell fills, UTF-8 validation and glyph blending (#36, #125);
