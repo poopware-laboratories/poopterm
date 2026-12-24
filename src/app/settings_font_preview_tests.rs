@@ -7,6 +7,11 @@ fn theme() -> Theme {
 	Theme::from_kind(ThemeKind::Poop)
 }
 
+/// `theme`'s background as the picture holds it.
+fn paper(theme: &Theme) -> u32 {
+	theme.bg | 0xff00_0000
+}
+
 #[test]
 fn the_bundled_family_renders_a_bitmap_with_text() {
 	let preview = render("", &features::DEFAULT, theme(), 16.0, (320, 120)).unwrap();
@@ -18,7 +23,7 @@ fn the_bundled_family_renders_a_bitmap_with_text() {
 			.bitmap
 			.pixels
 			.iter()
-			.any(|&pixel| pixel != theme().bg),
+			.any(|&pixel| pixel != paper(&theme())),
 		"the sample drew no pixels"
 	);
 }
@@ -85,8 +90,8 @@ fn every_size_in_the_range_renders_or_refuses_cleanly() {
 fn the_bitmap_starts_on_the_theme_background() {
 	let theme = theme();
 	let preview = render("", &features::DEFAULT, theme, 16.0, (400, 120)).unwrap();
-	assert_eq!(preview.bitmap.pixels.last(), Some(&theme.bg));
-	assert!(preview.bitmap.pixels.contains(&theme.bg));
+	assert_eq!(preview.bitmap.pixels.last(), Some(&paper(&theme)));
+	assert!(preview.bitmap.pixels.contains(&paper(&theme)));
 }
 
 #[test]
@@ -248,7 +253,7 @@ fn a_missing_family_uses_the_same_size_and_has_pixels() {
 			.bitmap
 			.pixels
 			.iter()
-			.any(|&pixel| pixel != theme().bg)
+			.any(|&pixel| pixel != paper(&theme()))
 	);
 }
 
@@ -336,7 +341,7 @@ fn the_bitmap_draws_more_than_its_background() {
 			.bitmap
 			.pixels
 			.iter()
-			.any(|&pixel| pixel != theme().bg)
+			.any(|&pixel| pixel != paper(&theme()))
 	);
 }
 
@@ -344,8 +349,14 @@ fn the_bitmap_draws_more_than_its_background() {
 fn the_preview_contains_no_cursor_or_selection_colors() {
 	let theme = theme();
 	let preview = render("", &features::DEFAULT, theme, 16.0, (400, 160)).unwrap();
-	assert!(preview.bitmap.pixels.contains(&theme.bg));
-	assert!(preview.bitmap.pixels.iter().any(|&pixel| pixel != theme.bg));
+	assert!(preview.bitmap.pixels.contains(&paper(&theme)));
+	assert!(
+		preview
+			.bitmap
+			.pixels
+			.iter()
+			.any(|&pixel| pixel != paper(&theme))
+	);
 }
 
 #[test]
@@ -518,7 +529,11 @@ fn a_weight_preview_is_never_blank() {
 		let preview = render_weight("", &features::DEFAULT, weight, theme, 16.0, (320, 150))
 			.unwrap_or_else(|| panic!("{weight}"));
 		assert!(
-			preview.bitmap.pixels.iter().any(|&pixel| pixel != theme.bg),
+			preview
+				.bitmap
+				.pixels
+				.iter()
+				.any(|&pixel| pixel != paper(&theme)),
 			"{weight} drew only the background"
 		);
 	}

@@ -5,7 +5,7 @@ use super::*;
 use super::{
 	settings_diagnostics::compose_diagnostics,
 	settings_focus::{draw_ring, focus_order},
-	settings_font_preview::rect as preview_rect,
+	settings_font_preview::{compose_preview, rect as preview_rect},
 	settings_fonts::{
 		FEATURE_COLUMNS, FEATURE_STRIDE, FEATURE_TOP, WEIGHT_LABEL_TOP, WEIGHT_TOP, feature_choices,
 		feature_rect, selected_weight, weight_choices, weight_rect,
@@ -363,17 +363,9 @@ impl App {
 					let label = pen.fit(fonts.label(entry), rect.2.saturating_sub(32 * scale), 0.82);
 					pen.text(p, x + 16 * scale, top + 9, &label, 0.82);
 				}
-				let (px, py, pw, ph) = preview_rect(p.width, scale);
+				let (px, _, pw, _) = preview_rect(p.width, scale);
 				pen.text(p, px, 84, "Preview", 0.78);
-				p.round_rect(px, py, pw, ph, 6 * scale, self.theme.border);
-				if let Some(preview) = &self.font_preview {
-					p.image(
-						preview.bitmap.clone(),
-						(px as isize, py as isize),
-						(px, py, px + pw, py + ph),
-						(1, 1),
-					);
-				}
+				compose_preview(p, self.font_preview.as_ref(), &self.theme, scale);
 				pen.text(p, px, 270, "Features", 0.78);
 				let available = self
 					.font_preview

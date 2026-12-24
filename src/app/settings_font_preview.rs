@@ -9,6 +9,7 @@ use crate::{
 		glyphs::FontSet,
 		grid::{GridView, draw_grid},
 		painter::Painter,
+		scene::Scene,
 	},
 	term::{Frame, Term},
 	theme::Theme,
@@ -53,11 +54,20 @@ pub(crate) fn rect(width: usize, scale: usize) -> (usize, usize, usize, usize) {
 	(x, y, w, HEIGHT * scale)
 }
 
-/// The sample line: ligatures, a zero, style, emoji and ordinary text.
+/// Where the sample goes in that rectangle: inside its border and rounded
+/// corners.
+pub(crate) fn inner(width: usize, scale: usize) -> (usize, usize, usize, usize) {
+	let (x, y, w, h) = rect(width, scale);
+	let pad = 8 * scale;
+	(x + pad, y + pad, w.saturating_sub(2 * pad), h - 2 * pad)
+}
+
+/// The sample: styles, a zero, ligatures, ordinary text and emoji, without
+/// a cursor. Its lines suit the box at the usual sizes.
 const SAMPLE: &str = concat!(
-	"\x1b[1mBold\x1b[0m \x1b[3mitalic\x1b[0m -> => != === ... 0123 www\r\n",
+	"\x1b[?25l\x1b[1mBold\x1b[0m \x1b[3mitalic\x1b[0m 0123 -> => != === www\r\n",
 	"The quick brown fox jumps over the lazy dog.\r\n",
-	"\x1b[2mdim\x1b[22m \x1b[4munderline\x1b[24m \x1b[7mreverse\x1b[27m 🐱 👍🏽\r\n",
+	"\x1b[2mdim\x1b[22m \x1b[4munderline\x1b[24m \x1b[7mreverse\x1b[27m 🐱 👍🏽",
 );
 
 /// Renders the preview at the default weight, or `None` when there is no
@@ -103,7 +113,9 @@ pub(crate) fn render_weight(
 		return None;
 	}
 	let cols = (width / cw).max(1);
-	let rows = (height / ch).max(1);
+	// Rows for all of the sample, so that none of it scrolls away: rows past
+	// the picture's bottom edge are cut off.
+	let rows = (height / ch).max(SAMPLE.len().div_ceil(cols) + 2);
 	let mut term = Term::new(cols, rows, theme, "/".into());
 	Parser::new().advance(&mut term, SAMPLE.as_bytes());
 	let mut frame = Frame::default();
@@ -128,6 +140,8 @@ pub(crate) fn render_weight(
 		dim: None,
 	};
 	draw_grid(&mut painter, &mut fonts, &view, None);
+	// Drawn colors have no alpha; a picture without it is transparent.
+	pixels.iter_mut().for_each(|pixel| *pixel |= 0xff00_0000);
 	let key = PreviewKey {
 		family: family.to_owned(),
 		features: features.to_vec(),
@@ -147,6 +161,31 @@ pub(crate) fn render_weight(
 	})
 }
 
+/// Draws the preview's box on the Fonts page, and `preview` in it.
+pub(crate) fn compose_preview(
+	p: &mut Scene,
+	preview: Option<&FontPreview>,
+	theme: &Theme,
+	scale: usize,
+) {
+	let (x, y, w, h) = rect(p.width, scale);
+	p.round_rect(x, y, w, h, 6 * scale, theme.border);
+	let (inside_w, inside_h) = (w.saturating_sub(2 * scale), h - 2 * scale);
+	p.round_rect(
+		x + scale,
+		y + scale,
+		inside_w,
+		inside_h,
+		5 * scale,
+		theme.bg,
+	);
+	if let Some(preview) = preview {
+		let clip = inner(p.width, scale);
+		let at = (clip.0 as isize, clip.1 as isize);
+		p.image(preview.bitmap.clone(), at, clip, (1, 1));
+	}
+}
+
 impl crate::app::App {
 	/// Makes sure the Fonts page has a preview for its current family, size
 	/// and theme.
@@ -154,7 +193,7 @@ impl crate::app::App {
 		if self.settings_editor.page != crate::app::settings_hit::SettingsPage::Fonts {
 			return;
 		}
-		let (_, _, width, height) = rect(page_width, scale);
+		let (_, _, width, height) = inner(page_width, scale);
 		let features = self.settings_editor.font_features.clone();
 		let px = self.px.max(12.0 * scale as f32);
 		let key = PreviewKey {
@@ -189,3 +228,7 @@ impl crate::app::App {
 #[cfg(test)]
 #[path = "settings_font_preview_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "settings_font_preview_page_tests.rs"]
+mod page_tests;
