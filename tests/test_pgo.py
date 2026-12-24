@@ -444,6 +444,26 @@ class Dist(Runner):
                 self.assertEqual(self.calls('llvm-bolt', 'merge-fdata', 'llvm-strip'), [['llvm-strip', '--version']])
                 self.assertEqual(self.errors, [])
 
+    def test_arm64_ships_the_pgo_build_by_design(self):
+        # BOLT would undo the linker's fix for Cortex-A53 CPUs, which the
+        # arm64 package runs on.
+        self.use('aarch64-unknown-linux-gnu')
+        self.runner().dist(2)
+        self.assertEqual((self.shipped()['kind'], self.shipped()['symbols']), ('pgo', False))
+        self.assertEqual(self.manifest()['tier'], 'pgo')
+        self.assertIn('Cortex-A53', self.manifest()['stages']['bolt'])
+        self.assertEqual([call for call in self.calls('llvm-bolt') if '-o' in call], [])
+        # Nothing failed, so nothing is warned about.
+        self.assertEqual(self.errors, [])
+
+    def test_arm64_can_still_be_laid_out_when_asked(self):
+        # Nix does, with a linker that adds no such fix.
+        self.use('aarch64-unknown-linux-gnu')
+        runner = self.runner()
+        runner.train(2)
+        runner.build()
+        self.assertEqual(json.loads(runner.bolt(2).read_text())['kind'], 'bolted')
+
     def test_without_bolt_linux_ships_the_stripped_pgo_build(self):
         self.runner(LLVM_BOLT='llvm-bolt-99').dist(2)
         self.assertEqual((self.shipped()['kind'], self.shipped()['symbols']), ('pgo', False))

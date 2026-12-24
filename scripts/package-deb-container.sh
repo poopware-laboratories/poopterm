@@ -3,7 +3,7 @@
 # install and run it on Debian 13:
 #
 #   scripts/package-deb-container.sh amd64          # a plain release build (pull requests)
-#   scripts/package-deb-container.sh arm64 dist     # the PGO and BOLT build releases ship
+#   scripts/package-deb-container.sh arm64 dist     # what releases ship: PGO, and BOLT on amd64
 #
 # Needs docker (or DOCKER=podman) on a machine of that architecture. Linked
 # on the runners' own, newer Ubuntu, the package would need a glibc that
@@ -27,8 +27,9 @@ if [[ ${1:-} == --inside ]]; then
 	rustup toolchain install --profile minimal
 	if [[ ${2:-release} == dist ]]; then
 		rustup component add llvm-tools
-		# Without BOLT, dist ships the PGO build and warns.
-		if bash scripts/fetch-bolt.sh target/bolt-tools; then
+		# Without BOLT, dist ships the PGO build and warns; on arm64 it never
+		# uses BOLT, and says why.
+		if [[ $(uname -m) == x86_64 ]] && bash scripts/fetch-bolt.sh target/bolt-tools; then
 			export PATH="$PWD/target/bolt-tools/bin:$PATH"
 		fi
 		python3 scripts/pgo.py dist

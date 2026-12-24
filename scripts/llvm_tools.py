@@ -56,6 +56,10 @@ class Target:
             raise BuildError(f'{triple} is not a system Poopterm builds for')
         # BOLT rewrites Linux ELF binaries only, and 64-bit ones.
         self.bolt = self.system == 'linux' and self.arch in ('x86_64', 'aarch64')
+        # Linkers work around a bug of Cortex-A53 CPUs (erratum 843419), and
+        # BOLT, which moves the code again, does not. The arm64 package is for
+        # phones and boards, many of which have one.
+        self.ships_bolt = self.bolt and self.arch == 'x86_64'
         self.binary = 'poopterm.exe' if self.system == 'windows' else 'poopterm'
 
 

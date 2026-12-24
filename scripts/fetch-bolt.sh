@@ -3,30 +3,22 @@
 #
 #   scripts/fetch-bolt.sh DIRECTORY
 #
-# For the packages' containers: Ubuntu 22.04 has no BOLT that knows rustc's
+# For the amd64 package's container: Ubuntu 22.04 has no BOLT that knows rustc's
 # LLVM. The archive is over a gigabyte and is not kept; the four files taken
 # from it are, and a second run with the same version does nothing.
 #
-# The version follows rustc's LLVM (`rustc -vV`): move it, with both
-# checksums, when rust-toolchain.toml moves to a new major version.
+# The version follows rustc's LLVM (`rustc -vV`): move it, with the
+# checksum, when rust-toolchain.toml moves to a new major version.
 set -euo pipefail
 
 version=23.1.7
 directory=${1:?usage: scripts/fetch-bolt.sh DIRECTORY}
-case $(uname -m) in
-x86_64)
-	name=LLVM-$version-Linux-X64
-	sum=bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0
-	;;
-aarch64)
-	name=LLVM-$version-Linux-ARM64
-	sum=c857d14fc85529a275f37299592886b6e15054200c33694527a07f34fc216260
-	;;
-*)
-	echo "fetch-bolt.sh: LLVM has no BOLT for $(uname -m)" >&2
+name=LLVM-$version-Linux-X64
+sum=bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0
+if [[ $(uname -m) != x86_64 ]]; then
+	echo "fetch-bolt.sh: only for x86-64, not $(uname -m)" >&2
 	exit 1
-	;;
-esac
+fi
 
 if [[ -f $directory/version && $(<"$directory/version") == "$name" ]]; then
 	echo "fetch-bolt.sh: $name is already in $directory"

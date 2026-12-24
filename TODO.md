@@ -147,7 +147,7 @@ Open:
 Done (the issues hold the numbers):
 
 - A staged PGO + BOLT pipeline (`scripts/pgo.py`) producing the binary in the
-  amd64 and arm64 Debian packages and the RPM
+  amd64 and arm64 Debian packages and the RPM, without BOLT on arm64
   ([#34](https://github.com/poopware-laboratories/poopterm/issues/34)). armhf
   and iOS are cross-compiled, so they cannot be trained where they are built.
 

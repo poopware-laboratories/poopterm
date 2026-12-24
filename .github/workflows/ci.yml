@@ -634,9 +634,10 @@ jobs:
           BUILD: ${{ steps.changed.outputs.full == 'true' && 'dist' || 'release' }}
         run: bash scripts/package-deb-container.sh arm64 "$BUILD"
 
+      # No BOLT here: it would undo the linker's fix for Cortex-A53 CPUs.
       - name: Check the full arm64 build kept every optimization
         if: steps.changed.outputs.full == 'true'
-        run: python3 scripts/pgo.py describe | grep 'profile-guided optimization and BOLT'
+        run: python3 scripts/pgo.py describe | grep 'with profile-guided optimization'
 
       # For trying out a pull request's package; releases build their own.
       - name: Upload arm64 Debian package

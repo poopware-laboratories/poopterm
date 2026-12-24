@@ -15,7 +15,7 @@ usage: scripts/pgo.py [COMMAND] [MIB]
                    again; --lbr samples this CPU's branch records instead
                    (perf and perf2bolt, on real hardware only)
   dist [MIB]       what releases ship, at target/release/poopterm: PGO, and
-                   BOLT on Linux. If BOLT fails, the PGO build; if PGO does,
+                   BOLT on x86-64 Linux. If BOLT fails, the PGO build; if PGO does,
                    a plain one. Says so, and in target/pgo/manifest.json
   install-check    whether `install` could work, before building for it
   install          install what `dist` built, and check it (not on Windows)
@@ -225,7 +225,9 @@ class Runner:
             self.warn(f'PGO failed ({error}); shipping a plain release build')
             stages = {'pgo': f'failed: {error}', 'bolt': 'skipped: no PGO build'}
             binary, tier = self.plain(shipping=True), 'release'
-        if tier == 'pgo' and self.target.bolt:
+        if self.target.bolt and not self.target.ships_bolt:
+            stages['bolt'] = "not used: it would undo the linker's fix for Cortex-A53 CPUs"
+        elif tier == 'pgo' and self.target.bolt:
             try:
                 if problem := self.tools.bolt_problem():
                     stages['bolt'] = f'skipped: {problem}'

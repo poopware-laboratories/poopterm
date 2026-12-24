@@ -9,7 +9,7 @@
 #   make pgo-use         run the instrumented terminal; your session trains it
 #   make pgo-build       rebuild optimized from every profile so far
 #   make bolt            Linux: profile the optimized build and bolt it
-#   make pgo-install     build what releases ship (PGO, plus BOLT on Linux)
+#   make pgo-install     build what releases ship (PGO, plus BOLT on x86-64 Linux)
 #                        and install it
 #   make pgo-compare     benchmark the release, PGO and BOLT builds
 #   make pgo-clean       forget all profiles

@@ -131,7 +131,8 @@ class InsideTheContainer(unittest.TestCase):
         path.write_text(f'#!/bin/bash\n{body}\n')
         path.chmod(0o755)
 
-    def build(self, kind, no_bolt=''):
+    def build(self, kind, no_bolt='', machine='x86_64'):
+        self.stub(self.bin / 'uname', f'echo {machine}')
         log = self.root / 'log'
         log.unlink(missing_ok=True)
         env = {'PATH': f'{self.bin}:/usr/bin:/bin', 'HOME': str(self.root / 'home'), 'LOG': str(log), 'NO_BOLT': no_bolt}
@@ -151,6 +152,12 @@ class InsideTheContainer(unittest.TestCase):
         self.assertTrue(log[-2].startswith('python3 scripts/pgo.py dist bolt='), log)
         self.assertNotIn('bolt-tools', log[-2])
         self.assertEqual(log[-1], 'package')
+
+    def test_arm64_fetches_no_bolt_because_dist_does_not_use_it(self):
+        log = self.build('dist', machine='aarch64')
+        self.assertIn('rustup component add llvm-tools', log)
+        self.assertTrue(log[-2].startswith('python3 scripts/pgo.py dist'), log)
+        self.assertFalse((self.root / 'target/bolt-tools').exists())
 
     def test_a_pull_requests_package_is_one_plain_build(self):
         log = self.build('release')
@@ -192,7 +199,7 @@ class FetchBolt(unittest.TestCase):
         script = self.SCRIPT
         if good_sum:
             digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
-            script = re.sub(r'(?m)^\tsum=[0-9a-f]{64}$', f'\tsum={digest}', script)
+            script = re.sub(r'(?m)^sum=[0-9a-f]{64}$', f'sum={digest}', script)
         path = self.root / 'fetch-bolt.sh'
         path.write_text(script)
         return subprocess.run(['bash', str(path), str(self.into)], capture_output=True, text=True, check=False,
@@ -224,16 +231,12 @@ class FetchBolt(unittest.TestCase):
         self.assertEqual(self.fetch().returncode, 0)
         self.assertEqual((self.into / 'mine').read_text(), 'kept')
 
-    def test_a_machine_llvm_has_no_bolt_for_is_refused(self):
-        result = self.fetch(MACHINE='armv7l')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('no BOLT for armv7l', result.stderr)
+    def test_other_machines_than_x86_64_are_refused_before_a_download(self):
+        for machine in ['armv7l', 'aarch64']:
+            result = self.fetch(MACHINE=machine)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f'only for x86-64, not {machine}', result.stderr)
         self.assertEqual(self.downloads(), [])
-
-    def test_both_architectures_are_pinned_by_their_own_checksum(self):
-        sums = re.findall(r'(?m)^\tsum=([0-9a-f]{64})$', self.SCRIPT)
-        self.assertEqual(len(sums), 2)
-        self.assertEqual(len(set(sums)), 2)
 
     @unittest.skipUnless(shutil.which('rustc'), 'needs rustc')
     def test_it_is_the_llvm_of_the_pinned_rustc(self):

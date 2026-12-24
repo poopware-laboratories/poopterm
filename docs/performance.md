@@ -177,8 +177,10 @@ go to `target/pgo/training.log` (BOLT's to `target/pgo/bolt/training.log`)
 instead of the screen; they say nothing about the build being installed.
 Measure that with `make pgo-compare`.
 
-Released amd64 and arm64 Debian packages and the RPM ship the PGO build,
-laid out by BOLT: the release jobs run `scripts/pgo.py dist` in an Ubuntu
+Released amd64 and arm64 Debian packages and the RPM ship the PGO build, laid
+out by BOLT on x86-64. arm64 goes without: BOLT would undo the linker's fix
+for a bug of Cortex-A53 CPUs (erratum 843419), which many phones and boards
+have, and refuses a binary that holds it. The release jobs run `scripts/pgo.py dist` in an Ubuntu
 22.04 container on a machine of that architecture
 (`scripts/package-deb-container.sh ARCH dist`). It instruments, trains and
 rebuilds, then puts the result at `target/release/poopterm`. It ships the

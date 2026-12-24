@@ -48,10 +48,10 @@ class DebianPackage(unittest.TestCase):
         self.assertIn('bash scripts/package-deb-container.sh amd64 dist\n', RELEASE)
 
     def test_a_full_build_that_fell_back_fails_here_not_in_a_release(self):
-        for check in [step('Check the full build kept every optimization'),
-                      step('Check the full arm64 build kept every optimization')]:
-            self.assertIn("if: steps.changed.outputs.full == 'true'", check)
-            self.assertIn("grep 'profile-guided optimization and BOLT'", check)
+        for name, built in [('Check the full build kept every optimization', 'profile-guided optimization and BOLT'),
+                            ('Check the full arm64 build kept every optimization', 'with profile-guided optimization')]:
+            self.assertIn("if: steps.changed.outputs.full == 'true'", step(name))
+            self.assertIn(f"grep '{built}'", step(name))
         for name in ['debian-package', 'debian-package-arm']:
             package = job(name)
             self.assertLess(package.index('run: bash scripts/package-deb-container.sh'),
