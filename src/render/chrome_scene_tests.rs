@@ -73,6 +73,7 @@ pub(super) fn assert_inside(scene: &Scene, bounds: Rect, what: &str) {
 				(at.0, at.1, width.max(1), line(fonts, px).0.max(1))
 			}
 			Command::Icon { at, scale, .. } => (at.0, at.1, 12 * scale, 12 * scale),
+			Command::Image { ref bitmap, .. } => (0, 0, bitmap.width, bitmap.height),
 		};
 		assert!(
 			inside(reach, bounds),

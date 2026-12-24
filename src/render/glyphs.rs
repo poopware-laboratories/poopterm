@@ -150,6 +150,17 @@ impl FontSet {
 			.with_system_fallback(system)
 	}
 
+	/// A family Preview in Settings: its faces and styles, the bundled
+	/// fallback, and `features`, without changing the saved configuration.
+	pub(crate) fn for_family(family: &str, features: Vec<[u8; 4]>) -> Self {
+		let (primary, fallbacks, styles) = crate::fonts::load_fonts_for(family);
+		Self::new(primary, fallbacks)
+			.with_features(features)
+			.with_styles(styles)
+			.with_stem_darkening(true)
+			.with_system_fallback(SystemFallback::new(crate::fonts::system_fonts))
+	}
+
 	/// The proportional font for window chrome, falling back to every
 	/// installed font.
 	pub(crate) fn load_ui() -> Self {
@@ -189,10 +200,6 @@ impl FontSet {
 	}
 
 	/// The OpenType feature tags the primary face offers.
-	#[cfg_attr(
-		not(test),
-		expect(dead_code, reason = "the Fonts settings page lists these next")
-	)]
 	pub(crate) fn available_features(&self) -> Vec<[u8; 4]> {
 		self.primary.features()
 	}
@@ -1572,5 +1579,86 @@ mod feature_more_tests {
 		let features = [features::DEFAULT.as_slice(), &[*b"zero"]].concat();
 		assert!(features::single(&features));
 		assert!(!features::single(&features[..4]));
+	}
+}
+
+#[cfg(test)]
+mod family_preview_tests {
+	use super::*;
+
+	#[test]
+	fn an_empty_preview_family_is_the_bundled_font() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
+	fn a_missing_preview_family_falls_back_to_bundled() {
+		let fonts = FontSet::for_family("No Such Family For Poopterm", features::DEFAULT.to_vec());
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
+	fn preview_features_are_kept_on_the_set() {
+		let fonts = FontSet::for_family("", vec![*b"zero", *b"ss01"]);
+		assert!(fonts.shape_singles());
+	}
+
+	#[test]
+	fn a_preview_has_the_same_default_features_as_the_terminal() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert!(!fonts.shape_singles());
+	}
+
+	#[test]
+	fn a_preview_exposes_the_faces_feature_tags() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		for tag in fonts.available_features() {
+			assert_eq!(tag.len(), 4);
+			assert!(tag.iter().all(u8::is_ascii_alphanumeric));
+		}
+	}
+}
+
+#[cfg(test)]
+mod family_more_tests {
+	use super::*;
+
+	#[test]
+	fn an_empty_family_preview_is_independent_of_the_configured_family() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
+	fn a_missing_family_preview_keeps_the_default_features() {
+		let fonts = FontSet::for_family("missing-for-poopterm", features::DEFAULT.to_vec());
+		assert!(!fonts.shape_singles());
+	}
+
+	#[test]
+	fn a_preview_takes_an_explicit_empty_feature_set() {
+		let fonts = FontSet::for_family("", Vec::new());
+		assert!(!fonts.shape_singles());
+		assert_eq!(fonts.available_features(), fonts.primary().features());
+	}
+
+	#[test]
+	fn a_preview_exposes_the_same_glyph_metrics_as_a_normal_set() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert!(fonts.primary().metrics('M', 16.0).advance_width > 0.0);
+	}
+
+	#[test]
+	fn a_family_preview_can_be_trimmed_and_keeps_its_font() {
+		let mut fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		fonts.trim();
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
+	fn a_family_preview_has_no_glyph_for_a_missing_character() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert!(!fonts.primary().has_glyph(u16::MAX));
 	}
 }

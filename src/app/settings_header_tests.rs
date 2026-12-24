@@ -17,6 +17,7 @@ fn editor() -> SettingsEditor {
 		recording_shortcut: None,
 		shortcuts: Shortcuts::from_config(""),
 		fonts: FontPicker::new(Vec::new(), ""),
+		font_features: crate::fonts::features::DEFAULT.to_vec(),
 		diagnostics_section: Section::Log,
 		copied: "Copied the report.".into(),
 	}

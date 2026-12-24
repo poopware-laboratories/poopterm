@@ -1,6 +1,9 @@
 //! Hit-testing for the Settings window: which control a click lands on.
+#[cfg(test)]
+use super::settings_fonts::{FEATURE_STRIDE, FEATURE_TOP};
 use super::{
 	settings_diagnostics::diagnostics_target,
+	settings_fonts::feature_at,
 	settings_pen::{blur_switch_rect, hit_around, segment_at, switch_hit},
 	settings_view::*,
 };
@@ -49,6 +52,9 @@ pub(super) enum SettingsTarget {
 	SetShortcut(ShortcutAction),
 	/// A visible row of the font list, counted from the top.
 	FontRow(usize),
+	/// A feature switch beside the font preview, by index in
+	/// [`FEATURE_CHOICES`].
+	FontFeature(usize),
 	/// A stepper button: the row constant and -1 or +1.
 	Step(usize, isize),
 	/// A theme arrow: -1 or +1.
@@ -103,9 +109,12 @@ pub(super) fn settings_target(
 			if y >= top
 				&& within < ROW_HEIGHT * s
 				&& row < font_list_rows(height, s)
-				&& (24 * s..right(24)).contains(&x)
+				&& (24 * s..FONT_LIST_RIGHT * s).contains(&x)
 			{
 				return Some(SettingsTarget::FontRow(row));
+			}
+			if let Some(index) = feature_at((x, y), width, s) {
+				return Some(SettingsTarget::FontFeature(index));
 			}
 		}
 		let rows: &[(usize, SettingsTarget)] = match page {
@@ -371,7 +380,7 @@ mod tests {
 			Some(SettingsTarget::FontRow(0))
 		);
 		assert_eq!(
-			target(700, FONT_LIST_TOP + 2 * FONT_LIST_STRIDE + 20),
+			target(200, FONT_LIST_TOP + 2 * FONT_LIST_STRIDE + 20),
 			Some(SettingsTarget::FontRow(2))
 		);
 		// The gap between rows and the margins are not rows.
@@ -384,6 +393,46 @@ mod tests {
 		assert_eq!(target(40, below), None, "rows end above the footer");
 		assert!(FONT_LIST_TOP + rows * FONT_LIST_STRIDE <= SIZE.1 - 64);
 		assert_eq!(font_list_rows(SIZE.1 * 2, 2), rows);
+	}
+
+	#[test]
+	fn font_feature_switches_are_clickable_beside_the_preview() {
+		let target = |x, y| settings_target((x, y), SIZE, 1, SettingsPage::Fonts);
+		assert_eq!(
+			target(
+				crate::app::settings_font_preview::LEFT + 10,
+				FEATURE_TOP + 4
+			),
+			Some(SettingsTarget::FontFeature(0))
+		);
+		assert_eq!(
+			target(
+				crate::app::settings_font_preview::LEFT + 230,
+				FEATURE_TOP + 4
+			),
+			Some(SettingsTarget::FontFeature(1))
+		);
+		assert_eq!(
+			target(
+				crate::app::settings_font_preview::LEFT + 10,
+				FEATURE_TOP + FEATURE_STRIDE + 4
+			),
+			Some(SettingsTarget::FontFeature(2))
+		);
+		assert_eq!(
+			target(
+				crate::app::settings_font_preview::LEFT + 10,
+				FEATURE_TOP - 10
+			),
+			None
+		);
+		assert_eq!(
+			target(
+				crate::app::settings_font_preview::LEFT + 10,
+				FEATURE_TOP + 6 * FEATURE_STRIDE
+			),
+			None
+		);
 	}
 
 	#[test]
@@ -574,5 +623,112 @@ mod tests {
 		rows.extend([VERTICAL_TABS_ROW, PADDING_ROW]);
 		rows.sort_unstable();
 		assert!(rows.windows(2).all(|pair| pair[1] - pair[0] >= ROW_HEIGHT));
+	}
+}
+
+#[cfg(test)]
+mod extra_tests {
+	use super::*;
+
+	const SIZE: (usize, usize) = (760, 640);
+
+	#[test]
+	fn font_feature_switches_scale_with_the_window() {
+		let s = 2;
+		let target = |x, y| settings_target((x, y), (SIZE.0 * s, SIZE.1 * s), s, SettingsPage::Fonts);
+		assert_eq!(
+			target(
+				(crate::app::settings_font_preview::LEFT + 10) * s,
+				(FEATURE_TOP + 4) * s
+			),
+			Some(SettingsTarget::FontFeature(0))
+		);
+		assert_eq!(
+			target(
+				(crate::app::settings_font_preview::LEFT + 10) * s,
+				(FEATURE_TOP + FEATURE_STRIDE + 4) * s
+			),
+			Some(SettingsTarget::FontFeature(2))
+		);
+	}
+
+	#[test]
+	fn the_feature_grid_does_not_steal_the_family_list_or_preview() {
+		let target = |x, y| settings_target((x, y), SIZE, 1, SettingsPage::Fonts);
+		assert!(matches!(
+			target(200, FONT_LIST_TOP),
+			Some(SettingsTarget::FontRow(_))
+		));
+		assert_eq!(target(330, FEATURE_TOP), None, "between the columns");
+		assert_eq!(
+			target(200, FEATURE_TOP),
+			Some(SettingsTarget::FontRow(5)),
+			"the list owns its column at every row"
+		);
+	}
+}
+
+#[cfg(test)]
+mod extra_more_tests {
+	use super::*;
+	use crate::app::settings_font_preview::LEFT as PREVIEW_LEFT;
+	use crate::app::settings_fonts::{FEATURE_STRIDE, FEATURE_TOP, feature_rect};
+
+	const SIZE: (usize, usize) = (760, 640);
+
+	#[test]
+	fn the_last_feature_is_clickable_at_both_scales() {
+		for scale in [1, 2] {
+			let (x, y, w, h) = feature_rect(11, SIZE.0 * scale, scale).unwrap();
+			assert_eq!(
+				settings_target(
+					(x + w / 2, y + h / 2),
+					(SIZE.0 * scale, SIZE.1 * scale),
+					scale,
+					SettingsPage::Fonts
+				),
+				Some(SettingsTarget::FontFeature(11))
+			);
+		}
+	}
+
+	#[test]
+	fn the_feature_area_stops_before_its_seventh_row() {
+		let below = FEATURE_TOP + 6 * FEATURE_STRIDE;
+		assert_eq!(
+			settings_target((PREVIEW_LEFT + 10, below), SIZE, 1, SettingsPage::Fonts),
+			None
+		);
+		assert_eq!(
+			settings_target((PREVIEW_LEFT + 10, below - 1), SIZE, 1, SettingsPage::Fonts),
+			None,
+			"the row's bottom gap"
+		);
+	}
+
+	#[test]
+	fn the_feature_area_starts_at_the_preview_column() {
+		assert_eq!(
+			settings_target(
+				(PREVIEW_LEFT - 1, FEATURE_TOP),
+				SIZE,
+				1,
+				SettingsPage::Fonts
+			),
+			None
+		);
+		assert_eq!(
+			settings_target((PREVIEW_LEFT, FEATURE_TOP), SIZE, 1, SettingsPage::Fonts),
+			Some(SettingsTarget::FontFeature(0))
+		);
+	}
+
+	#[test]
+	fn feature_rectangles_and_the_hit_test_use_the_same_scale() {
+		let (x, y, w, h) = feature_rect(5, 1520, 2).unwrap();
+		assert_eq!(
+			settings_target((x + w / 2, y + h / 2), (1520, 1280), 2, SettingsPage::Fonts),
+			Some(SettingsTarget::FontFeature(5))
+		);
 	}
 }

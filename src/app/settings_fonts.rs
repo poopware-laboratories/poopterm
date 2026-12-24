@@ -14,6 +14,69 @@ pub(crate) struct FontPicker {
 
 pub(super) const BUNDLED_LABEL: &str = "Bundled (DejaVu Sans Mono)";
 
+/// Feature switches shown beside the preview, in display order. Only those
+/// the selected family actually offers are drawn.
+pub(super) const FEATURE_CHOICES: [[u8; 4]; 12] = [
+	*b"calt", *b"liga", *b"dlig", *b"zero", *b"ss01", *b"ss02", *b"ss03", *b"ss04", *b"cv01",
+	*b"cv02", *b"cv03", *b"cv04",
+];
+pub(super) const FEATURE_TOP: usize = 324;
+pub(super) const FEATURE_STRIDE: usize = 32;
+pub(super) const FEATURE_HEIGHT: usize = 28;
+pub(super) const FEATURE_COLUMNS: usize = 2;
+
+/// The switches to draw for `available`, as `(static choice index, tag)`.
+pub(crate) fn feature_choices(available: &[[u8; 4]]) -> Vec<(usize, [u8; 4])> {
+	FEATURE_CHOICES
+		.iter()
+		.copied()
+		.enumerate()
+		.filter(|(_, tag)| available.contains(tag))
+		.take(FEATURE_COLUMNS * 6)
+		.collect()
+}
+
+/// The rectangle of the `position`th drawn feature switch, in a page
+/// `width` physical pixels wide.
+pub(crate) fn feature_rect(
+	position: usize,
+	width: usize,
+	scale: usize,
+) -> Option<(usize, usize, usize, usize)> {
+	if position >= FEATURE_COLUMNS * 6 {
+		return None;
+	}
+	let x = crate::app::settings_font_preview::LEFT * scale;
+	let room = width.saturating_sub((crate::app::settings_font_preview::LEFT + 24) * scale);
+	let column = room / FEATURE_COLUMNS;
+	let left = x + (position % FEATURE_COLUMNS) * column;
+	let top = FEATURE_TOP + (position / FEATURE_COLUMNS) * FEATURE_STRIDE;
+	Some((
+		left,
+		top * scale,
+		column.saturating_sub(8 * scale),
+		FEATURE_HEIGHT * scale,
+	))
+}
+
+/// The position of the feature switch at `(x, y)`, if any.
+pub(crate) fn feature_at((x, y): (usize, usize), width: usize, scale: usize) -> Option<usize> {
+	let left = crate::app::settings_font_preview::LEFT * scale;
+	let top = FEATURE_TOP * scale;
+	let room = width.saturating_sub((crate::app::settings_font_preview::LEFT + 24) * scale);
+	let column_width = (room / FEATURE_COLUMNS).max(1);
+	if x < left || y < top {
+		return None;
+	}
+	let column = (x - left) / column_width;
+	let row = (y - top) / (FEATURE_STRIDE * scale);
+	let within = (y - top) % (FEATURE_STRIDE * scale);
+	if column >= FEATURE_COLUMNS || row >= 6 || within >= FEATURE_HEIGHT * scale {
+		return None;
+	}
+	Some(row * FEATURE_COLUMNS + column)
+}
+
 impl FontPicker {
 	pub(crate) fn new(families: Vec<String>, chosen: &str) -> Self {
 		Self {
@@ -31,6 +94,15 @@ impl FontPicker {
 		match entry {
 			0 => BUNDLED_LABEL,
 			_ => self.families.get(entry - 1).map_or("", String::as_str),
+		}
+	}
+
+	/// Toggles `tag` in the feature list edited by Settings.
+	pub(crate) fn toggle_feature(features: &mut Vec<[u8; 4]>, tag: [u8; 4]) {
+		if let Some(index) = features.iter().position(|&feature| feature == tag) {
+			features.remove(index);
+		} else {
+			features.push(tag);
 		}
 	}
 
@@ -141,5 +213,246 @@ mod tests {
 		assert_eq!(fonts.entry_at(2), None);
 		fonts.scroll_by(10, 10);
 		assert_eq!(fonts.scroll, 0, "a list that fits does not scroll");
+	}
+}
+
+#[cfg(test)]
+mod feature_tests {
+	use super::*;
+
+	#[test]
+	fn toggling_adds_and_removes_a_feature() {
+		let mut features = vec![*b"calt", *b"zero"];
+		FontPicker::toggle_feature(&mut features, *b"ss01");
+		assert_eq!(features, [*b"calt", *b"zero", *b"ss01"]);
+		FontPicker::toggle_feature(&mut features, *b"zero");
+		assert_eq!(features, [*b"calt", *b"ss01"]);
+		FontPicker::toggle_feature(&mut features, *b"calt");
+		assert_eq!(features, [*b"ss01"]);
+	}
+
+	#[test]
+	fn the_choices_are_unique_four_character_tags() {
+		for (index, tag) in FEATURE_CHOICES.iter().enumerate() {
+			assert_eq!(tag.len(), 4);
+			assert!(
+				!FEATURE_CHOICES[..index].contains(tag),
+				"{}",
+				String::from_utf8_lossy(tag)
+			);
+		}
+	}
+}
+
+#[cfg(test)]
+mod layout_tests {
+	use super::*;
+
+	#[test]
+	fn the_choices_follow_the_font_and_the_display_order() {
+		let offered = [*b"zero", *b"calt", *b"cv02"];
+		assert_eq!(
+			feature_choices(&offered),
+			[(0, *b"calt"), (3, *b"zero"), (9, *b"cv02")]
+		);
+		assert!(feature_choices(&[]).is_empty());
+	}
+
+	#[test]
+	fn only_the_first_twelve_choices_fit_the_panel() {
+		let offered = FEATURE_CHOICES;
+		assert_eq!(feature_choices(&offered).len(), 12);
+		assert_eq!(feature_choices(&offered)[11].1, *b"cv04");
+	}
+
+	#[test]
+	fn a_feature_rectangle_is_on_the_preview_side() {
+		let (x, y, w, h) = feature_rect(0, 760, 1).unwrap();
+		assert_eq!((x, y, h), (340, FEATURE_TOP, FEATURE_HEIGHT));
+		assert_eq!(w, 396 / 2 - 8);
+		let (x, y, w, h) = feature_rect(1, 760, 1).unwrap();
+		assert_eq!((x, y, h), (340 + 198, FEATURE_TOP, FEATURE_HEIGHT));
+		assert_eq!(w, 198 - 8);
+		let (_, y, ..) = feature_rect(2, 760, 1).unwrap();
+		assert_eq!(y, FEATURE_TOP + FEATURE_STRIDE);
+		assert_eq!(feature_rect(12, 760, 1), None);
+		assert_eq!(feature_rect(99, 760, 1), None);
+	}
+
+	#[test]
+	fn feature_rectangles_scale_with_the_window() {
+		let (x, y, w, h) = feature_rect(0, 1520, 2).unwrap();
+		assert_eq!((x, y, h), (680, FEATURE_TOP * 2, FEATURE_HEIGHT * 2));
+		assert_eq!(w, (792 / 2) - 16);
+	}
+
+	#[test]
+	fn each_rectangle_center_maps_back_to_its_position() {
+		for position in 0..12 {
+			let (x, y, w, h) = feature_rect(position, 760, 1).unwrap();
+			assert_eq!(
+				feature_at((x + w / 2, y + h / 2), 760, 1),
+				Some(position),
+				"{position}"
+			);
+			let (x, y, w, h) = feature_rect(position, 1520, 2).unwrap();
+			assert_eq!(
+				feature_at((x + w / 2, y + h / 2), 1520, 2),
+				Some(position),
+				"scaled {position}"
+			);
+		}
+	}
+
+	#[test]
+	fn the_gaps_and_margins_are_not_switches() {
+		assert_eq!(feature_at((320, FEATURE_TOP), 760, 1), None);
+		assert_eq!(feature_at((340, FEATURE_TOP - 1), 760, 1), None);
+		assert_eq!(
+			feature_at((340, FEATURE_TOP + FEATURE_HEIGHT + 1), 760, 1),
+			None
+		);
+		assert_eq!(
+			feature_at((340, FEATURE_TOP + 6 * FEATURE_STRIDE), 760, 1),
+			None
+		);
+	}
+}
+
+#[cfg(test)]
+mod layout_more_tests {
+	use super::*;
+
+	#[test]
+	fn every_offered_feature_is_drawn_once_in_display_order() {
+		let offered = FEATURE_CHOICES;
+		let choices = feature_choices(&offered);
+		for (index, (tag_index, tag)) in choices.iter().enumerate() {
+			assert_eq!(*tag, FEATURE_CHOICES[*tag_index]);
+			assert!(!choices[..index].iter().any(|(_, other)| other == tag));
+		}
+	}
+
+	#[test]
+	fn an_unoffered_feature_is_not_drawn() {
+		let offered = [*b"zero", *b"cv04"];
+		assert_eq!(feature_choices(&offered), [(3, *b"zero"), (11, *b"cv04")]);
+		assert!(feature_choices(&[*b"ccmp"]).is_empty());
+	}
+
+	#[test]
+	fn choices_keep_the_display_order_even_when_the_font_lists_differently() {
+		assert_eq!(
+			feature_choices(&[*b"cv04", *b"zero", *b"calt"]),
+			[(0, *b"calt"), (3, *b"zero"), (11, *b"cv04")]
+		);
+	}
+
+	#[test]
+	fn a_narrow_page_has_no_negative_feature_rectangles() {
+		for width in [0, 100, 300, 340, 364, 400] {
+			for position in 0..12 {
+				let rect = feature_rect(position, width, 1).unwrap();
+				assert!(rect.2 < width + 1, "{width} {position} {rect:?}");
+			}
+		}
+	}
+
+	#[test]
+	fn feature_rectangles_do_not_overlap_their_neighbors() {
+		let mut previous = None;
+		for position in 0..12 {
+			let rect = feature_rect(position, 760, 1).unwrap();
+			if position % FEATURE_COLUMNS == 0 {
+				previous = None;
+			}
+			if let Some((left, top, width, _)) = previous {
+				assert!(rect.0 >= left + width, "{position}");
+				assert_eq!(rect.1, top);
+			}
+			previous = Some(rect);
+		}
+	}
+
+	#[test]
+	fn the_feature_grid_uses_two_columns_and_six_rows() {
+		for position in 0..12 {
+			let (x, y, ..) = feature_rect(position, 760, 1).unwrap();
+			let column = if position % 2 == 0 { 0 } else { 1 };
+			assert_eq!(x, 340 + column * (396 / 2), "{position}");
+			assert_eq!(y, FEATURE_TOP + (position / 2) * FEATURE_STRIDE);
+		}
+	}
+
+	#[test]
+	fn a_feature_click_outside_the_grid_is_not_a_switch() {
+		for position in [12, 13, 20, 100] {
+			assert_eq!(feature_rect(position, 760, 1), None);
+		}
+		assert_eq!(
+			feature_at((340, FEATURE_TOP + 6 * FEATURE_STRIDE), 760, 1),
+			None
+		);
+		assert_eq!(
+			feature_at((340, FEATURE_TOP + 5 * FEATURE_STRIDE + 1), 760, 1),
+			Some(10)
+		);
+	}
+
+	#[test]
+	fn feature_at_handles_every_scale_consistently() {
+		for scale in [1, 2, 3] {
+			for position in 0..12 {
+				let (x, y, w, h) = feature_rect(position, 760 * scale, scale).unwrap();
+				assert_eq!(
+					feature_at((x + w / 2, y + h / 2), 760 * scale, scale),
+					Some(position)
+				);
+			}
+		}
+	}
+}
+
+#[cfg(test)]
+mod layout_last_tests {
+	use super::*;
+
+	#[test]
+	fn duplicate_offered_features_are_drawn_once() {
+		assert_eq!(
+			feature_choices(&[*b"calt", *b"calt", *b"zero"]),
+			[(0, *b"calt"), (3, *b"zero")]
+		);
+	}
+
+	#[test]
+	fn every_feature_at_its_center_is_the_same_at_scale_one_and_three() {
+		for position in 0..12 {
+			let (x, y, _w, h) = feature_rect(position, 760, 1).unwrap();
+			assert_eq!(feature_at((x, y + h / 2), 760, 1), Some(position));
+			let (x, y, w, h) = feature_rect(position, 2280, 3).unwrap();
+			assert_eq!(feature_at((x + w / 2, y + h / 2), 2280, 3), Some(position));
+		}
+	}
+
+	#[test]
+	fn a_page_narrower_than_the_preview_still_has_no_panics() {
+		for width in 0..=340 {
+			for position in 0..12 {
+				let rect = feature_rect(position, width, 1);
+				assert!(rect.is_some());
+			}
+		}
+	}
+}
+
+#[cfg(test)]
+mod ratio_last_tests {
+	use super::*;
+
+	#[test]
+	fn a_feature_position_round_trips_at_the_last_cell() {
+		let (x, y, w, h) = feature_rect(11, 760, 1).unwrap();
+		assert_eq!(feature_at((x + w / 2, y + h / 2), 760, 1), Some(11));
 	}
 }

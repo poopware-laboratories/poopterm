@@ -131,11 +131,22 @@ pub(crate) struct Styles {
 }
 
 pub(crate) fn load_fonts() -> (Font, Vec<Font>, Styles) {
-	let source = font_source(
+	load_fonts_source(font_source(
 		env::var("POOPTERM_FONT").ok(),
 		read_config_value("font_path"),
 		read_config_value("font_family"),
-	);
+	))
+}
+
+/// The fonts for `family`, ignoring `font_path` and `POOPTERM_FONT`: for the
+/// Settings preview of a family that is not saved yet. An empty family is
+/// the bundled font.
+pub(crate) fn load_fonts_for(family: &str) -> (Font, Vec<Font>, Styles) {
+	let family = family.trim();
+	load_fonts_source((!family.is_empty()).then(|| FontSource::Family(family.to_owned())))
+}
+
+fn load_fonts_source(source: Option<FontSource>) -> (Font, Vec<Font>, Styles) {
 	let db = system_fonts();
 	let primary_name = source.as_ref().map(source_name);
 	let family = source.as_ref().and_then(|source| match source {
