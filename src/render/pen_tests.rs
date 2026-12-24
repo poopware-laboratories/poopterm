@@ -16,6 +16,7 @@ use super::{
 use crate::{
 	fonts::{FontStyle, Metrics},
 	graphics::{Placement, Rect},
+	ui::selection::{CellPoint, Selection},
 };
 use std::ops::Range;
 
@@ -26,6 +27,8 @@ enum InkKey {
 	/// A joined cluster: its characters in [`GridRecord::chars`], size and
 	/// style.
 	Cluster(Range<usize>, f32, FontStyle),
+	/// A glyph chosen by a shaped run: its id, size, style and synth effects.
+	Glyph(u16, f32, FontStyle, FontStyle),
 	/// A character made to fill a cell of this size.
 	Drawn(char, (usize, usize)),
 }
@@ -108,6 +111,7 @@ impl Pen for GridRecord {
 				self.chars.extend_from_slice(chars);
 				InkKey::Cluster(start..self.chars.len(), px, style)
 			}
+			Ink::Text(Shape::Glyph(glyph, synth), px, style) => InkKey::Glyph(glyph, px, style, synth),
 			Ink::Drawn(ch, cell) => InkKey::Drawn(ch, cell),
 			Ink::Ui(..) | Ink::Mono(..) | Ink::Icon(..) => {
 				unreachable!("the grid draws with the terminal's fonts")
@@ -158,6 +162,7 @@ fn replay(record: &GridRecord, p: &mut Painter, fonts: &mut FontSet) {
 					InkKey::Cluster(ref chars, px, style) => {
 						fonts.shaped_style(Shape::Cluster(&record.chars[chars.clone()]), px, style)
 					}
+					InkKey::Glyph(glyph, px, style, synth) => fonts.glyph_id_style(glyph, px, style, synth),
 					InkKey::Drawn(ch, cell) => match fonts.drawn(ch, cell) {
 						Some(Drawn::Bitmap { glyph, .. }) => glyph,
 						_ => panic!("{ch:?} drew no bitmap"),
@@ -212,6 +217,281 @@ fn inks(input: &str) -> (GridRecord, Vec<InkKey>) {
 	});
 	let inks = inks.collect();
 	(record, inks)
+}
+
+#[test]
+fn a_single_cell_is_not_a_shaped_run() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("-")), None);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+fn a_bold_italic_run_carries_both_synthetic_effects() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("\x1b[1;3m-.")), None);
+	assert!(record.strokes.iter().any(|stroke| matches!(
+		stroke,
+		Stroke::Glyph {
+			ink: InkKey::Glyph(_, _, FontStyle::BOLD_ITALIC, FontStyle::BOLD_ITALIC),
+			..
+		}
+	)));
+}
+
+#[test]
+fn a_shaped_run_skips_box_drawing_and_wide_cells() {
+	let mut fonts = shape_font();
+	for input in ["-\u{2500}", "-🇺🇸", "-\u{ff21}", "-é"] {
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame(input)), None);
+		assert!(
+			!record.strokes.iter().any(|stroke| matches!(
+				stroke,
+				Stroke::Glyph {
+					ink: InkKey::Glyph(..),
+					..
+				}
+			)),
+			"{input:?}"
+		);
+	}
+}
+
+#[test]
+fn a_shaped_run_skips_marked_and_linked_cells() {
+	let mut fonts = shape_font();
+	let linked = "\x1b]8;;https://example.com\x07-.\x1b]8;;\x07";
+	for input in ["e\u{301}-", linked] {
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame(input)), None);
+		assert!(
+			!record.strokes.iter().any(|stroke| matches!(
+				stroke,
+				Stroke::Glyph {
+					ink: InkKey::Glyph(..),
+					..
+				}
+			)),
+			"{input:?}"
+		);
+	}
+}
+
+#[test]
+fn a_shape_run_keeps_one_stroke_per_cell() {
+	let mut fonts = shape_font();
+	let expected = fonts.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap().0;
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("-.")), None);
+	let glyphs: Vec<_> = record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(glyph, ..),
+				..
+			} => Some(*glyph),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(glyphs.len(), 2);
+	assert_eq!(glyphs, expected.iter().rev().copied().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_shape_run_leaves_plain_text_without_a_candidate_alone() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("aé")), None);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+#[ignore = "needs JetBrainsMono Nerd Font installed"]
+fn jetbrains_arrow_gets_an_overhanging_clip() {
+	let bytes = std::fs::read("/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf").unwrap();
+	let mut fonts = FontSet::new(
+		crate::fonts::Font::from_bytes(bytes, 0).unwrap(),
+		Vec::new(),
+	);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("->")), None);
+	let clip = record.strokes.iter().find_map(|stroke| match stroke {
+		Stroke::Glyph {
+			ink: InkKey::Glyph(..),
+			clip,
+			..
+		} => Some(*clip),
+		_ => None,
+	});
+	let clip = clip.expect("the arrow is a shaped glyph");
+	assert!(clip.2 - clip.0 > CELL.0 as i32, "{clip:?}");
+}
+
+#[test]
+fn a_shaped_run_replaces_per_cell_glyphs() {
+	let font = crate::fonts::ligature_test_font(
+		&['-', '.'],
+		vec![(b"GSUB", crate::fonts::ligature_test_calt())],
+	);
+	let expected = font.shape(&['-', '.']);
+	let mut fonts = FontSet::new(font, Vec::new());
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("-.")), None);
+	let glyphs: Vec<_> = record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(glyph, ..),
+				..
+			} => Some(*glyph),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(glyphs, expected.iter().rev().copied().collect::<Vec<_>>());
+}
+
+fn shape_font() -> FontSet {
+	FontSet::new(
+		crate::fonts::ligature_test_font(
+			&['-', '.'],
+			vec![(b"GSUB", crate::fonts::ligature_test_calt())],
+		),
+		Vec::new(),
+	)
+}
+
+fn shaped_ids(record: &GridRecord) -> Vec<u16> {
+	record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(glyph, ..),
+				..
+			} => Some(*glyph),
+			_ => None,
+		})
+		.collect()
+}
+
+#[test]
+fn a_shaped_run_is_split_by_foreground_color() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(
+		&mut record,
+		&mut fonts,
+		&view(&frame("\x1b[31m-\x1b[32m.")),
+		None,
+	);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+fn a_shaped_run_is_split_by_background_color() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(
+		&mut record,
+		&mut fonts,
+		&view(&frame("\x1b[41m-\x1b[42m.")),
+		None,
+	);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+fn a_shaped_run_is_split_by_bold_and_italic() {
+	let mut fonts = shape_font();
+	for input in ["\x1b[1m-\x1b[0m.", "\x1b[3m-\x1b[0m."] {
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame(input)), None);
+		assert!(shaped_ids(&record).is_empty(), "{input:?}");
+	}
+}
+
+#[test]
+fn a_cursor_or_guide_disables_shaping_on_its_cells() {
+	let mut fonts = shape_font();
+	for (col, guide) in [(0, None), (1, None), (0, Some(0))] {
+		let mut frame = frame("-.");
+		frame.cursor = Some((col, 0));
+		frame.guide = guide;
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame), None);
+		assert!(shaped_ids(&record).is_empty(), "{col} {guide:?}");
+	}
+}
+
+#[test]
+fn a_selection_or_search_match_disables_shaping_on_its_cells() {
+	let mut fonts = shape_font();
+	for search in [false, true] {
+		let frame = frame("-.");
+		let mut view = view(&frame);
+		let selection = Some(Selection {
+			start: CellPoint { row: 0, col: 1 },
+			end: CellPoint { row: 0, col: 1 },
+			block: false,
+		});
+		if search {
+			view.search_match = selection;
+		} else {
+			view.selection = selection;
+		}
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view, None);
+		assert!(shaped_ids(&record).is_empty(), "search {search}");
+	}
+}
+
+#[test]
+fn a_decoration_or_link_disables_shaping() {
+	let mut fonts = shape_font();
+	for input in ["\x1b[4m-.", "\x1b[9m-.", "\x1b[8m-."] {
+		let mut record = GridRecord::new(SIZE.0, SIZE.1);
+		draw_grid(&mut record, &mut fonts, &view(&frame(input)), None);
+		assert!(shaped_ids(&record).is_empty(), "{input:?}");
+	}
+}
+
+#[test]
+fn a_bold_run_keeps_synthetic_bold_effects() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("\x1b[1m-.")), None);
+	let strokes: Vec<_> = record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(_, _, style, synth),
+				..
+			} => Some((*style, *synth)),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(strokes, [(FontStyle::BOLD, FontStyle::BOLD); 2]);
+}
+
+#[test]
+fn text_without_a_ligature_candidate_keeps_the_per_cell_path() {
+	let mut fonts = shape_font();
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("ab")), None);
+	assert!(shaped_ids(&record).is_empty());
+	assert!(record.strokes.iter().any(|stroke| matches!(
+		stroke,
+		Stroke::Glyph {
+			ink: InkKey::Char('a', ..),
+			..
+		}
+	)));
 }
 
 #[test]
@@ -375,4 +655,33 @@ fn scaled_text_is_keyed_at_its_scaled_size_and_presentation() {
 	let a = InkKey::Char('a', Presentation::Default, 26.0, FontStyle::REGULAR);
 	assert_eq!(inks, [a.clone(), heart.clone(), a, heart]);
 	assert_same(&view(&frame(input)), "scaled emoji");
+}
+
+#[test]
+#[ignore = "needs JetBrainsMono Nerd Font installed"]
+fn jetbrains_ellipsis_spans_three_cell_clips() {
+	let bytes = std::fs::read("/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf").unwrap();
+	let mut fonts = FontSet::new(
+		crate::fonts::Font::from_bytes(bytes, 0).unwrap(),
+		Vec::new(),
+	);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("...")), None);
+	let clips: Vec<_> = record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(..),
+				clip,
+				..
+			} => Some(*clip),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(clips.len(), 3, "{clips:?}");
+	assert!(
+		clips.iter().any(|clip| clip.2 - clip.0 > 3 * CELL.0 as i32),
+		"{clips:?}"
+	);
 }

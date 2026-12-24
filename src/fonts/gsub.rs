@@ -6,7 +6,7 @@
 use super::{face::Table, otl, otl::Gdef, read::Bytes};
 
 /// The features applied, besides the language system's required one.
-const FEATURES: [&[u8; 4]; 3] = [b"ccmp", b"rlig", b"liga"];
+const FEATURES: [&[u8; 4]; 4] = [b"ccmp", b"rlig", b"liga", b"calt"];
 
 /// Bounds against hostile fonts: the glyphs a cluster may grow to, the
 /// subtables tried while shaping one, and how deep contextual lookups nest.

@@ -63,6 +63,12 @@ use std::{
 
 pub(crate) use font::{Font, Metrics};
 
+#[cfg(test)]
+pub(crate) use gsub::tests::font::{
+	calt_per_character as ligature_test_calt, font_with as ligature_test_font,
+	one_and_two as ligature_test_table,
+};
+
 use crate::{
 	config::{cache_dir, read_config_value, xdg_base},
 	session_store::default_cwd,
