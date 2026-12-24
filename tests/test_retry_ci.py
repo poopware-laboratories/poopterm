@@ -122,8 +122,10 @@ class Workflow(unittest.TestCase):
         self.assertIn("if: github.event.workflow_run.conclusion == 'failure'", WORKFLOW)
 
     def test_it_may_rerun_runs_and_nothing_else(self):
-        top = WORKFLOW.split('\njobs:', 1)[0]
-        self.assertRegex(top, r'permissions:\n  actions: write\n  checks: read\n')
+        # On the job: a job added to the workflow starts with read access only.
+        top, body = WORKFLOW.split('\njobs:', 1)
+        self.assertIn('permissions:\n  contents: read\n', top)
+        self.assertRegex(body, r'    permissions:\n      actions: write\n      checks: read\n    steps:')
         self.assertNotIn('contents: write', WORKFLOW)
         self.assertNotIn('pull-requests: write', WORKFLOW)
 

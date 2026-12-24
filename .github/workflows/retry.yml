@@ -11,14 +11,22 @@ on:
     types: [completed]
 
 permissions:
-  actions: write
-  checks: read
+  contents: read
+
+# One rerun decision per finished run.
+concurrency:
+  group: retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
 
 jobs:
   retry:
     if: github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Reruns the failed jobs, and reads why they failed; nothing else.
+    permissions:
+      actions: write
+      checks: read
     steps:
       # main's script: workflow_run always runs the default branch's workflow.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
