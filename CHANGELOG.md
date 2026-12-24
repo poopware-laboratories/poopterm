@@ -1,5 +1,30 @@
 # Changelog
 
+## 26.12.5 "Frosty Firefly" — 2026-12-24
+
+### Added
+
+- Select OpenType features from config (#495) (fonts).
+- Preview fonts and select their features (#496) (settings).
+- Choose the regular weight from real cuts (#497) (fonts).
+
+### Fixed
+
+- Redraw every letter when the font changes (#502) (gpu).
+- Show the font preview (#503) (settings).
+- Keep ligatures steady wherever they stand (#504) (render).
+- Open the release as a window and start in the profile (#500) (windows).
+- Ignore leftover processes when naming what runs in a tab (#506) (windows).
+
+### Performance
+
+- Train pgo in a real window and match its profile (#499) (release).
+
+### Maintenance
+
+- Ship pgo and bolt binaries from one staged pipeline (#498) (release).
+- Attach a portable windows build and winget manifests (#501) (release).
+
 ## 26.12.4 "Frosty Firefly" — 2026-12-24
 
 ### Security
