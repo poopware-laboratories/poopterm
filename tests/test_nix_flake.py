@@ -132,7 +132,16 @@ class Workflows(unittest.TestCase):
 
     def test_ci_builds_on_both_linux_architectures(self):
         nix = CI.split('\n  nix:\n', 1)[1].split('\n  lint:\n', 1)[0]
-        self.assertIn('runner: [ubuntu-latest, ubuntu-24.04-arm]', nix)
+        self.assertIn('runner: [ubuntu-26.04, ubuntu-26.04-arm]', nix)
+
+    def test_a_pull_request_that_leaves_the_build_alone_skips_only_the_pgo_package(self):
+        nix = CI.split('\n  nix:\n', 1)[1].split('\n  lint:\n', 1)[0]
+        listed = re.search(r'for check in (.*); do', nix)[1].split()
+        checks = (ROOT / 'nix/checks.nix').read_text()
+        # Every check there is, so a new one is not forgotten here.
+        self.assertEqual(sorted(listed), sorted(set(re.findall(r'(?m)^  (\w+) =\s+(?:cargoCheck|pkgs\.runCommand)', checks))))
+        self.assertIn("steps.changed.outputs.full == 'true' && 'poopterm' || 'poopterm-plain'", nix)
+        self.assertIn("if: steps.changed.outputs.full == 'true'\n        run: nix flake check -L", nix)
 
     def test_ci_never_updates_the_lock_while_checking(self):
         for command in re.findall(r'(?m)^ +(?:run: )?(nix (?:flake check|build)\b.*)$', CI):

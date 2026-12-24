@@ -142,7 +142,7 @@ class Workflow(unittest.TestCase):
     def test_it_is_short_and_keeps_no_credentials(self):
         self.assertIn('timeout-minutes: 5', WORKFLOW)
         self.assertIn('persist-credentials: false', WORKFLOW)
-        self.assertIn('runs-on: ubuntu-latest', WORKFLOW)
+        self.assertIn('runs-on: ubuntu-26.04', WORKFLOW)
 
 
 if __name__ == '__main__':

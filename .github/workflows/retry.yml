@@ -21,7 +21,7 @@ concurrency:
 jobs:
   retry:
     if: github.event.workflow_run.conclusion == 'failure'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     # Reruns the failed jobs, and reads why they failed; nothing else.
     permissions:

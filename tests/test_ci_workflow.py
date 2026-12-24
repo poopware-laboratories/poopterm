@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 WORKFLOW = (Path(__file__).parents[1] / '.github/workflows/ci.yml').read_text()
+RELEASE = (Path(__file__).parents[1] / 'scripts/release.sh').read_text()
 
 
 def step(name):
@@ -34,7 +35,27 @@ class DebianPackage(unittest.TestCase):
         # A direct upload is named after its file, so a step downloading
         # `poopterm-deb` would fail; releases build their own package instead.
         self.assertNotIn('name: poopterm-deb', WORKFLOW)
-        self.assertNotIn('download-artifact', WORKFLOW)
+
+    def test_only_the_fedora_job_downloads_and_never_a_release(self):
+        # What ships is built in the release jobs, from the tag alone.
+        self.assertEqual(WORKFLOW.count('actions/download-artifact@'), 1)
+        self.assertIn('actions/download-artifact@', job('fedora-package'))
+
+    def test_it_is_built_in_the_container_as_releases_are(self):
+        build = step('Build the package and try it on Debian 13')
+        self.assertIn("BUILD: ${{ steps.changed.outputs.full == 'true' && 'dist' || 'release' }}", build)
+        self.assertIn('run: bash scripts/package-deb-container.sh amd64 "$BUILD"\n', build)
+        self.assertIn('bash scripts/package-deb-container.sh amd64 dist\n', RELEASE)
+
+    def test_a_full_build_that_fell_back_fails_here_not_in_a_release(self):
+        for check in [step('Check the full build kept every optimization'),
+                      step('Check the full arm64 build kept every optimization')]:
+            self.assertIn("if: steps.changed.outputs.full == 'true'", check)
+            self.assertIn("grep 'profile-guided optimization and BOLT'", check)
+        for name in ['debian-package', 'debian-package-arm']:
+            package = job(name)
+            self.assertLess(package.index('run: bash scripts/package-deb-container.sh'),
+                            package.index('scripts/pgo.py describe'), name)
 
     def test_a_missing_package_fails_the_job(self):
         self.assertRegex(step('Upload Debian package'), r'if-no-files-found: error\n')
@@ -64,12 +85,13 @@ def job(name):
 class ArmDebianPackage(unittest.TestCase):
     """The arm64 .deb: built natively for every pull request, on an older
     glibc than the runner's, and tried on Debian 13."""
-    SCRIPT = (Path(__file__).parents[1] / 'scripts/package-deb-arm64.sh').read_text()
+    SCRIPT = (Path(__file__).parents[1] / 'scripts/package-deb-container.sh').read_text()
 
     def test_it_builds_on_a_native_arm64_runner(self):
         package = job('debian-package-arm')
-        self.assertIn('runs-on: ubuntu-24.04-arm\n', package)
-        self.assertIn('run: bash scripts/package-deb-arm64.sh\n', step('Build the arm64 package and try it on Debian 13'))
+        self.assertIn('runs-on: ubuntu-26.04-arm\n', package)
+        self.assertIn('run: bash scripts/package-deb-container.sh arm64 "$BUILD"\n',
+                      step('Build the arm64 package and try it on Debian 13'))
         self.assertNotIn('qemu', package)
 
     def test_it_uploads_as_the_deb_itself_and_must_exist(self):
@@ -84,12 +106,10 @@ class ArmDebianPackage(unittest.TestCase):
         self.assertNotIn('permissions:', package)
         self.assertIn('persist-credentials: false', package)
 
-    def test_it_links_the_same_glibc_as_the_amd64_package(self):
-        # Built on the runner's own Ubuntu 24.04 it needs glibc 2.39, and
-        # Debian 12, which the README promises, has 2.36.
-        amd64 = re.search(r'runs-on: ubuntu-(22\.04)\n', job('debian-package'))
-        self.assertIsNotNone(amd64)
-        self.assertIn(f'\tubuntu:{amd64[1]} bash scripts/package-deb-arm64.sh --inside', self.SCRIPT)
+    def test_both_architectures_link_an_older_glibc_than_the_runners(self):
+        # Debian 12, which the README promises, has glibc 2.36; Ubuntu 22.04
+        # has 2.35, and the runners' own Ubuntu a newer one than either.
+        self.assertIn('\tubuntu:22.04 bash scripts/package-deb-container.sh --inside', self.SCRIPT)
 
     def test_the_package_is_installed_and_run_on_a_clean_debian_13(self):
         built = self.SCRIPT.index('--inside "$build"')
@@ -101,7 +121,7 @@ class ArmDebianPackage(unittest.TestCase):
 
     def test_the_release_attaches_it_between_the_draft_and_its_publication(self):
         release = job('release-arm')
-        self.assertIn('runs-on: ubuntu-24.04-arm\n', release)
+        self.assertIn('runs-on: ubuntu-26.04-arm\n', release)
         self.assertIn("if: needs.release.outputs.version != ''", release)
         self.assertIn('ref: v${{ needs.release.outputs.version }}', release)
         attach = step('Attach the arm64 package to the release')
@@ -132,7 +152,7 @@ class ArmhfDebianPackage(unittest.TestCase):
                             ('release-armhf', 'bash scripts/release-armhf.sh "$VERSION"\n')]:
             with self.subTest(job=name):
                 package = job(name)
-                self.assertIn('runs-on: ubuntu-24.04-arm\n', package)
+                self.assertIn('runs-on: ubuntu-26.04-arm\n', package)
                 self.assertLess(package.index('run: bash scripts/qemu-arm.sh\n'), package.index(f'run: {build}'))
 
     def test_it_uploads_as_the_deb_itself_and_must_exist(self):
@@ -148,10 +168,8 @@ class ArmhfDebianPackage(unittest.TestCase):
         self.assertIn('persist-credentials: false', package)
 
     def test_it_links_the_same_glibc_as_the_amd64_package(self):
-        amd64 = re.search(r'runs-on: ubuntu-(22\.04)\n', job('debian-package'))
-        self.assertIsNotNone(amd64)
         for stage in ['--inside', '--pack']:
-            self.assertIn(f'\tubuntu:{amd64[1]} bash scripts/package-deb-armhf.sh {stage}\n', self.SCRIPT)
+            self.assertIn(f'\tubuntu:22.04 bash scripts/package-deb-armhf.sh {stage}\n', self.SCRIPT)
 
     def test_a_build_that_needs_neon_is_refused_before_it_is_packed(self):
         build = self.SCRIPT[self.SCRIPT.index('--inside)'):self.SCRIPT.index('--pack)')]
@@ -188,10 +206,7 @@ class ArmhfDebianPackage(unittest.TestCase):
 
 class Release(unittest.TestCase):
     def test_the_release_job_installs_a_python_with_tomllib(self):
-        # Ubuntu 22.04, kept for the package's glibc floor, ships Python 3.10;
-        # the release scripts read Cargo.toml with tomllib, new in 3.11.
-        release = job('release')
-        self.assertIn('runs-on: ubuntu-22.04', release)
+        # The release scripts read Cargo.toml with tomllib, new in 3.11.
         setup = step('Install Python for the release scripts')
         self.assertIn('actions/setup-python@', setup)
         version = re.search(r"python-version: '3\.(\d+)'", setup)
@@ -211,12 +226,17 @@ class Release(unittest.TestCase):
         self.assertIn('import tomllib', (scripts / 'release.sh').read_text())
 
     def test_releases_have_the_tools_and_time_for_a_pgo_build(self):
-        # pgo.sh merges profiles with the toolchain's own llvm-profdata, and
-        # builds three times: instrumented, then trained, then optimized.
+        # Instrumented, trained, optimized, then profiled again for BOLT, all
+        # in the container: the runner itself needs no Rust.
         release = job('release')
-        self.assertIn('rustup component add llvm-tools\n', step('Install nightly Rust and its LLVM tools'))
+        self.assertNotIn('rustup', release)
         self.assertGreaterEqual(int(re.search(r'timeout-minutes: (\d+)', release)[1]), 60)
-        self.assertIn('bash scripts/pgo.sh dist', (Path(__file__).parents[1] / 'scripts/release.sh').read_text())
+
+    def test_what_ships_comes_from_no_cache(self):
+        # A pull request cannot write main's caches, but a release should not
+        # have to rely on that.
+        for name in ['release', 'release-arm', 'release-armhf']:
+            self.assertNotIn('actions/cache', job(name), name)
 
     def test_the_job_lookup_stops_at_the_next_job(self):
         self.assertNotIn('release:', job('debian-package'))
@@ -259,7 +279,6 @@ class FedoraPackage(unittest.TestCase):
     def test_the_rpm_is_built_installed_and_run_on_fedora(self):
         fedora = job('fedora-package')
         self.assertIn('container: registry.fedoraproject.org/fedora:latest', fedora)
-        self.assertIn('cargo build --release --locked', fedora)
         install = step('Install the RPM package and run it')
         self.assertLess(fedora.index('bash scripts/package-rpm.sh'), fedora.index('dnf install -y dist/*.rpm'))
         for check in ['rpm -V poopterm', 'poopterm --version', 'infocmp xterm-poopterm']:
@@ -267,10 +286,19 @@ class FedoraPackage(unittest.TestCase):
 
     def test_the_packaging_script_tests_run_where_rpmbuild_exists(self):
         # They skip on the Ubuntu and macOS runners, which lack rpmbuild.
-        setup = step('Install Fedora packaging libraries and nightly Rust')
+        setup = step('Install Fedora packaging tools').split()
         for package in ['rpm-build', 'ncurses', 'cpio', 'python3']:
-            self.assertIn(f' {package} ', setup)
+            self.assertIn(package, setup)
         self.assertIn('python3 -m unittest tests.test_package_rpm', step('Test the RPM packaging script'))
+
+    def test_it_packages_the_debian_jobs_binary_as_releases_do(self):
+        fedora = job('fedora-package')
+        self.assertIn('needs: [debian-package]', fedora)
+        self.assertNotIn('cargo', fedora)
+        for body in [step('Hand the binary to the Fedora job'), step('Take the binary from the Debian job')]:
+            self.assertIn('name: poopterm-linux-amd64\n', body)
+        # Artifacts lose the mode, and the RPM would install a plain file.
+        self.assertLess(fedora.index('chmod +x target/release/poopterm'), fedora.index('bash scripts/package-rpm.sh'))
 
     def test_the_package_uploads_as_the_rpm_itself_not_a_zip(self):
         upload = step('Upload RPM package')
@@ -280,8 +308,10 @@ class FedoraPackage(unittest.TestCase):
 
     def test_the_release_job_can_build_rpms_on_ubuntu(self):
         # release.sh packages the RPM from the same PGO binary as the .deb.
-        self.assertRegex(step('Install Linux, Debian and RPM packaging libraries'), r' rpm\n')
-        self.assertIn('bash scripts/package-rpm.sh', (Path(__file__).parents[1] / 'scripts/release.sh').read_text())
+        self.assertRegex(step('Install RPM packaging tools'), r' rpm\n')
+        self.assertIn('bash scripts/package-rpm.sh', RELEASE)
+
+
 class ArchPackage(unittest.TestCase):
     def test_git_is_installed_before_checkout_so_the_repository_is_cloned(self):
         # Without git, checkout downloads a tarball and makepkg has nothing to clone.
@@ -348,7 +378,7 @@ class IosApp(unittest.TestCase):
 
     def test_pull_requests_build_the_ipa_in_the_ios_job(self):
         ios = job('ios')
-        self.assertIn('runs-on: macos-latest', ios)
+        self.assertIn('runs-on: macos-26', ios)
         self.assertIn('run: ios/bundle-ipa.sh', step('Build the IPA'))
         self.assertIn('- name: Build the IPA', ios)
         self.assertNotIn('- name: Build the IPA', job('macos'))
@@ -558,7 +588,7 @@ class Macos(unittest.TestCase):
             self.assertIn('|| github.run_id }}', job(name), name)
 
     def test_the_lookup_of_macos_jobs_sees_the_linux_ones(self):
-        self.assertIn('runs-on: ubuntu-latest', job('check'))
+        self.assertIn('runs-on: ubuntu-26.04', job('check'))
         self.assertNotIn('macos', job('check'))
 
 
@@ -574,9 +604,12 @@ class FreeBSD(unittest.TestCase):
         self.assertIn('cargo build --locked', vm)
         self.assertIn('./target/debug/poopterm --version', vm)
 
-    def test_the_vm_skips_the_slow_release_build(self):
+    def test_the_vm_makes_the_slow_builds_only_when_the_build_changed(self):
         # Fat LTO took half the job, and no FreeBSD binary ships.
-        self.assertNotIn('--release', self.vm())
+        vm = self.vm()
+        self.assertNotIn('--release', vm)
+        self.assertIn('envs: FULL_BUILDS\n', vm)
+        self.assertLess(vm.index('if [ "$FULL_BUILDS" = true ]; then'), vm.index('scripts/pgo.py dist 1'))
 
     def test_lints_and_formatting_run_on_linux_instead(self):
         vm = self.vm()
@@ -598,7 +631,8 @@ class FreeBSD(unittest.TestCase):
 class Speed(unittest.TestCase):
     def test_the_linux_check_leaves_release_builds_to_the_package_job(self):
         self.assertNotIn('--release', job('check'))
-        self.assertIn('cargo build --release --locked', job('debian-package'))
+        self.assertIn('cargo build --release --locked',
+                      (Path(__file__).parents[1] / 'scripts/package-deb-container.sh').read_text())
 
     def test_ci_builds_without_incremental_compilation(self):
         # Every CI build starts cold: incremental data only costs time and cache space.
@@ -640,12 +674,20 @@ class RustCache(unittest.TestCase):
 
     def test_it_keeps_dependencies_and_drops_poopterms_own_builds(self):
         paths = self.paths()
-        for kept in ['~/.cargo/registry/index', '~/.cargo/registry/cache', 'target']:
+        for kept in ['~/.cargo/registry/index', '~/.cargo/registry/cache', 'target/*']:
             self.assertIn(kept, paths)
-        # Poopterm is rebuilt every run anyway; the iOS ports have their own caches.
-        for dropped in ['!target/**/incremental', '!target/**/*poopterm*', '!target/ios*']:
-            self.assertIn(dropped, paths)
-        self.assertLess(paths.index('target'), paths.index('!target/**/*poopterm*'))
+        # actions/cache excludes only paths it lists itself: `!target/ios*`
+        # does nothing to `target`, nor a deeper pattern to `target/*`.
+        for dropped in ['!target/ios*', '!target/pgo']:
+            self.assertGreater(paths.index(dropped), paths.index('target/*'))
+        self.assertEqual([path for path in paths if path.startswith('!') and path.count('/') > 1], [])
+
+    def test_poopterms_own_builds_are_pruned_just_before_saving(self):
+        for name in ['check', 'macos', 'windows', 'ios']:
+            body = job(name)
+            prune = body.index('run: sh scripts/prune-cache.sh')
+            self.assertEqual(body.count('- name:', prune), 1, name)
+            self.assertIn('- name: Save the Rust build', body[prune:], name)
 
     def test_each_job_restores_before_building_and_saves_last(self):
         for name, prefix, build in [('check', 'linux', 'cargo test --locked'), ('macos', 'macos', 'cargo test --locked'),
@@ -653,10 +695,11 @@ class RustCache(unittest.TestCase):
             body = job(name)
             restore = body.index('id: rust-cache')
             save = body.index('- name: Save the Rust build')
+            self.assertLess(body.index('id: deps'), restore, name)
             self.assertLess(restore, body.index(build), name)
             self.assertGreater(save, body.rindex(build), name)
             self.assertEqual(body.count('path: ${{ env.RUST_CACHE_PATHS }}'), 2, name)
-            self.assertIn(f"key: {prefix}-cargo-${{{{ hashFiles('rust-toolchain.toml') }}}}-${{{{ hashFiles('Cargo.lock') }}}}",
+            self.assertIn(f"key: {prefix}-cargo-${{{{ hashFiles('rust-toolchain.toml') }}}}-${{{{ steps.deps.outputs.hash }}}}",
                           body, name)
             self.assertIn(f"restore-keys: {prefix}-cargo-${{{{ hashFiles('rust-toolchain.toml') }}}}-", body, name)
 
@@ -683,6 +726,64 @@ class RustCache(unittest.TestCase):
         self.assertNotIn('actions/cache/save', release)
         # The ios job's cache, which holds the release build for iOS.
         self.assertIn("key: ios-cargo-${{ hashFiles('rust-toolchain.toml') }}", release)
+        self.assertLess(release.index('id: deps'), release.index('ios-cargo-'))
+
+
+class FullBuilds(unittest.TestCase):
+    """PGO on every system it exists on, when the build itself changed."""
+
+    def test_each_job_that_asks_has_the_base_commit_to_compare_with(self):
+        for name in ['macos', 'windows', 'freebsd', 'debian-package', 'debian-package-arm', 'nix']:
+            body = job(name)
+            self.assertIn('fetch-depth: 2\n', body, name)
+            self.assertLess(body.index('id: changed'), body.index('steps.changed.outputs.full'), name)
+
+    def test_a_fallback_to_a_plain_build_does_not_pass_for_pgo(self):
+        for name in ['macos', 'windows', 'freebsd']:
+            body = job(name)
+            self.assertLess(body.index('scripts/pgo.py dist 1'),
+                            body.index("scripts/pgo.py describe | grep 'with profile-guided optimization'"), name)
+
+    def test_every_system_runs_the_runners_tests_and_checks_its_tools(self):
+        for name in ['windows', 'freebsd']:
+            self.assertRegex(job(name), r'python[\d.]* -m unittest tests\.test_llvm_tools tests\.test_pgo\n', name)
+        # With the rest of the Python suite, on Linux and macOS.
+        for name in ['check', 'ios']:
+            self.assertIn('run: python3 tests/parallel.py', job(name), name)
+        for name in ['check', 'macos', 'windows', 'freebsd']:
+            self.assertRegex(job(name), r'python[\d.]* scripts/pgo\.py doctor\n', name)
+
+    def test_powershell_does_not_hide_a_failed_command(self):
+        # It goes on after a failing program, and reports only the last one's.
+        for body in re.split(r'\n      - ', job('windows')):
+            if 'pgo.py' in body:
+                self.assertIn('shell: bash\n', body)
+
+
+class Runners(unittest.TestCase):
+    def test_images_are_named_not_whatever_is_latest(self):
+        # `latest` changes the image under an unchanged commit.
+        for path in (Path(__file__).parents[1] / '.github/workflows').glob('*.yml'):
+            self.assertNotRegex(path.read_text(), r'(runs-on|runner): .*-latest', path.name)
+
+    def test_the_small_runner_only_reads_results(self):
+        self.assertIn('runs-on: ubuntu-slim\n', job('ci-passed'))
+        self.assertNotIn('uses:', job('ci-passed'))
+        self.assertEqual(WORKFLOW.count('ubuntu-slim'), 1)
+
+
+class Fuzzing(unittest.TestCase):
+    FUZZ = (Path(__file__).parents[1] / '.github/workflows/fuzz.yml').read_text()
+
+    def test_ten_targets_share_one_cache_that_one_of_them_saves(self):
+        key = re.search(r'key: (fuzz-.*)', self.FUZZ)[1]
+        self.assertNotIn('matrix', key)
+        self.assertNotIn('uses: actions/cache@', self.FUZZ)
+        target = re.search(r"matrix\.target == '(\w+)' && steps\.cache", self.FUZZ)[1]
+        self.assertIn(target, re.search(r'target: \[(.*)\]', self.FUZZ)[1].split(', '))
+
+    def test_the_cached_fuzzer_is_the_pinned_one(self):
+        self.assertEqual(set(re.findall(r'\b0\.\d+\.\d+\b', self.FUZZ)), {'0.13.2'})
 
 
 def trigger(name):
@@ -750,7 +851,7 @@ class Shaders(unittest.TestCase):
         self.assertLess(install.index('sha256sum -c'), install.index('tar -xJf'))
         # Only when the cache missed.
         self.assertIn("if: steps.shader-tools.outputs.cache-hit != 'true'", install)
-        self.assertIn('runs-on: ubuntu-latest', job('check'))
+        self.assertIn('runs-on: ubuntu-26.04', job('check'))
         self.assertIn('id: shader-tools', step('Cache the shader compiler'))
 
     def test_the_script_compiles_for_vulkan_1_3_with_warnings_as_errors_and_validates(self):
@@ -838,7 +939,7 @@ class Python(unittest.TestCase):
         self.assertEqual(set(versions), {'3.15'})
 
     def test_the_linux_suite_runs_on_it_not_on_the_runners_own(self):
-        # ubuntu-latest's python3 moves with the image, not with this file.
+        # The runner's python3 moves with the image, not with this file.
         check = job('check')
         self.assertIn('- name: Install Python', check)
         self.assertIn('actions/setup-python@', step('Install Python for the tests'))
@@ -863,7 +964,7 @@ class Lint(unittest.TestCase):
 
     def test_it_lints_every_workflow_on_its_own_quick_job(self):
         lint = job('lint')
-        self.assertIn('runs-on: ubuntu-latest', lint)
+        self.assertIn('runs-on: ubuntu-26.04', lint)
         self.assertIn('"$RUNNER_TEMP/actionlint"', step('Check the workflows'))
         # No file arguments: actionlint then finds every workflow itself.
         self.assertNotIn('.github/workflows', step('Check the workflows'))

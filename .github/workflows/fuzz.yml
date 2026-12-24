@@ -25,7 +25,7 @@ concurrency:
 jobs:
   fuzz:
     name: Fuzz (${{ matrix.target }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -37,17 +37,25 @@ jobs:
           # Nothing here pushes: keep the token out of .git/config.
           persist-credentials: false
 
-      - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --version 0.13.2 --locked
+      # One cache for all ten targets, which build the same crates: a copy
+      # each took a fifth of the repository's 10 GB.
+      - name: Name the cache after the dependencies
+        id: deps
+        run: echo "hash=$(sh scripts/deps-hash.sh fuzz/Cargo.lock)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the fuzzing build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
+          path: &fuzz-cache |
+            ~/.cargo/bin/cargo-fuzz
             ~/.cargo/registry
             ~/.cargo/git
             fuzz/target
-          key: fuzz-${{ matrix.target }}-${{ hashFiles('fuzz/Cargo.lock') }}
-          restore-keys: fuzz-${{ matrix.target }}-
+          key: fuzz-0.13.2-${{ hashFiles('rust-toolchain.toml') }}-${{ steps.deps.outputs.hash }}
+
+      - name: Install cargo-fuzz
+        run: command -v cargo-fuzz || cargo install cargo-fuzz --version 0.13.2 --locked
 
       - name: Fuzz ${{ matrix.target }}
         working-directory: fuzz
@@ -58,6 +66,13 @@ jobs:
             -max_total_time="$SECONDS_PER_TARGET" \
             -rss_limit_mb=2048 \
             -dict=vt.dict
+
+      - name: Save the fuzzing build
+        if: matrix.target == 'tokenizer' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *fuzz-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: Keep the input that crashed
         if: failure()
