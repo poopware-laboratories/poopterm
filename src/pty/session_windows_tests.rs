@@ -463,7 +463,7 @@ fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
 	thread::sleep(std::time::Duration::from_millis(250));
 	let marks = session.term().shell.markers.len();
 	// A command is marked as it starts and finishes, with its exit code.
-	session.write(b"cmd /d /c exit 3\r\n");
+	session.write(b"cmd /d /c exit 3\r");
 	wait_until(&session, "the exit code", |term| {
 		term.shell.last_exit_code == Some(3)
 	});
@@ -473,7 +473,7 @@ fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
 	});
 	// Changing directory is reported back: OSC 7 names the new one.
 	thread::sleep(std::time::Duration::from_millis(250));
-	session.write(b"cd C:\\Windows\r\n");
+	session.write(b"cd C:\\Windows\r");
 	wait_until(&session, "the new cwd", |term| {
 		term.cwd_generation > 0
 			&& term
