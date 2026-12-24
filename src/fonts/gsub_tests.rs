@@ -716,3 +716,168 @@ fn feature_tags_match_without_case() {
 	assert_eq!(shape(&gsub, None, &[1]), [1]);
 	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero"]), [2]);
 }
+
+#[test]
+fn enabled_features_are_merged_in_lookup_order() {
+	let gsub = gsub(
+		&[(b"zero", &[1]), (b"ss01", &[0])],
+		vec![
+			lookup(1, 0, vec![single(&[(1, 2)])]),
+			lookup(1, 0, vec![single(&[(2, 3)])]),
+		],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero", *b"ss01"]), [3]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"ss01"]), [2]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero"]), [1]);
+}
+
+#[test]
+fn an_unknown_feature_changes_nothing() {
+	let gsub = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"nope"]), [1]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero", *b"nope"]), [2]);
+}
+
+#[test]
+fn no_features_and_no_required_feature_changes_nothing() {
+	let gsub = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[]), [1]);
+}
+
+#[test]
+fn available_lists_the_required_feature_first_and_once() {
+	let gsub = gsub_with(
+		vec![(b"DFLT", language(0, &[1]))],
+		&[(b"rlig", &[0]), (b"zero", &[1]), (b"zero", &[0])],
+		vec![
+			lookup(1, 0, vec![single(&[(1, 2)])]),
+			lookup(1, 0, vec![single(&[(2, 3)])]),
+		],
+	);
+	let parsed = Gsub::parse(
+		&gsub,
+		Table {
+			offset: 0,
+			len: gsub.len(),
+		},
+	)
+	.unwrap();
+	assert_eq!(parsed.available(), [*b"rlig", *b"zero"]);
+}
+
+#[test]
+fn a_feature_with_no_lookups_is_harmless() {
+	let gsub = gsub(
+		&[(b"zero", &[]), (b"calt", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero"]), [1]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"calt"]), [2]);
+}
+
+#[test]
+fn duplicate_enabled_tags_run_a_shared_lookup_once() {
+	let gsub = gsub(
+		&[(b"zero", &[0]), (b"ss01", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero", *b"zero"]), [2]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero", *b"ss01"]), [2]);
+}
+
+#[test]
+fn disabling_liga_keeps_calt_and_ccmp() {
+	let gsub = gsub(
+		&[(b"liga", &[0]), (b"calt", &[1]), (b"ccmp", &[2])],
+		vec![
+			lookup(1, 0, vec![single(&[(1, 2)])]),
+			lookup(1, 0, vec![single(&[(2, 3)])]),
+			lookup(1, 0, vec![single(&[(3, 4)])]),
+		],
+	);
+	assert_eq!(
+		shape_with(&gsub, None, &[1], &[*b"calt", *b"ccmp"]),
+		[1],
+		"the first link in the chain is disabled"
+	);
+	assert_eq!(
+		shape_with(&gsub, None, &[1], &[*b"liga", *b"calt", *b"ccmp"]),
+		[4]
+	);
+}
+
+#[test]
+fn a_feature_tag_with_uppercase_letters_is_matched() {
+	let gsub = gsub(
+		&[(b"ZERO", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero"]), [2]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"Zero"]), [2]);
+}
+
+#[test]
+fn a_required_feature_runs_even_when_the_same_tag_is_enabled() {
+	let gsub = gsub_with(
+		vec![(b"DFLT", language(0, &[0]))],
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero"]), [2]);
+}
+
+#[test]
+fn a_required_feature_index_past_the_feature_list_is_none() {
+	let gsub = gsub_with(
+		vec![(b"DFLT", language(9, &[0]))],
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	assert_eq!(shape_with(&gsub, None, &[1], &[*b"zero"]), [2]);
+	assert_eq!(shape_with(&gsub, None, &[1], &[]), [1]);
+}
+
+#[test]
+fn multiple_features_can_chain_through_their_lookups() {
+	let gsub = gsub(
+		&[(b"zero", &[0]), (b"ss01", &[1]), (b"cv01", &[2])],
+		vec![
+			lookup(1, 0, vec![single(&[(1, 2)])]),
+			lookup(1, 0, vec![single(&[(2, 3)])]),
+			lookup(1, 0, vec![single(&[(3, 4)])]),
+		],
+	);
+	assert_eq!(
+		shape_with(&gsub, None, &[1], &[*b"zero", *b"ss01", *b"cv01"]),
+		[4]
+	);
+}
+
+#[test]
+fn a_feature_tag_with_an_invalid_record_is_skipped() {
+	// Feature 0 exists; feature 1's tag points outside the table.
+	let gsub = gsub_with(
+		vec![(b"DFLT", language(0xffff, &[0, 1]))],
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	let mut broken = gsub.clone();
+	let feature_list = u16::from_be_bytes([gsub[6], gsub[7]]) as usize;
+	let record = feature_list + 2 + 6;
+	broken[record..record + 4].fill(0);
+	let parsed = Gsub::parse(
+		&broken,
+		Table {
+			offset: 0,
+			len: broken.len(),
+		},
+	)
+	.unwrap();
+	assert_eq!(parsed.available(), [*b"zero"]);
+}

@@ -21,10 +21,8 @@ pub(crate) fn configured() -> Option<Vec<[u8; 4]>> {
 /// (`["calt", "zero"]`) or whitespace-separated names.
 pub(crate) fn parse(text: &str) -> Vec<[u8; 4]> {
 	let text = text.trim();
-	let text = text
-		.strip_prefix('[')
-		.and_then(|text| text.strip_suffix(']'))
-		.unwrap_or(text);
+	let text = text.strip_prefix('[').unwrap_or(text);
+	let text = text.strip_suffix(']').unwrap_or(text);
 	let mut tags = Vec::new();
 	for word in text.split(|c: char| c == ',' || c.is_whitespace()) {
 		let word = word.trim_matches(['"', '\'']);
