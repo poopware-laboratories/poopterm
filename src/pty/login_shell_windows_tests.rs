@@ -197,3 +197,134 @@ fn the_cmd_fallback_is_absolute_when_windows_names_its_directory() {
 	}
 	assert_eq!(command, "cmd.exe");
 }
+
+#[test]
+fn absolute_roots_and_forward_slashes_are_local() {
+	for path in [r"C:\", r"C:\Windows", r"C:/Windows", r"D:\tools"] {
+		assert!(local_absolute(std::path::Path::new(path)), "{path}");
+	}
+	for path in [
+		r"C:",
+		r"C:relative",
+		r"\root-only",
+		r"\\server",
+		r"\\?\C:\dir",
+		r"\\.\device",
+	] {
+		assert!(!local_absolute(std::path::Path::new(path)), "{path}");
+	}
+}
+
+#[test]
+fn a_directory_does_not_resolve_as_a_program() {
+	let dir = std::env::temp_dir();
+	assert_eq!(resolve_program(&dir.to_string_lossy()), None);
+}
+
+#[test]
+fn a_relative_program_with_a_separator_is_refused() {
+	for path in [r".\cmd.exe", r"..\cmd.exe", r"bin\cmd.exe", "./cmd.exe"] {
+		assert_eq!(resolve_program(path), None, "{path}");
+	}
+}
+
+#[test]
+fn an_absolute_missing_program_is_refused() {
+	assert_eq!(resolve_program(r"C:\no\such\poopterm-program.exe"), None);
+}
+
+#[test]
+fn a_bare_name_is_never_taken_from_the_current_directory() {
+	let temp = std::env::temp_dir();
+	let name = format!("poopterm-cwd-shell-{}.exe", std::process::id());
+	let path = temp.join(&name);
+	std::fs::write(&path, b"not a real program").unwrap();
+	assert_eq!(resolve_program(&name), None);
+	std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_full_path_with_spaces_resolves_unchanged() {
+	let exe = std::env::current_exe().unwrap();
+	let text = exe.to_string_lossy().into_owned();
+	assert_eq!(resolve_program(&text), Some(text));
+}
+
+#[test]
+fn an_absolute_unc_or_device_is_not_resolved() {
+	assert_eq!(resolve_program(r"\\server\share\cmd.exe"), None);
+	assert_eq!(resolve_program(r"\\.\pipe\cmd"), None);
+	assert_eq!(resolve_program(r"\\?\C:\cmd.exe"), None);
+}
+
+#[test]
+fn a_system_search_does_not_use_the_application_directory() {
+	// `windows_cmd` asks SystemRoot directly; the returned path is never
+	// the current directory or a relative name when System32 exists.
+	let command = windows_cmd();
+	assert!(std::path::Path::new(&command).is_absolute() || command == "cmd.exe");
+	if command != "cmd.exe" {
+		assert_eq!(
+			std::path::Path::new(&command)
+				.parent()
+				.unwrap()
+				.file_name()
+				.unwrap(),
+			"System32"
+		);
+	}
+}
+
+#[test]
+fn choose_windows_accepts_only_absolute_local_candidates() {
+	let asked = std::cell::RefCell::new(Vec::new());
+	let probe = |path: &str| {
+		asked.borrow_mut().push(path.to_owned());
+		true
+	};
+	let chosen = choose_windows(
+		Some(r"C:\tools\shell.exe"),
+		Some(r"bin\pwsh.exe"),
+		Some(r"\\server\share\cmd.exe"),
+		probe,
+	);
+	assert_eq!(chosen, r"C:\tools\shell.exe");
+	assert_eq!(*asked.borrow(), [r"C:\tools\shell.exe"]);
+}
+
+#[test]
+fn choose_windows_keeps_the_fallback_when_nothing_is_usable() {
+	assert_eq!(choose_windows(None, None, None, |_| false), "cmd.exe");
+}
+
+#[test]
+fn every_probe_sees_the_candidate_in_order() {
+	let asked = std::cell::RefCell::new(Vec::new());
+	let probe = |path: &str| {
+		asked.borrow_mut().push(path.to_owned());
+		false
+	};
+	assert_eq!(
+		choose_windows(Some(CUSTOM), Some(POWERSHELL), Some(COMSPEC), probe),
+		"cmd.exe"
+	);
+	assert_eq!(*asked.borrow(), [CUSTOM, POWERSHELL, COMSPEC]);
+}
+
+#[test]
+fn powershell_is_never_a_relative_path_from_path() {
+	if let Some(path) = powershell() {
+		assert!(std::path::Path::new(&path).is_absolute(), "{path}");
+		assert!(!path.contains(r"\\server"), "{path}");
+	}
+}
+
+#[test]
+fn a_real_login_shell_is_absolute_or_the_named_fallback() {
+	let shell = login_shell();
+	assert!(!shell.is_empty());
+	assert!(
+		std::path::Path::new(&shell).is_absolute() || shell == "cmd.exe",
+		"{shell}"
+	);
+}

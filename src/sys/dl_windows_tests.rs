@@ -154,3 +154,28 @@ fn the_system_search_reports_a_missing_library() {
 		"{message}"
 	);
 }
+
+#[test]
+fn the_system_search_accepts_a_bare_name() {
+	let kernel = Library::open_system(c"kernel32").unwrap();
+	assert!(kernel.symbol(c"GetProcAddress").is_some());
+}
+
+#[test]
+fn the_system_search_does_not_resolve_a_relative_path() {
+	let name = std::ffi::CString::new(r".\poopterm-no-such-library.dll").unwrap();
+	let Err(message) = Library::open_system(&name) else {
+		panic!("opened a relative path");
+	};
+	assert!(message.contains("poopterm-no-such-library"), "{message}");
+}
+
+#[test]
+fn the_system_search_rejects_a_directory() {
+	let directory = env!("CARGO_MANIFEST_DIR");
+	let name = std::ffi::CString::new(directory).unwrap();
+	let Err(message) = Library::open_system(&name) else {
+		panic!("opened a directory as a library");
+	};
+	assert!(message.contains(directory), "{message}");
+}

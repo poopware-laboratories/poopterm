@@ -731,6 +731,63 @@ mod tests {
 
 	#[cfg(windows)]
 	#[test]
+	fn a_relative_environment_does_not_replace_a_known_absolute_folder() {
+		let known = || Some(PathBuf::from(r"C:\Users\me\AppData\Roaming"));
+		let env = |name: &str| (name == "APPDATA").then(|| OsString::from("relative"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", known, env),
+			Some(PathBuf::from(r"C:\Users\me\AppData\Roaming\poopterm"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_relative_known_folder_uses_an_absolute_environment() {
+		let known = || Some(PathBuf::from("relative"));
+		let env = |name: &str| (name == "APPDATA").then(|| OsString::from(r"C:\Roaming"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", known, env),
+			Some(PathBuf::from(r"C:\Roaming\poopterm"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn two_relative_bases_name_no_directory() {
+		let known = || Some(PathBuf::from("known"));
+		let env = |_: &str| Some(OsString::from("environment"));
+		assert_eq!(windows_dir("APPDATA", "poopterm", known, env), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_drive_root_is_absolute() {
+		let known = || Some(PathBuf::from(r"C:\"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", known, |_| None),
+			Some(PathBuf::from(r"C:\poopterm"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_drive_with_forward_slashes_is_absolute() {
+		let env = |_: &str| Some(OsString::from("C:/Users/me"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", || None, env),
+			Some(PathBuf::from("C:/Users/me/poopterm"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_relative_variable_name_is_never_resolved_against_the_cwd() {
+		let env = |_: &str| Some(OsString::from(r".\relative"));
+		assert_eq!(windows_dir("APPDATA", "poopterm", || None, env), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
 	fn a_trailing_separator_on_the_environment_base_does_not_double() {
 		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from(r"C:\Local\"));
 		assert_eq!(

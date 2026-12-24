@@ -42,7 +42,7 @@ pub(super) fn choose_windows(
 		.flatten()
 		// A bare or relative name would be found in the current directory
 		// by CreateProcessW. Resolve those before choosing instead.
-		.find(|path| std::path::Path::new(path).is_absolute() && usable(path))
+		.find(|path| local_absolute(std::path::Path::new(path)) && usable(path))
 		.unwrap_or("cmd.exe")
 		.to_string()
 }

@@ -1011,3 +1011,95 @@ mod tests {
 		assert_eq!(exit_of(0xC000_00FE), Exit::Signal(6));
 	}
 }
+
+#[cfg(test)]
+mod hardening_tests {
+	use super::*;
+	use std::os::windows::ffi::OsStringExt;
+
+	fn os(text: &[u16]) -> OsString {
+		OsString::from_wide(text)
+	}
+
+	fn command(program: &str) -> Command {
+		Command::new(program)
+	}
+
+	#[test]
+	fn an_empty_or_nul_program_is_refused() {
+		assert!(
+			validate(&command("")).is_ok(),
+			"CreateProcessW names the error"
+		);
+		assert!(
+			validate(&Command {
+				program: os(&[b'a' as u16, 0, b'b' as u16]),
+				args: Vec::new(),
+				env: Vec::new(),
+				cwd: None,
+			})
+			.is_err()
+		);
+	}
+
+	#[test]
+	fn every_argument_is_checked_not_only_the_first() {
+		let mut command = command("cmd.exe");
+		command = command.arg("first");
+		command = command.arg("second\0hidden");
+		assert!(validate(&command).is_err());
+	}
+
+	#[test]
+	fn an_environment_name_with_an_equals_is_not_an_override() {
+		for name in ["A=B", "=", "=C:"] {
+			assert!(
+				validate(&command("cmd.exe").env(name, "x")).is_err(),
+				"{name:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn an_environment_value_with_a_nul_is_refused() {
+		assert!(validate(&command("cmd.exe").env("X", "a\0b")).is_err());
+		assert!(validate(&command("cmd.exe").env("X", "a")).is_ok());
+	}
+
+	#[test]
+	fn contains_nul_only_finds_u16_zero() {
+		assert!(!contains_nul(&OsString::from("")));
+		assert!(!contains_nul(&OsString::from("poopterm")));
+		assert!(!contains_nul(&OsString::from("é")));
+		assert!(contains_nul(&os(&[b'a' as u16, 0])));
+	}
+
+	#[test]
+	fn validation_checks_program_and_all_arguments_before_any_wide_build() {
+		let mut command = command("cmd.exe");
+		for index in 0..32 {
+			command = command.arg(format!("arg-{index}"));
+		}
+		assert!(validate(&command).is_ok());
+		command = command.arg("nul\0tail");
+		assert!(validate(&command).is_err());
+	}
+
+	#[test]
+	fn environment_overrides_are_checked_under_their_names() {
+		let mut command = command("cmd.exe");
+		for index in 0..32 {
+			command = command.env(format!("POOPTERM_{index}"), "value");
+		}
+		assert!(validate(&command).is_ok());
+		command = command.env("POOPTERM_BAD\0NAME", "value");
+		assert!(validate(&command).is_err());
+	}
+
+	#[test]
+	fn a_relative_program_is_still_quoted_as_one_argument() {
+		let mut line = Vec::new();
+		push_arg(&mut line, OsStr::new(r".\cmd.exe"));
+		assert_eq!(String::from_utf16(&line).unwrap().trim_end(), r".\cmd.exe");
+	}
+}

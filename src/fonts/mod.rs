@@ -559,6 +559,42 @@ mod tests {
 
 	#[cfg(windows)]
 	#[test]
+	fn a_relative_system_font_root_is_dropped() {
+		assert!(windows_font_roots(Some("relative".into()), None).is_empty());
+		assert!(windows_font_roots(None, Some("relative".into())).is_empty());
+		assert_eq!(
+			windows_font_roots(Some("relative".into()), Some(r"C:\Local".into())),
+			[PathBuf::from(r"C:\Local\Microsoft\Windows\Fonts")]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn each_windows_font_root_is_optional_on_its_own() {
+		assert_eq!(
+			windows_font_roots(Some(r"C:\Windows".into()), None),
+			[PathBuf::from(r"C:\Windows\Fonts")]
+		);
+		assert_eq!(
+			windows_font_roots(None, Some(r"C:\Local".into())),
+			[PathBuf::from(r"C:\Local\Microsoft\Windows\Fonts")]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn absolute_font_roots_keep_their_drive_and_order() {
+		assert_eq!(
+			windows_font_roots(Some(r"D:\Windows".into()), Some(r"E:\Local".into())),
+			[
+				PathBuf::from(r"D:\Windows\Fonts"),
+				PathBuf::from(r"E:\Local\Microsoft\Windows\Fonts"),
+			]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
 	fn windows_font_directories_ignore_the_xdg_roots() {
 		let given = font_roots(
 			Some(r"C:\Users\me".into()),

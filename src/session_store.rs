@@ -337,6 +337,51 @@ mod tests {
 		assert_eq!(read.last(), Some(&PathBuf::from("/tab11")));
 	}
 
+	#[test]
+	fn restored_dirs_refuse_every_device_and_share_spelling() {
+		for path in [
+			r"\\server\share",
+			"//server/share",
+			r"\\?\C:\dir",
+			r"\\.\pipe\poopterm",
+			"file://server/share",
+		] {
+			assert_eq!(restored_dir(PathBuf::from(path)), None, "{path}");
+		}
+	}
+
+	#[test]
+	fn restored_dirs_accept_a_directory_that_exists() {
+		let dir = env::temp_dir();
+		assert_eq!(restored_dir(dir.clone()), Some(dir));
+	}
+
+	#[test]
+	fn restored_dirs_refuse_a_missing_directory() {
+		let missing = env::temp_dir().join("poopterm-no-such-restored-dir");
+		assert_eq!(restored_dir(missing), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_home_refuses_a_relative_profile_before_the_drive() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		assert_eq!(
+			windows_home(os("relative"), os("D:"), os(r"\Users\me")),
+			Some(PathBuf::from(r"D:\Users\me"))
+		);
+		assert_eq!(windows_home(os(r".\me"), None, None), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_home_needs_both_halves_of_the_fallback() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		assert_eq!(windows_home(None, os("D:"), None), None);
+		assert_eq!(windows_home(None, None, os(r"\Users\me")), None);
+		assert_eq!(windows_home(None, os("D:"), os("relative")), None);
+	}
+
 	#[cfg(windows)]
 	#[test]
 	fn the_windows_home_prefers_the_profile() {

@@ -575,3 +575,43 @@ mod tests {
 		restore(&previous);
 	}
 }
+
+#[cfg(test)]
+mod hardening_tests {
+	use super::*;
+
+	#[test]
+	fn the_clipboard_limit_is_in_whole_utf16_units() {
+		assert_eq!(clipboard_units(0).unwrap(), 0);
+		assert_eq!(clipboard_units(1).unwrap(), 0);
+		assert_eq!(clipboard_units(2).unwrap(), 1);
+		assert_eq!(clipboard_units(3).unwrap(), 1);
+		assert_eq!(clipboard_units(4).unwrap(), 2);
+	}
+
+	#[test]
+	fn an_exactly_limit_sized_block_is_allowed() {
+		let units = clipboard_units(MAX_CLIPBOARD_BYTES).unwrap();
+		assert_eq!(units * 2, MAX_CLIPBOARD_BYTES);
+	}
+
+	#[test]
+	fn a_block_one_unit_past_the_limit_is_refused() {
+		let error = clipboard_units(MAX_CLIPBOARD_BYTES + 1).unwrap_err();
+		assert_eq!(error.kind(), io::ErrorKind::Other);
+		assert!(error.to_string().contains("too large"));
+	}
+
+	#[test]
+	fn the_check_does_not_overflow_near_usize_max() {
+		assert!(clipboard_units(usize::MAX).is_err());
+	}
+
+	#[test]
+	fn every_nul_position_in_an_external_target_is_refused() {
+		for target in ["\0https://example.com", "https://example.com/\0", "a\0b"] {
+			let error = open_external(target).unwrap_err();
+			assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{target:?}");
+		}
+	}
+}
