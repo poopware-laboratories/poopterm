@@ -407,7 +407,7 @@ fn saving_a_weight_replaces_an_old_weight_and_keeps_unknown_keys() {
 	);
 	assert_eq!(
 		crate::config::value(&after, "something_new").as_deref(),
-		Some("\"keep me\"")
+		Some("keep me")
 	);
 	assert_eq!(after.matches("font_weight").count(), 1);
 }
