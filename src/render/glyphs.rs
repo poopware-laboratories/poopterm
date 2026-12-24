@@ -1459,3 +1459,118 @@ mod feature_tests {
 		assert!(fonts.shape_single('0', FontStyle::REGULAR).is_none());
 	}
 }
+
+#[cfg(test)]
+mod feature_more_tests {
+	use super::*;
+	use crate::fonts::gsub_tests::{gsub, lookup, single};
+
+	fn calt_font() -> FontSet {
+		FontSet::new(
+			crate::fonts::ligature_test_font(
+				&['-', '.'],
+				vec![(b"GSUB", crate::fonts::ligature_test_calt())],
+			),
+			Vec::new(),
+		)
+	}
+
+	fn zero_font() -> FontSet {
+		let table = gsub(
+			&[(b"zero", &[0])],
+			vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+		);
+		FontSet::new(
+			crate::fonts::ligature_test_font(&['0', '1'], vec![(b"GSUB", table)]),
+			Vec::new(),
+		)
+	}
+
+	#[test]
+	fn disabling_calt_restores_the_per_character_glyphs() {
+		let mut fonts = calt_font();
+		assert_eq!(
+			fonts.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap().0,
+			[2, 1]
+		);
+		let mut plain = fonts.with_features(vec![*b"ccmp", *b"rlig", *b"liga"]);
+		assert_eq!(
+			plain.shape_run(&['-', '.'], FontStyle::REGULAR).unwrap().0,
+			[1, 2]
+		);
+	}
+
+	#[test]
+	fn a_feature_is_matched_without_case() {
+		let mut fonts = zero_font().with_features(vec![*b"ZERO"]);
+		assert_eq!(
+			fonts.shape_single('0', FontStyle::REGULAR),
+			Some((2, FontStyle::REGULAR))
+		);
+	}
+
+	#[test]
+	fn a_single_substitution_can_be_synthesized_bold() {
+		let mut fonts = zero_font().with_features(vec![*b"zero"]);
+		let (glyph, synth) = fonts.shape_single('0', FontStyle::BOLD).unwrap();
+		assert_eq!(glyph, 2);
+		assert_eq!(synth, FontStyle::BOLD);
+	}
+
+	#[test]
+	fn a_single_substitution_that_keeps_the_glyph_is_not_marked() {
+		let table = gsub(
+			&[(b"zero", &[0])],
+			vec![lookup(1, 0, vec![single(&[(1, 1)])])],
+		);
+		let font = crate::fonts::ligature_test_font(&['0', '1'], vec![(b"GSUB", table)]);
+		let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+		assert!(fonts.shape_single('0', FontStyle::REGULAR).is_none());
+	}
+
+	#[test]
+	fn a_single_feature_that_deletes_the_glyph_is_not_a_shaped_cell() {
+		let table = gsub(
+			&[(b"zero", &[0])],
+			vec![lookup(
+				2,
+				0,
+				vec![crate::fonts::gsub_tests::multiple(&[(1, &[])])],
+			)],
+		);
+		let font = crate::fonts::ligature_test_font(&['0', '1'], vec![(b"GSUB", table)]);
+		let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+		assert!(fonts.shape_single('0', FontStyle::REGULAR).is_none());
+	}
+
+	#[test]
+	fn a_single_feature_that_expands_the_glyph_is_not_a_shaped_cell() {
+		let table = gsub(
+			&[(b"zero", &[0])],
+			vec![lookup(
+				2,
+				0,
+				vec![crate::fonts::gsub_tests::multiple(&[(1, &[2, 3])])],
+			)],
+		);
+		let font = crate::fonts::ligature_test_font(&['0', '1', '2'], vec![(b"GSUB", table)]);
+		let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+		assert!(fonts.shape_single('0', FontStyle::REGULAR).is_none());
+	}
+
+	#[test]
+	fn a_font_without_gsub_offers_no_features_to_settings() {
+		let fonts = FontSet::new(
+			crate::fonts::ligature_test_font(&['0'], Vec::new()),
+			Vec::new(),
+		);
+		assert!(fonts.available_features().is_empty());
+	}
+
+	#[test]
+	fn zero_alongside_the_defaults_still_needs_single_shaping() {
+		let features = [features::DEFAULT.as_slice(), &[*b"zero"]].concat();
+		assert!(features::single(&features));
+		assert!(!features::single(&features[..4]));
+	}
+}

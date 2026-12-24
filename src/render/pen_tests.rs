@@ -699,3 +699,83 @@ fn a_single_zero_substitution_is_drawn_as_a_shaped_glyph() {
 	draw_grid(&mut record, &mut fonts, &view(&frame("0")), None);
 	assert_eq!(shaped_ids(&record), [2]);
 }
+
+#[test]
+fn a_zero_substitution_needs_the_feature_on_the_grid() {
+	use crate::fonts::gsub_tests::{gsub, lookup, single};
+	let table = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2)])])],
+	);
+	let font = crate::fonts::ligature_test_font(&['0', '1'], vec![(b"GSUB", table)]);
+	let mut fonts = FontSet::new(font, Vec::new());
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("0")), None);
+	assert!(shaped_ids(&record).is_empty(), "zero is off by default");
+}
+
+#[test]
+fn zero_applies_inside_a_shaped_run() {
+	use crate::fonts::gsub_tests::{gsub, lookup, single};
+	let table = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(2, 4)])])],
+	);
+	let font = crate::fonts::ligature_test_font(&['-', '0', '1', '2'], vec![(b"GSUB", table)]);
+	let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("-0")), None);
+	assert_eq!(shaped_ids(&record), [4, 1]);
+}
+
+#[test]
+fn a_single_letter_stylistic_set_is_shaped() {
+	use crate::fonts::gsub_tests::{gsub, lookup, single};
+	let table = gsub(
+		&[(b"ss01", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 3)])])],
+	);
+	let font = crate::fonts::ligature_test_font(&['a', 'b', 'c'], vec![(b"GSUB", table)]);
+	let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"ss01"]);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("a")), None);
+	assert_eq!(shaped_ids(&record), [3]);
+}
+
+#[test]
+fn a_single_substitution_that_keeps_the_same_glyph_stays_per_cell() {
+	use crate::fonts::gsub_tests::{gsub, lookup, single};
+	let table = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 1)])])],
+	);
+	let font = crate::fonts::ligature_test_font(&['0', '1'], vec![(b"GSUB", table)]);
+	let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("0")), None);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+fn a_feature_on_a_font_without_gsub_stays_per_cell() {
+	let font = crate::fonts::ligature_test_font(&['0'], Vec::new());
+	let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+	assert!(fonts.shape_singles());
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("0")), None);
+	assert!(shaped_ids(&record).is_empty());
+}
+
+#[test]
+fn a_shaped_single_cell_is_the_only_substituted_cell() {
+	use crate::fonts::gsub_tests::{gsub, lookup, single};
+	let table = gsub(
+		&[(b"zero", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 3)])])],
+	);
+	let font = crate::fonts::ligature_test_font(&['0', '1', '2'], vec![(b"GSUB", table)]);
+	let mut fonts = FontSet::new(font, Vec::new()).with_features(vec![*b"zero"]);
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("0ab")), None);
+	assert_eq!(shaped_ids(&record), [3]);
+}
