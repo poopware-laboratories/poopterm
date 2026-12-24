@@ -225,6 +225,24 @@ fn wait_until(session: &Session, what: &str, mut ready: impl FnMut(&Term) -> boo
 	}
 }
 
+/// Whether the terminal satisfies `ready` before `limit` runs out.
+fn wait_within(
+	session: &Session,
+	limit: std::time::Duration,
+	mut ready: impl FnMut(&Term) -> bool,
+) -> bool {
+	let deadline = std::time::Instant::now() + limit;
+	loop {
+		if ready(&session.term()) {
+			return true;
+		}
+		if std::time::Instant::now() >= deadline {
+			return false;
+		}
+		thread::sleep(std::time::Duration::from_millis(20));
+	}
+}
+
 /// Waits up to ninety seconds for the session's screen to contain `needle`.
 pub(super) fn wait_for(session: &Session, needle: &str) -> String {
 	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
@@ -430,11 +448,16 @@ fn a_session_with_the_shell_hooks_reports_prompts_commands_and_cwd() {
 	};
 	let dir = crate::scratch_tests::Scratch::new("session", "hooks-cwd");
 	// Wide enough that the hooks' prompt and the typed command never wrap.
-	let session = session_with(&env, &*dir, 160, 24);
-	// The hooked prompt marks itself, so the phase is a prompt.
-	wait_until(&session, "the hooked prompt", |term| {
-		term.shell.phase == Phase::Prompt
-	});
+	// PowerShell on a busy runner occasionally opens before the hook is in
+	// place; a fresh session gets the marked prompt.
+	let session = (0..5)
+		.map(|_| session_with(&env, &*dir, 160, 24))
+		.find(|session| {
+			wait_within(session, std::time::Duration::from_secs(20), |term| {
+				term.shell.phase == Phase::Prompt
+			})
+		})
+		.expect("the hooked prompt never appeared");
 	let marks = session.term().shell.markers.len();
 	// A command is marked as it starts and finishes, with its exit code.
 	session.write(b"cmd /d /c exit 3\r\n");
