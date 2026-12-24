@@ -6,9 +6,13 @@
 use super::{face::Table, otl, otl::Gdef, read::Bytes};
 
 /// Bounds against hostile fonts: the glyphs a cluster may grow to, the
-/// subtables tried while shaping one, and how deep contextual lookups nest.
+/// characters of a run that are shaped, the subtables tried while shaping
+/// one (coding fonts try about a hundred for each glyph), and how deep
+/// contextual lookups nest.
 pub(super) const MAX_GLYPHS: usize = 64;
+pub(super) const MAX_RUN: usize = 1024;
 const MAX_OPERATIONS: usize = 4096;
+const OPERATIONS_PER_GLYPH: usize = 512;
 pub(super) const MAX_NESTING: usize = 8;
 
 /// The lookup types.
@@ -108,7 +112,8 @@ impl Gsub {
 			data,
 			gdef,
 			list: self.lookup_list,
-			budget: MAX_OPERATIONS,
+			budget: MAX_OPERATIONS.max(OPERATIONS_PER_GLYPH * glyphs.len()),
+			most: MAX_GLYPHS.max(glyphs.len()),
 		};
 		for &index in &lookups {
 			if let Some(lookup) = shaper.lookup(index) {
@@ -168,6 +173,8 @@ pub(super) struct Shaper<'a> {
 	gdef: Option<&'a Gdef>,
 	list: usize,
 	budget: usize,
+	/// The glyphs there may be: a run keeps its length, a cluster may grow.
+	most: usize,
 }
 
 impl Shaper<'_> {
@@ -270,7 +277,7 @@ impl Shaper<'_> {
 					glyphs[pos] = glyph;
 					pos + 1
 				}),
-				MULTIPLE => multiple(self.bytes, at, glyphs, pos),
+				MULTIPLE => multiple(self.bytes, at, glyphs, pos, self.most),
 				ALTERNATE => alternate(self.bytes, at, glyphs[pos]).map(|glyph| {
 					glyphs[pos] = glyph;
 					pos + 1
@@ -350,10 +357,16 @@ fn single(bytes: &[u8], at: usize, glyph: u16) -> Option<u16> {
 }
 
 /// Multiple substitution: the glyph becomes a sequence, empty to delete it.
-fn multiple(bytes: &[u8], at: usize, glyphs: &mut Vec<u16>, pos: usize) -> Option<usize> {
+fn multiple(
+	bytes: &[u8],
+	at: usize,
+	glyphs: &mut Vec<u16>,
+	pos: usize,
+	most: usize,
+) -> Option<usize> {
 	let sequence = at + indexed(bytes, at, glyphs[pos])?;
 	let count = usize::from(bytes.u16_at(sequence)?);
-	(glyphs.len() - 1 + count <= MAX_GLYPHS).then_some(())?;
+	(glyphs.len() - 1 + count <= most).then_some(())?;
 	let substitutes = (0..count)
 		.map(|i| bytes.u16_at(sequence + 2 + 2 * i))
 		.collect::<Option<Vec<u16>>>()?;

@@ -177,6 +177,15 @@ fn draw_row(p: &mut impl Pen, fonts: &mut FontSet, view: &GridView, row: usize, 
 	} else {
 		vec![None; cells.len()]
 	};
+	// A ligature reaches over the cells before it, whose backgrounds would
+	// paint over it: they go first.
+	let reaches =
+		|(cell, shaped): (&Cell, &Option<_>)| shaped.is_some() && cell.bg != view.default_bg;
+	if layer == Layer::All && cells.iter().zip(&shaped).any(reaches) {
+		draw_row(p, fonts, view, row, Layer::Backgrounds);
+		draw_row(p, fonts, view, row, Layer::Text);
+		return;
+	}
 	// Right to left, so a wide glyph is drawn after the cell it spills into.
 	for (col, cell) in cells.iter().enumerate().rev() {
 		// Concealed text is drawn in its background color, cursor and
@@ -278,76 +287,86 @@ fn row_clip(p: &impl Pen, view: &GridView, row: usize) -> Rect {
 	}
 }
 
-#[allow(clippy::too_many_arguments)]
 /// Glyphs chosen by shaping plain cell runs, one per cell. Only runs with a
 /// programming-ligature candidate are shaped, and only when every cell is
 /// ordinary: no marks, links, decorations, cursor, selection or soft glyph.
+/// A run ends at a blank, so how a word looks depends on nothing around it,
+/// neither the rest of its line nor the window's width.
 fn shaped_row(
 	view: &GridView,
 	cells: &[Cell],
 	row: usize,
 	fonts: &mut FontSet,
 ) -> Vec<Option<(u16, FontStyle)>> {
+	let style = |cell: &Cell| FontStyle {
+		bold: view.frame.bold(cell),
+		italic: cell.attrs & attr::ITALIC != 0,
+	};
+	let singles = fonts.shape_singles();
 	let mut shaped = vec![None; cells.len()];
+	let mut chars = Vec::new();
 	let mut start = 0;
 	while start < cells.len() {
-		if !shape_cell(view, cells, row, start) {
-			start += 1;
-			continue;
-		}
-		let style = FontStyle {
-			bold: view.frame.bold(&cells[start]),
-			italic: cells[start].attrs & attr::ITALIC != 0,
-		};
-		let mut end = start + 1;
+		let first = &cells[start];
+		let mut end = start;
 		while end < cells.len()
-			&& shape_cell(view, cells, row, end)
-			&& view.frame.bold(&cells[end]) == style.bold
-			&& cells[end].attrs & attr::ITALIC == cells[start].attrs & attr::ITALIC
-			&& cells[end].fg == cells[start].fg
-			&& cells[end].bg == cells[start].bg
+			&& joins_run(view, cells, row, end)
+			&& style(&cells[end]) == style(first)
+			&& (cells[end].fg, cells[end].bg) == (first.fg, first.bg)
 		{
 			end += 1;
 		}
-		let chars: Vec<char> = cells[start..end].iter().map(|cell| cell.ch).collect();
-		if end - start >= 2
+		chars.clear();
+		chars.extend(cells[start..end].iter().map(|cell| cell.ch));
+		if chars.len() >= 2
 			&& chars
 				.iter()
 				.any(|&ch| ch == 'w' || ch.is_ascii_punctuation())
-			&& let Some((glyphs, synth)) = fonts.shape_run(&chars, style)
+			&& let Some((glyphs, synth)) = fonts.shape_cells(&chars, style(first))
 		{
-			for (slot, glyph) in shaped[start..end].iter_mut().zip(glyphs) {
-				*slot = Some((glyph, synth));
+			for (slot, &(glyph, changed)) in shaped[start..end].iter_mut().zip(glyphs) {
+				*slot = changed.then_some((glyph, synth));
+			}
+			start = end;
+			continue;
+		}
+		// Stylistic sets, zero, small caps and the like substitute one
+		// character; runs only cover ligature candidates.
+		end = end.max(start + 1);
+		if singles {
+			for (slot, cell) in shaped[start..end].iter_mut().zip(&cells[start..end]) {
+				if has_own_glyph(view, cell) {
+					*slot = fonts.shape_single(cell.ch, style(cell));
+				}
 			}
 		}
 		start = end;
 	}
-	// Stylistic sets, zero, small caps and the like substitute one character;
-	// runs above only cover ligature candidates.
-	if fonts.shape_singles() {
-		for (col, cell) in cells.iter().enumerate() {
-			if shaped[col].is_some() || !shape_cell(view, cells, row, col) {
-				continue;
-			}
-			let style = FontStyle {
-				bold: view.frame.bold(cell),
-				italic: cell.attrs & attr::ITALIC != 0,
-			};
-			shaped[col] = fonts.shape_single(cell.ch, style);
-		}
-	}
 	shaped
 }
-fn shape_cell(view: &GridView, cells: &[Cell], row: usize, at: usize) -> bool {
-	let cell = &cells[at];
-	let plain_extra = cell.extra == NO_EXTRA
-		|| (view.frame.marks(cell).is_empty()
-			&& view.frame.multicell(cell).is_none()
-			&& !view.frame.is_link(cell));
+
+/// Whether `cell` draws one character of the terminal's font, whatever its
+/// colors and decorations: a feature that substitutes single characters
+/// applies to it under the cursor or a selection too.
+fn has_own_glyph(view: &GridView, cell: &Cell) -> bool {
 	cell.width == 1
-		&& plain_extra
+		&& cell.ch != ' '
+		&& (cell.extra == NO_EXTRA
+			|| (view.frame.marks(cell).is_empty() && view.frame.multicell(cell).is_none()))
 		&& cell.ch != PLACEHOLDER
 		&& !boxdraw::covers(cell.ch)
+		&& soft_glyph(view.frame, cell.ch).is_none()
+}
+
+/// Whether the cell at `at` may be part of a shaped run.
+fn joins_run(view: &GridView, cells: &[Cell], row: usize, at: usize) -> bool {
+	let cell = &cells[at];
+	let point = CellPoint {
+		row: view.frame.first_row + row,
+		col: at,
+	};
+	has_own_glyph(view, cell)
+		&& !(cell.extra != NO_EXTRA && view.frame.is_link(cell))
 		&& cell.attrs
 			& (attr::UNDERLINE
 				| attr::DOUBLE_UNDERLINE
@@ -358,21 +377,8 @@ fn shape_cell(view: &GridView, cells: &[Cell], row: usize, at: usize) -> bool {
 			== 0
 		&& view.frame.cursor != Some((at, row))
 		&& view.frame.guide != Some(row)
-		&& !contains(
-			view.selection,
-			CellPoint {
-				row: view.frame.first_row + row,
-				col: at,
-			},
-		)
-		&& !contains(
-			view.search_match,
-			CellPoint {
-				row: view.frame.first_row + row,
-				col: at,
-			},
-		)
-		&& soft_glyph(view.frame, cell.ch).is_none()
+		&& !contains(view.selection, point)
+		&& !contains(view.search_match, point)
 }
 
 #[allow(clippy::too_many_arguments)]
