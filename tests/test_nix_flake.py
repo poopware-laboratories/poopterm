@@ -90,7 +90,8 @@ class Package(unittest.TestCase):
     def test_the_source_holds_what_the_build_pgo_and_checks_read(self):
         entries = fileset(PACKAGE)
         for path in ['Cargo.toml', 'Cargo.lock', 'build.rs', 'build/codename.rs', '.cargo/config.toml',
-                     'src/main.rs', 'scripts/install.sh', 'scripts/pgo.sh', 'scripts/build.sh',
+                     'src/main.rs', 'scripts/install.sh', 'scripts/pgo.py', 'scripts/llvm_tools.py',
+                     'scripts/build.sh',
                      # checks.rustfmt formats with hard tabs only with it.
                      'rustfmt.toml']:
             self.assertTrue(covered(path, entries), path)
@@ -99,7 +100,7 @@ class Package(unittest.TestCase):
     def test_coverage_needs_a_whole_path_component(self):
         self.assertTrue(covered('src/main.rs', ['src']))
         self.assertFalse(covered('srcs/main.rs', ['src']))
-        self.assertFalse(covered('scripts/pgo.sh', ['scripts/install.sh']))
+        self.assertFalse(covered('scripts/pgo.py', ['scripts/install.sh']))
 
     def test_install_reads_are_cut_at_the_first_variable(self):
         text = 'cp "$root/assets/icon.linux/${icon#*:}.png" "$root/terminfo/x.terminfo"'
@@ -117,11 +118,11 @@ class Package(unittest.TestCase):
             self.assertRegex(PACKAGE, rf'(?m)^    {library}$', library)
 
     def test_a_failed_pgo_step_fails_the_build_instead_of_falling_back(self):
-        # `pgo.sh dist` ships a plain build when PGO fails; the package
+        # `pgo.py dist` ships a plain build when PGO fails; the package
         # runs the steps itself so it never ships less than it says.
-        self.assertNotIn('pgo.sh dist', PACKAGE.replace('`pgo.sh dist`', ''))
-        self.assertIn('sh scripts/pgo.sh all', PACKAGE)
-        self.assertIn('sh scripts/pgo.sh bolt', PACKAGE)
+        self.assertNotIn('pgo.py dist', PACKAGE.replace('`pgo.py dist`', ''))
+        self.assertIn('python3 scripts/pgo.py all', PACKAGE)
+        self.assertIn('python3 scripts/pgo.py bolt', PACKAGE)
 
 
 class Workflows(unittest.TestCase):
