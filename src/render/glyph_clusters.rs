@@ -31,6 +31,8 @@ pub(crate) fn joins(marks: &[char]) -> bool {
 pub(crate) enum Shape<'a> {
 	Char(char, Presentation),
 	Cluster(&'a [char]),
+	/// A glyph chosen by shaping a run, with any effects still synthesized.
+	Glyph(u16, FontStyle),
 }
 
 impl FontSet {
@@ -92,6 +94,7 @@ impl FontSet {
 				// Cached by the call above.
 				self.cluster_style(chars, px, style).unwrap_or(&NO_GLYPH)
 			}
+			Shape::Glyph(glyph, synth) => self.glyph_id_style(glyph, px, style, synth),
 		}
 	}
 

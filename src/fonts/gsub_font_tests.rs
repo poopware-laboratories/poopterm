@@ -2,7 +2,7 @@
 //! substitutions, the glyph bound, `GDEF` read from the font, malformed or
 //! missing `GSUB` tables, which sequence `Font::ligature` prefers, and
 //! drawing glyphs by index.
-use super::{CCMP, color_font_with, gsub, ligatures, lookup, multiple};
+use super::{CCMP, color_font_with, gsub, ligatures, lookup, multiple, single};
 use crate::fonts::{
 	Font,
 	cbdt_tests::{Image, Strike, font_tables, png, sfnt},
@@ -11,7 +11,7 @@ use crate::fonts::{
 
 /// A color font of `chars`, sorted, as glyphs 1 on, with eight more
 /// glyphs after them, and the `extra` tables.
-fn font_with(chars: &[char], extra: Vec<(&'static [u8; 4], Vec<u8>)>) -> Font {
+pub(crate) fn font_with(chars: &[char], extra: Vec<(&'static [u8; 4], Vec<u8>)>) -> Font {
 	let images = (0..chars.len() + 8)
 		.map(|_| {
 			Some(Image {
@@ -34,11 +34,26 @@ fn font_with(chars: &[char], extra: Vec<(&'static [u8; 4], Vec<u8>)>) -> Font {
 }
 
 /// A ligature of glyphs 1 and 2 into 9.
-fn one_and_two() -> Vec<u8> {
+pub(crate) fn one_and_two() -> Vec<u8> {
 	gsub(
 		&[(CCMP, &[0])],
 		vec![lookup(4, 0, vec![ligatures(&[(1, &[(9, &[2])])])])],
 	)
+}
+
+/// Per-character `calt` substitutions, the way JetBrains Mono draws its
+/// ligatures: one replacement glyph per input character.
+pub(crate) fn calt_per_character() -> Vec<u8> {
+	gsub(
+		&[(b"calt", &[0])],
+		vec![lookup(1, 0, vec![single(&[(1, 2), (2, 1)])])],
+	)
+}
+
+#[test]
+fn a_calt_font_can_replace_each_character() {
+	let font = font_with(&['a', 'b'], vec![(b"GSUB", calt_per_character())]);
+	assert_eq!(font.shape(&['a', 'b']), [2, 1]);
 }
 
 #[test]

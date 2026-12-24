@@ -26,6 +26,8 @@ enum InkKey {
 	/// A joined cluster: its characters in [`GridRecord::chars`], size and
 	/// style.
 	Cluster(Range<usize>, f32, FontStyle),
+	/// A glyph chosen by a shaped run: its id, size, style and synth effects.
+	Glyph(u16, f32, FontStyle, FontStyle),
 	/// A character made to fill a cell of this size.
 	Drawn(char, (usize, usize)),
 }
@@ -108,6 +110,7 @@ impl Pen for GridRecord {
 				self.chars.extend_from_slice(chars);
 				InkKey::Cluster(start..self.chars.len(), px, style)
 			}
+			Ink::Text(Shape::Glyph(glyph, synth), px, style) => InkKey::Glyph(glyph, px, style, synth),
 			Ink::Drawn(ch, cell) => InkKey::Drawn(ch, cell),
 			Ink::Ui(..) | Ink::Mono(..) | Ink::Icon(..) => {
 				unreachable!("the grid draws with the terminal's fonts")
@@ -158,6 +161,7 @@ fn replay(record: &GridRecord, p: &mut Painter, fonts: &mut FontSet) {
 					InkKey::Cluster(ref chars, px, style) => {
 						fonts.shaped_style(Shape::Cluster(&record.chars[chars.clone()]), px, style)
 					}
+					InkKey::Glyph(glyph, px, style, synth) => fonts.glyph_id_style(glyph, px, style, synth),
 					InkKey::Drawn(ch, cell) => match fonts.drawn(ch, cell) {
 						Some(Drawn::Bitmap { glyph, .. }) => glyph,
 						_ => panic!("{ch:?} drew no bitmap"),
@@ -212,6 +216,29 @@ fn inks(input: &str) -> (GridRecord, Vec<InkKey>) {
 	});
 	let inks = inks.collect();
 	(record, inks)
+}
+
+#[test]
+fn a_shaped_run_replaces_per_cell_glyphs() {
+	let font = crate::fonts::ligature_test_font(
+		&['-', '.'],
+		vec![(b"GSUB", crate::fonts::ligature_test_calt())],
+	);
+	let mut fonts = FontSet::new(font, Vec::new());
+	let mut record = GridRecord::new(SIZE.0, SIZE.1);
+	draw_grid(&mut record, &mut fonts, &view(&frame("-.")), None);
+	let glyphs: Vec<_> = record
+		.strokes
+		.iter()
+		.filter_map(|stroke| match stroke {
+			Stroke::Glyph {
+				ink: InkKey::Glyph(glyph, ..),
+				..
+			} => Some(*glyph),
+			_ => None,
+		})
+		.collect();
+	assert_eq!(glyphs, [1, 2]);
 }
 
 #[test]

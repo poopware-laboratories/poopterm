@@ -135,6 +135,15 @@ impl QuadPen {
 				self.key.extend([1, px.to_bits(), style.bits()]);
 				self.key.extend(chars.iter().map(|&ch| ch as u32));
 			}
+			Ink::Text(Shape::Glyph(glyph, synth), px, style) => {
+				self.key.extend([
+					6,
+					px.to_bits(),
+					style.bits(),
+					u32::from(glyph),
+					synth.bits(),
+				]);
+			}
 			Ink::Drawn(ch, (w, h)) => self.key.extend([2, w as u32, h as u32, ch as u32]),
 			Ink::Ui(ch, px) => self.key.extend([3, px.to_bits(), ch as u32]),
 			Ink::Icon(icon, scale) => self.key.extend([4, scale as u32, icon as u32]),
