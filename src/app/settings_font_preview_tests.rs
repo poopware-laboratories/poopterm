@@ -86,7 +86,7 @@ fn the_bitmap_starts_on_the_theme_background() {
 	let theme = theme();
 	let preview = render("", &features::DEFAULT, theme, 16.0, (400, 120)).unwrap();
 	assert_eq!(preview.bitmap.pixels.last(), Some(&theme.bg));
-	assert!(preview.bitmap.pixels.iter().any(|&pixel| pixel == theme.bg));
+	assert!(preview.bitmap.pixels.contains(&theme.bg));
 }
 
 #[test]
@@ -296,7 +296,7 @@ fn the_bitmap_draws_more_than_its_background() {
 fn the_preview_contains_no_cursor_or_selection_colors() {
 	let theme = theme();
 	let preview = render("", &features::DEFAULT, theme, 16.0, (400, 160)).unwrap();
-	assert!(preview.bitmap.pixels.iter().any(|&pixel| pixel == theme.bg));
+	assert!(preview.bitmap.pixels.contains(&theme.bg));
 	assert!(preview.bitmap.pixels.iter().any(|&pixel| pixel != theme.bg));
 }
 

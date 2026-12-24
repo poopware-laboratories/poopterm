@@ -428,7 +428,7 @@ mod layout_last_tests {
 	#[test]
 	fn every_feature_at_its_center_is_the_same_at_scale_one_and_three() {
 		for position in 0..12 {
-			let (x, y, w, h) = feature_rect(position, 760, 1).unwrap();
+			let (x, y, _w, h) = feature_rect(position, 760, 1).unwrap();
 			assert_eq!(feature_at((x, y + h / 2), 760, 1), Some(position));
 			let (x, y, w, h) = feature_rect(position, 2280, 3).unwrap();
 			assert_eq!(feature_at((x + w / 2, y + h / 2), 2280, 3), Some(position));
