@@ -445,3 +445,14 @@ mod layout_last_tests {
 		}
 	}
 }
+
+#[cfg(test)]
+mod ratio_last_tests {
+	use super::*;
+
+	#[test]
+	fn a_feature_position_round_trips_at_the_last_cell() {
+		let (x, y, w, h) = feature_rect(11, 760, 1).unwrap();
+		assert_eq!(feature_at((x + w / 2, y + h / 2), 760, 1), Some(11));
+	}
+}
