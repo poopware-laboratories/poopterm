@@ -1,11 +1,13 @@
 # Windows port
 
-Status: **supported, built from source.** The port is merged (workstreams
-1–11 below), and CI tests, lints and builds it on Windows for every pull
-request. There is no Windows package yet. The Vulkan path is opt-in
+Status: **supported, built from source and released as a portable exe.**
+The port is merged (workstreams 1–11 below), and CI tests, lints and builds
+it on Windows for every pull request. The Vulkan path is opt-in
 (`renderer = "gpu"`) and has drawn a real window on one machine (an NVIDIA
-device); `Auto` stays on the software renderer there. What is still missing
-is under "Known gaps".
+device); `Auto` stays on the software renderer there. Releases attach
+`poopterm.exe` and `poopterm-<version>-windows-x64.zip`; run
+`scripts/winget-manifest.sh VERSION ZIP` to generate the winget manifests
+for the release. What is still missing is under "Known gaps".
 
 For an optimized binary, `python scripts/pgo.py dist` makes a profile-guided
 build at `target\release\poopterm.exe` (after `rustup component add
@@ -210,7 +212,9 @@ reach the desktop:
   mechanism. PowerShell loads the hooks through `-NoExit -Command` after
   the user's profile (the same file `--print-shell-integration
   powershell` prints).
-- No packaging (MSI, winget, Scoop) in the first port.
+- No MSI or Scoop installer in the first port. The portable exe and zip ship
+  with each release; the winget manifests are generated from the release
+  archive and submitted separately.
 
 ## Acceptance
 
