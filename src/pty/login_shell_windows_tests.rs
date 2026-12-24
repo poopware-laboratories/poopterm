@@ -123,3 +123,77 @@ fn the_real_lookup_names_a_shell_that_can_start() {
 	assert!(!shell.is_empty());
 	assert!(is_program(&shell) || shell == "cmd.exe", "{shell}");
 }
+
+#[test]
+fn relative_candidates_are_not_probed_or_run() {
+	let asked = std::cell::RefCell::new(Vec::new());
+	let probe = |path: &str| {
+		asked.borrow_mut().push(path.to_owned());
+		true
+	};
+	assert_eq!(
+		choose_windows(Some("cmd.exe"), Some(r"bin\pwsh.exe"), Some("."), probe),
+		"cmd.exe"
+	);
+	assert!(asked.borrow().is_empty(), "{:?}", asked.borrow());
+}
+
+#[test]
+fn only_absolute_local_paths_count() {
+	assert!(local_absolute(std::path::Path::new(
+		r"C:\Windows\System32\cmd.exe"
+	)));
+	assert!(local_absolute(std::path::Path::new(
+		r"C:/Windows/System32/cmd.exe"
+	)));
+	assert!(!local_absolute(std::path::Path::new("cmd.exe")));
+	assert!(!local_absolute(std::path::Path::new(r"bin\cmd.exe")));
+	assert!(!local_absolute(std::path::Path::new(
+		r"\\server\share\cmd.exe"
+	)));
+	assert!(!local_absolute(std::path::Path::new(r"\\.\pipe\cmd")));
+	assert!(!local_absolute(std::path::Path::new(r"\\?\C:\cmd.exe")));
+}
+
+#[test]
+fn an_absolute_program_resolves_to_itself() {
+	let exe = std::env::current_exe().unwrap();
+	let resolved = resolve_program(&exe.to_string_lossy()).expect("this test binary");
+	assert_eq!(std::path::Path::new(&resolved), exe.as_path());
+}
+
+#[test]
+fn a_missing_relative_or_unc_program_resolves_to_nothing() {
+	assert_eq!(resolve_program(""), None);
+	assert_eq!(resolve_program("bin\\cmd.exe"), None);
+	assert_eq!(resolve_program(r"\\server\share\cmd.exe"), None);
+	assert_eq!(resolve_program(r"\\.\pipe\cmd"), None);
+	assert_eq!(resolve_program(r"C:\no\such\poopterm-shell.exe"), None);
+}
+
+#[test]
+fn a_bare_name_is_found_on_path_as_an_absolute_path() {
+	let Some(found) = resolve_program("cmd.exe") else {
+		return; // a PATH without System32 is not a normal Windows setup
+	};
+	assert!(
+		found.starts_with(r"C:\") || found.starts_with(r"c:\"),
+		"{found}"
+	);
+	assert!(is_program(&found), "{found}");
+}
+
+#[test]
+fn the_cmd_fallback_is_absolute_when_windows_names_its_directory() {
+	let command = windows_cmd();
+	if let Some(root) = std::env::var_os("SystemRoot") {
+		let expected = std::path::PathBuf::from(root)
+			.join("System32")
+			.join("cmd.exe");
+		if expected.is_file() {
+			assert_eq!(command, expected.to_string_lossy());
+			return;
+		}
+	}
+	assert_eq!(command, "cmd.exe");
+}

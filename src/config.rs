@@ -424,11 +424,11 @@ fn windows_dir(
 	lookup: impl Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
 	let base = known()
-		.filter(|base| !base.as_os_str().is_empty())
+		.filter(|base| !base.as_os_str().is_empty() && base.is_absolute())
 		.or_else(|| {
 			lookup(variable)
 				.map(PathBuf::from)
-				.filter(|base| !base.as_os_str().is_empty())
+				.filter(|base| !base.as_os_str().is_empty() && base.is_absolute())
 		})?;
 	Some(base.join(leaf))
 }
@@ -699,13 +699,33 @@ mod tests {
 	}
 
 	#[test]
-	fn a_relative_environment_base_is_kept_as_given() {
-		// Only empty values are rejected; nothing resolves or drops the rest.
+	fn a_relative_environment_base_names_no_directory() {
+		// A relative base would put config and generated shell scripts in
+		// whatever directory the process happened to start in.
 		let none = || None;
 		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from("relative"));
+		assert_eq!(windows_dir("LOCALAPPDATA", "poopterm", none, env), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_relative_known_folder_names_no_directory() {
+		let known = || Some(PathBuf::from("relative"));
+		let env = |name: &str| (name == "LOCALAPPDATA").then(|| OsString::from(r"C:\Local"));
 		assert_eq!(
-			windows_dir("LOCALAPPDATA", "poopterm", none, env),
-			Some(PathBuf::from("relative").join("poopterm"))
+			windows_dir("LOCALAPPDATA", "poopterm", known, env),
+			Some(PathBuf::from(r"C:\Local\poopterm"))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn an_empty_or_relative_base_falls_through_to_the_next_absolute_one() {
+		let empty = || Some(PathBuf::new());
+		let env = |name: &str| (name == "APPDATA").then(|| OsString::from(r"C:\Roaming"));
+		assert_eq!(
+			windows_dir("APPDATA", "poopterm", empty, env),
+			Some(PathBuf::from(r"C:\Roaming\poopterm"))
 		);
 	}
 

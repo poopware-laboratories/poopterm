@@ -134,8 +134,31 @@ fn exit_of(code: u32) -> Exit {
 	}
 }
 
+/// Whether `text` contains a NUL, which would cut the command line or an
+/// environment entry short before the rest of it.
+fn contains_nul(text: &OsStr) -> bool {
+	text.encode_wide().any(|unit| unit == 0)
+}
+
+/// Refuses a command whose program, arguments or environment overrides would
+/// end an entry early: the pieces are NUL-separated in the block and line.
+fn validate(command: &Command) -> io::Result<()> {
+	let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
+	if contains_nul(&command.program) || command.args.iter().any(|arg| contains_nul(arg)) {
+		return Err(invalid());
+	}
+	if command.env.iter().any(|(name, value)| {
+		let units: Vec<u16> = name.encode_wide().collect();
+		units.is_empty() || units.contains(&(b'=' as u16)) || contains_nul(name) || contains_nul(value)
+	}) {
+		return Err(invalid());
+	}
+	Ok(())
+}
+
 /// Starts `command` on the pseudoconsole of `pair`.
 pub(crate) fn spawn(command: &Command, pair: &Pair) -> io::Result<Child> {
+	validate(command)?;
 	let mut line = Vec::new();
 	push_arg(&mut line, &command.program);
 	for arg in &command.args {
@@ -532,6 +555,63 @@ mod tests {
 	#[test]
 	fn an_empty_wide_string_is_only_its_terminator() {
 		assert_eq!(wide(OsStr::new("")).unwrap(), [0]);
+	}
+
+	#[test]
+	fn a_nul_in_the_program_arguments_or_environment_is_refused() {
+		let nul = OsString::from_wide(&[b'a' as u16, 0, b'b' as u16]);
+		assert!(
+			validate(&Command {
+				program: nul.clone(),
+				args: Vec::new(),
+				env: Vec::new(),
+				cwd: None,
+			})
+			.is_err()
+		);
+		assert!(
+			validate(&Command {
+				program: OsString::from("cmd.exe"),
+				args: vec![nul.clone()],
+				env: Vec::new(),
+				cwd: None,
+			})
+			.is_err()
+		);
+		assert!(
+			validate(&Command {
+				program: OsString::from("cmd.exe"),
+				args: Vec::new(),
+				env: vec![(nul.clone(), OsString::from("x"))],
+				cwd: None,
+			})
+			.is_err()
+		);
+		assert!(
+			validate(&Command {
+				program: OsString::from("cmd.exe"),
+				args: Vec::new(),
+				env: vec![(OsString::from("X"), nul)],
+				cwd: None,
+			})
+			.is_err()
+		);
+	}
+
+	#[test]
+	fn an_empty_or_equals_bearing_environment_name_is_refused() {
+		for name in ["", "A=B", "=C:"] {
+			let command = Command::new("cmd.exe").env(name, "value");
+			assert!(validate(&command).is_err(), "{name:?}");
+		}
+	}
+
+	#[test]
+	fn an_ordinary_program_arguments_and_environment_validate() {
+		let command = Command::new("cmd.exe")
+			.arg("/d")
+			.env("POOPTERM_TEST", "kept");
+		assert!(validate(&command).is_ok());
 	}
 
 	#[test]

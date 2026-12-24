@@ -42,10 +42,25 @@ unsafe extern "system" {
 
 const CF_UNICODETEXT: u32 = 13;
 const GMEM_MOVEABLE: u32 = 0x0002;
+/// A clipboard text larger than this is refused instead of allocating it:
+/// another program owns the block, and the size is not trusted.
+const MAX_CLIPBOARD_BYTES: usize = 64 << 20;
 
 pub(super) fn write(text: &str) -> io::Result<()> {
+	// Check the upper bound before allocating the UTF-16 copy.
+	if text
+		.len()
+		.saturating_mul(std::mem::size_of::<u16>())
+		.saturating_add(std::mem::size_of::<u16>())
+		> MAX_CLIPBOARD_BYTES
+	{
+		return Err(too_large());
+	}
 	let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
 	let bytes = units.len() * std::mem::size_of::<u16>();
+	if bytes > MAX_CLIPBOARD_BYTES {
+		return Err(too_large());
+	}
 	// SAFETY: opens the clipboard for this thread; takes no memory.
 	if unsafe { OpenClipboard(ptr::null_mut()) } == 0 {
 		return Err(io::Error::last_os_error());
@@ -115,13 +130,33 @@ fn read_open() -> io::Result<String> {
 	// Another program's block is not guaranteed to be NUL-terminated inside
 	// its allocation, so the scan is bounded by the block's own size.
 	// SAFETY: asks the size of the locked clipboard block we hold.
-	let capacity = unsafe { GlobalSize(memory) / std::mem::size_of::<u16>() };
+	let capacity = match clipboard_units(unsafe { GlobalSize(memory) }) {
+		Ok(capacity) => capacity,
+		Err(error) => {
+			// SAFETY: unlocks the clipboard block; it is the clipboard's memory.
+			unsafe { GlobalUnlock(memory) };
+			return Err(error);
+		}
+	};
 	// SAFETY: `capacity` UTF-16 units are inside the locked block.
 	let slice = unsafe { std::slice::from_raw_parts(source.cast::<u16>(), capacity) };
 	let text = String::from_utf16_lossy(&slice[..bounded_len(slice)]);
 	// SAFETY: unlocks the clipboard block; it is the clipboard's memory.
 	unsafe { GlobalUnlock(memory) };
 	Ok(text)
+}
+
+/// The number of UTF-16 units in a clipboard block of `bytes` bytes, or an
+/// error when it is larger than [`MAX_CLIPBOARD_BYTES`].
+fn clipboard_units(bytes: usize) -> io::Result<usize> {
+	if bytes > MAX_CLIPBOARD_BYTES {
+		return Err(too_large());
+	}
+	Ok(bytes / std::mem::size_of::<u16>())
+}
+
+fn too_large() -> io::Error {
+	io::Error::other("clipboard text is too large")
 }
 
 /// The text in a clipboard block: up to its NUL terminator, never past
@@ -137,6 +172,10 @@ fn bounded_len(units: &[u16]) -> usize {
 /// never through `cmd.exe`, whose parser would read `&`, `|`, `%VAR%` and
 /// friends in a link target a program printed.
 pub(super) fn open_external(target: &str) -> io::Result<()> {
+	// `wide` would end the string at the NUL, opening a different target.
+	if target.contains('\0') {
+		return Err(io::Error::from(io::ErrorKind::InvalidInput));
+	}
 	let verb = wide("open");
 	let file = wide(target);
 	// SAFETY: both strings are NUL-terminated UTF-16 owned by this call;
@@ -493,6 +532,32 @@ mod tests {
 			assert_eq!(with_retries(read).as_deref(), Some(""));
 		}
 		restore(&previous);
+	}
+
+	#[test]
+	fn a_target_with_an_embedded_nul_is_refused() {
+		let error = open_external("https://example.com/\0evil").unwrap_err();
+		assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+	}
+
+	#[test]
+	fn a_clipboard_block_is_bounded_before_it_is_read() {
+		assert_eq!(clipboard_units(0).unwrap(), 0);
+		assert_eq!(clipboard_units(2).unwrap(), 1);
+		assert_eq!(clipboard_units(3).unwrap(), 1, "a partial unit is ignored");
+		assert_eq!(
+			clipboard_units(MAX_CLIPBOARD_BYTES).unwrap(),
+			MAX_CLIPBOARD_BYTES / 2
+		);
+		let error = clipboard_units(MAX_CLIPBOARD_BYTES + 2).unwrap_err();
+		assert!(error.to_string().contains("too large"), "{error}");
+	}
+
+	#[test]
+	fn a_text_too_large_to_copy_is_refused_before_the_clipboard_is_opened() {
+		let text = "x".repeat(MAX_CLIPBOARD_BYTES / 2 + 1);
+		let error = write(&text).unwrap_err();
+		assert!(error.to_string().contains("too large"), "{error}");
 	}
 
 	#[test]

@@ -137,3 +137,20 @@ fn an_empty_library_name_is_an_error() {
 	};
 	assert!(!message.is_empty(), "the error says why");
 }
+
+#[test]
+fn the_system_search_opens_a_system_library() {
+	let kernel = Library::open_system(KERNEL32).unwrap();
+	assert!(kernel.symbol(c"GetProcAddress").is_some());
+}
+
+#[test]
+fn the_system_search_reports_a_missing_library() {
+	let Err(message) = Library::open_system(c"poopterm-no-such-system-library.dll") else {
+		panic!("opened a library that does not exist");
+	};
+	assert!(
+		message.contains("poopterm-no-such-system-library"),
+		"{message}"
+	);
+}
