@@ -305,12 +305,18 @@ pub(crate) fn system_fonts() -> db::Cache {
 /// each only when its base directory is known and not empty (an empty
 /// variable would otherwise become a relative root).
 fn windows_font_roots(windir: Option<OsString>, local_app_data: Option<OsString>) -> Vec<PathBuf> {
+	let absolute = |dir: Option<OsString>| {
+		dir
+			.filter(|dir| !dir.is_empty())
+			.map(PathBuf::from)
+			.filter(|dir| dir.is_absolute())
+	};
 	let mut roots = Vec::new();
-	if let Some(windir) = windir.filter(|dir| !dir.is_empty()) {
-		roots.push(PathBuf::from(windir).join("Fonts"));
+	if let Some(windir) = absolute(windir) {
+		roots.push(windir.join("Fonts"));
 	}
-	if let Some(local) = local_app_data.filter(|dir| !dir.is_empty()) {
-		roots.push(PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
+	if let Some(local) = absolute(local_app_data) {
+		roots.push(local.join("Microsoft\\Windows\\Fonts"));
 	}
 	roots
 }
@@ -541,13 +547,48 @@ mod tests {
 
 	#[cfg(windows)]
 	#[test]
-	fn relative_font_directories_are_kept_as_given() {
-		// Only empty values are dropped; nothing resolves or rejects the rest.
+	fn relative_font_directories_are_dropped() {
+		// Scanning a relative directory would read fonts from wherever the
+		// process happened to start, so only absolute roots count.
+		assert!(windows_font_roots(Some("win".into()), Some("local".into())).is_empty());
 		assert_eq!(
-			windows_font_roots(Some("win".into()), Some("local".into())),
+			windows_font_roots(Some(r"C:\Windows".into()), Some("local".into())),
+			[PathBuf::from(r"C:\Windows\Fonts")]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_relative_system_font_root_is_dropped() {
+		assert!(windows_font_roots(Some("relative".into()), None).is_empty());
+		assert!(windows_font_roots(None, Some("relative".into())).is_empty());
+		assert_eq!(
+			windows_font_roots(Some("relative".into()), Some(r"C:\Local".into())),
+			[PathBuf::from(r"C:\Local\Microsoft\Windows\Fonts")]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn each_windows_font_root_is_optional_on_its_own() {
+		assert_eq!(
+			windows_font_roots(Some(r"C:\Windows".into()), None),
+			[PathBuf::from(r"C:\Windows\Fonts")]
+		);
+		assert_eq!(
+			windows_font_roots(None, Some(r"C:\Local".into())),
+			[PathBuf::from(r"C:\Local\Microsoft\Windows\Fonts")]
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn absolute_font_roots_keep_their_drive_and_order() {
+		assert_eq!(
+			windows_font_roots(Some(r"D:\Windows".into()), Some(r"E:\Local".into())),
 			[
-				PathBuf::from(r"win\Fonts"),
-				PathBuf::from(r"local\Microsoft\Windows\Fonts"),
+				PathBuf::from(r"D:\Windows\Fonts"),
+				PathBuf::from(r"E:\Local\Microsoft\Windows\Fonts"),
 			]
 		);
 	}

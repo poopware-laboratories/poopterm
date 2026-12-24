@@ -11,7 +11,9 @@ use std::{
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
+	#[cfg(test)]
 	fn LoadLibraryW(name: *const u16) -> *mut c_void;
+	fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
 	fn GetProcAddress(module: *mut c_void, name: *const i8) -> *mut c_void;
 	fn FreeLibrary(module: *mut c_void) -> i32;
 	fn GetLastError() -> u32;
@@ -32,19 +34,30 @@ pub(crate) struct Library(NonNull<c_void>);
 
 impl Library {
 	/// The library `name`, or why the Windows loader could not open it.
+	#[cfg(test)]
 	pub(crate) fn open(name: &CStr) -> Result<Self, String> {
-		let wide = wide(name);
-		let mut wide = wide.into_iter();
-		let first = wide.next().unwrap_or(0);
-		let mut buffer: Vec<u16> = Vec::with_capacity(wide.len() + 2);
-		buffer.push(first);
-		buffer.extend(wide);
-		buffer.push(0);
+		let buffer = wide_name(name);
 		// SAFETY: `buffer` is a NUL-terminated UTF-16 name that outlives the
 		// call. Opening runs the library's initializers, which for these
 		// libraries is what loading them is for. Binding every symbol is
 		// left to callers, as on Unix.
 		let handle = unsafe { LoadLibraryW(buffer.as_ptr()) };
+		NonNull::new(handle)
+			.map(Self)
+			.ok_or_else(|| last_error(name))
+	}
+
+	/// Open a library from the system directory only. The Vulkan loader is
+	/// installed there; opening it by name would otherwise search the
+	/// application and current directories, where a planted `vulkan-1.dll`
+	/// could be loaded instead.
+	pub(crate) fn open_system(name: &CStr) -> Result<Self, String> {
+		/// `LOAD_LIBRARY_SEARCH_SYSTEM32`.
+		const SYSTEM32: u32 = 0x0000_0800;
+		let buffer = wide_name(name);
+		// SAFETY: `buffer` is NUL-terminated UTF-16 and outlives the call;
+		// the flags restrict the search to the system directory.
+		let handle = unsafe { LoadLibraryExW(buffer.as_ptr(), std::ptr::null_mut(), SYSTEM32) };
 		NonNull::new(handle)
 			.map(Self)
 			.ok_or_else(|| last_error(name))
@@ -71,6 +84,13 @@ fn wide(name: &CStr) -> Vec<u16> {
 	OsString::from(name.to_string_lossy().into_owned())
 		.encode_wide()
 		.collect()
+}
+
+/// The `name` as NUL-terminated UTF-16 units.
+fn wide_name(name: &CStr) -> Vec<u16> {
+	let mut name = wide(name);
+	name.push(0);
+	name
 }
 
 /// Why the last `LoadLibraryW` on this thread failed, naming `name`.

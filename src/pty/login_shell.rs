@@ -40,30 +40,81 @@ pub(super) fn choose_windows(
 	[env, powershell, comspec]
 		.into_iter()
 		.flatten()
-		.find(|path| usable(path))
+		// A bare or relative name would be found in the current directory
+		// by CreateProcessW. Resolve those before choosing instead.
+		.find(|path| local_absolute(std::path::Path::new(path)) && usable(path))
 		.unwrap_or("cmd.exe")
 		.to_string()
 }
 
-/// Where PowerShell is: `powershell.exe` on `PATH`, else its standard home
-/// under `%SystemRoot%`.
+/// An absolute, local path, or `None`. UNC and device paths are refused:
+/// checking whether one is a file can make Windows contact a server or open
+/// a device.
+#[cfg(windows)]
+fn local_absolute(path: &std::path::Path) -> bool {
+	path.is_absolute() && !crate::shell_integration::is_unc_or_device_path(&path.to_string_lossy())
+}
+
+/// Resolve a configured program to an absolute path. A bare name is looked
+/// up only in the absolute entries of `PATH`, never in the current directory;
+/// a relative path with a separator is not a shell at all.
+#[cfg(windows)]
+fn resolve_program(path: &str) -> Option<String> {
+	let path = std::path::Path::new(path);
+	if !local_absolute(path) && path.components().count() != 1 {
+		return None;
+	}
+	if path.is_absolute() {
+		return local_absolute(path)
+			.then(|| path.is_file())
+			.filter(|exists| *exists)
+			.map(|_| path.to_string_lossy().into_owned());
+	}
+	let paths = std::env::var_os("PATH")?;
+	std::env::split_paths(&paths)
+		.filter(|dir| local_absolute(dir))
+		.map(|dir| dir.join(path))
+		.find(|candidate| candidate.is_file())
+		.map(|candidate| candidate.to_string_lossy().into_owned())
+}
+
+/// The system's `cmd.exe`, so a fallback never searches the current directory.
+#[cfg(windows)]
+fn windows_cmd() -> String {
+	if let Some(root) = std::env::var_os("SystemRoot")
+		.map(std::path::PathBuf::from)
+		.filter(|root| local_absolute(root))
+	{
+		let candidate = root.join("System32").join("cmd.exe");
+		if candidate.is_file() {
+			return candidate.to_string_lossy().into_owned();
+		}
+	}
+	"cmd.exe".to_owned()
+}
+
+/// Where PowerShell is: its standard home under `%SystemRoot%`, else
+/// `powershell.exe` in an absolute `PATH` entry.
 #[cfg(windows)]
 fn powershell() -> Option<String> {
-	let on_path = std::env::var_os("PATH").and_then(|paths| {
-		std::env::split_paths(&paths)
-			.map(|dir| dir.join("powershell.exe"))
-			.find(|candidate| candidate.is_file())
-	});
-	on_path
+	let system = std::env::var_os("SystemRoot")
+		.map(std::path::PathBuf::from)
+		.filter(|root| local_absolute(root))
+		.map(|root| {
+			root
+				.join("System32")
+				.join("WindowsPowerShell")
+				.join("v1.0")
+				.join("powershell.exe")
+		})
+		.filter(|candidate| candidate.is_file());
+	system
 		.or_else(|| {
-			std::env::var_os("SystemRoot").and_then(|root| {
-				let candidate = std::path::PathBuf::from(root)
-					.join("System32")
-					.join("WindowsPowerShell")
-					.join("v1.0")
-					.join("powershell.exe");
-				candidate.is_file().then_some(candidate)
-			})
+			let paths = std::env::var_os("PATH")?;
+			std::env::split_paths(&paths)
+				.filter(|dir| local_absolute(dir))
+				.map(|dir| dir.join("powershell.exe"))
+				.find(|candidate| candidate.is_file())
 		})
 		.map(|path| path.to_string_lossy().into_owned())
 }
@@ -71,14 +122,25 @@ fn powershell() -> Option<String> {
 /// The shell for a new tab.
 #[cfg(windows)]
 pub(crate) fn login_shell() -> String {
-	let env = std::env::var("SHELL").ok();
-	let comspec = std::env::var("COMSPEC").ok();
-	choose_windows(
+	let env = std::env::var("SHELL")
+		.ok()
+		.as_deref()
+		.and_then(resolve_program);
+	let comspec = std::env::var("COMSPEC")
+		.ok()
+		.as_deref()
+		.and_then(resolve_program);
+	let chosen = choose_windows(
 		env.as_deref(),
 		powershell().as_deref(),
 		comspec.as_deref(),
 		is_program,
-	)
+	);
+	if chosen == "cmd.exe" {
+		windows_cmd()
+	} else {
+		chosen
+	}
 }
 
 /// The shell for a new tab.

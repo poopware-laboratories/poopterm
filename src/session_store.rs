@@ -104,13 +104,14 @@ fn windows_home(
 	if let Some(home) = profile
 		.filter(|profile| !profile.is_empty())
 		.map(PathBuf::from)
+		.filter(|home| home.is_absolute())
 	{
 		return Some(home);
 	}
 	let (drive, path) = (drive?, path?);
 	let mut home = PathBuf::from(drive);
 	home.push(path);
-	Some(home)
+	home.is_absolute().then_some(home)
 }
 
 pub(crate) fn restored_session_dirs() -> Vec<PathBuf> {
@@ -119,7 +120,7 @@ pub(crate) fn restored_session_dirs() -> Vec<PathBuf> {
 	}
 	let dirs: Vec<_> = read_session_dirs()
 		.into_iter()
-		.map(|dir| if dir.is_dir() { dir } else { default_cwd() })
+		.map(|dir| restored_dir(dir).unwrap_or_else(default_cwd))
 		.collect();
 	if dirs.is_empty() {
 		vec![default_cwd()]
@@ -128,9 +129,37 @@ pub(crate) fn restored_session_dirs() -> Vec<PathBuf> {
 	}
 }
 
+/// A saved directory that is safe to open: not a UNC share or device, and
+/// still a directory. The guard comes first, so checking a saved network
+/// path cannot make Windows contact its server.
+fn restored_dir(dir: PathBuf) -> Option<PathBuf> {
+	if crate::shell_integration::is_unc_or_device_path(&dir.to_string_lossy()) {
+		return None;
+	}
+	dir.is_dir().then_some(dir)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_saved_network_or_device_directory_is_never_checked() {
+		assert_eq!(restored_dir(PathBuf::from("//server/share")), None);
+		assert_eq!(restored_dir(PathBuf::from(r"\\server\share")), None);
+	}
+
+	#[test]
+	fn a_saved_directory_that_still_exists_is_restored() {
+		let dir = env::temp_dir();
+		assert_eq!(restored_dir(dir.clone()), Some(dir));
+	}
+
+	#[test]
+	fn a_saved_directory_that_is_gone_is_not_restored() {
+		let missing = env::temp_dir().join("poopterm-session-does-not-exist");
+		assert_eq!(restored_dir(missing), None);
+	}
 
 	#[test]
 	fn session_paths_preserve_punctuation() {
@@ -308,6 +337,51 @@ mod tests {
 		assert_eq!(read.last(), Some(&PathBuf::from("/tab11")));
 	}
 
+	#[test]
+	fn restored_dirs_refuse_every_device_and_share_spelling() {
+		for path in [
+			r"\\server\share",
+			"//server/share",
+			r"\\?\C:\dir",
+			r"\\.\pipe\poopterm",
+			"file://server/share",
+		] {
+			assert_eq!(restored_dir(PathBuf::from(path)), None, "{path}");
+		}
+	}
+
+	#[test]
+	fn restored_dirs_accept_a_directory_that_exists() {
+		let dir = env::temp_dir();
+		assert_eq!(restored_dir(dir.clone()), Some(dir));
+	}
+
+	#[test]
+	fn restored_dirs_refuse_a_missing_directory() {
+		let missing = env::temp_dir().join("poopterm-no-such-restored-dir");
+		assert_eq!(restored_dir(missing), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_home_refuses_a_relative_profile_before_the_drive() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		assert_eq!(
+			windows_home(os("relative"), os("D:"), os(r"\Users\me")),
+			Some(PathBuf::from(r"D:\Users\me"))
+		);
+		assert_eq!(windows_home(os(r".\me"), None, None), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_home_needs_both_halves_of_the_fallback() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		assert_eq!(windows_home(None, os("D:"), None), None);
+		assert_eq!(windows_home(None, None, os(r"\Users\me")), None);
+		assert_eq!(windows_home(None, os("D:"), os("relative")), None);
+	}
+
 	#[cfg(windows)]
 	#[test]
 	fn the_windows_home_prefers_the_profile() {
@@ -326,6 +400,21 @@ mod tests {
 		assert_eq!(windows_home(None, os("D:"), None), None);
 		assert_eq!(windows_home(None, None, os(r"\other")), None);
 		assert_eq!(windows_home(None, None, None), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_relative_profile_or_drive_is_not_a_home() {
+		let os = |text: &str| Some(std::ffi::OsString::from(text));
+		// A relative profile would make the shell start wherever the
+		// process happened to be, so it falls through to the absolute drive.
+		assert_eq!(
+			windows_home(os("relative"), os("D:"), os(r"\other")),
+			Some(PathBuf::from(r"D:\other"))
+		);
+		// A relative drive and path are no home at all.
+		assert_eq!(windows_home(None, os("relative"), os(r"\other")), None);
+		assert_eq!(windows_home(os(""), os("relative"), os(r"\other")), None);
 	}
 
 	#[cfg(windows)]

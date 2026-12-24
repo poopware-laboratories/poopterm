@@ -134,8 +134,31 @@ fn exit_of(code: u32) -> Exit {
 	}
 }
 
+/// Whether `text` contains a NUL, which would cut the command line or an
+/// environment entry short before the rest of it.
+fn contains_nul(text: &OsStr) -> bool {
+	text.encode_wide().any(|unit| unit == 0)
+}
+
+/// Refuses a command whose program, arguments or environment overrides would
+/// end an entry early: the pieces are NUL-separated in the block and line.
+fn validate(command: &Command) -> io::Result<()> {
+	let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
+	if contains_nul(&command.program) || command.args.iter().any(|arg| contains_nul(arg)) {
+		return Err(invalid());
+	}
+	if command.env.iter().any(|(name, value)| {
+		let units: Vec<u16> = name.encode_wide().collect();
+		units.is_empty() || units.contains(&(b'=' as u16)) || contains_nul(name) || contains_nul(value)
+	}) {
+		return Err(invalid());
+	}
+	Ok(())
+}
+
 /// Starts `command` on the pseudoconsole of `pair`.
 pub(crate) fn spawn(command: &Command, pair: &Pair) -> io::Result<Child> {
+	validate(command)?;
 	let mut line = Vec::new();
 	push_arg(&mut line, &command.program);
 	for arg in &command.args {
@@ -535,6 +558,63 @@ mod tests {
 	}
 
 	#[test]
+	fn a_nul_in_the_program_arguments_or_environment_is_refused() {
+		let nul = OsString::from_wide(&[b'a' as u16, 0, b'b' as u16]);
+		assert!(
+			validate(&Command {
+				program: nul.clone(),
+				args: Vec::new(),
+				env: Vec::new(),
+				cwd: None,
+			})
+			.is_err()
+		);
+		assert!(
+			validate(&Command {
+				program: OsString::from("cmd.exe"),
+				args: vec![nul.clone()],
+				env: Vec::new(),
+				cwd: None,
+			})
+			.is_err()
+		);
+		assert!(
+			validate(&Command {
+				program: OsString::from("cmd.exe"),
+				args: Vec::new(),
+				env: vec![(nul.clone(), OsString::from("x"))],
+				cwd: None,
+			})
+			.is_err()
+		);
+		assert!(
+			validate(&Command {
+				program: OsString::from("cmd.exe"),
+				args: Vec::new(),
+				env: vec![(OsString::from("X"), nul)],
+				cwd: None,
+			})
+			.is_err()
+		);
+	}
+
+	#[test]
+	fn an_empty_or_equals_bearing_environment_name_is_refused() {
+		for name in ["", "A=B", "=C:"] {
+			let command = Command::new("cmd.exe").env(name, "value");
+			assert!(validate(&command).is_err(), "{name:?}");
+		}
+	}
+
+	#[test]
+	fn an_ordinary_program_arguments_and_environment_validate() {
+		let command = Command::new("cmd.exe")
+			.arg("/d")
+			.env("POOPTERM_TEST", "kept");
+		assert!(validate(&command).is_ok());
+	}
+
+	#[test]
 	fn a_nul_is_refused_at_any_position_as_invalid_input() {
 		let leading = OsString::from_wide(&[0, b'a' as u16]);
 		assert_eq!(
@@ -929,5 +1009,97 @@ mod tests {
 		assert_eq!(exit_of(0xC000_0004), Exit::Signal(6));
 		assert_eq!(exit_of(0xC000_0096), Exit::Signal(4));
 		assert_eq!(exit_of(0xC000_00FE), Exit::Signal(6));
+	}
+}
+
+#[cfg(test)]
+mod hardening_tests {
+	use super::*;
+	use std::os::windows::ffi::OsStringExt;
+
+	fn os(text: &[u16]) -> OsString {
+		OsString::from_wide(text)
+	}
+
+	fn command(program: &str) -> Command {
+		Command::new(program)
+	}
+
+	#[test]
+	fn an_empty_or_nul_program_is_refused() {
+		assert!(
+			validate(&command("")).is_ok(),
+			"CreateProcessW names the error"
+		);
+		assert!(
+			validate(&Command {
+				program: os(&[b'a' as u16, 0, b'b' as u16]),
+				args: Vec::new(),
+				env: Vec::new(),
+				cwd: None,
+			})
+			.is_err()
+		);
+	}
+
+	#[test]
+	fn every_argument_is_checked_not_only_the_first() {
+		let mut command = command("cmd.exe");
+		command = command.arg("first");
+		command = command.arg("second\0hidden");
+		assert!(validate(&command).is_err());
+	}
+
+	#[test]
+	fn an_environment_name_with_an_equals_is_not_an_override() {
+		for name in ["A=B", "=", "=C:"] {
+			assert!(
+				validate(&command("cmd.exe").env(name, "x")).is_err(),
+				"{name:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn an_environment_value_with_a_nul_is_refused() {
+		assert!(validate(&command("cmd.exe").env("X", "a\0b")).is_err());
+		assert!(validate(&command("cmd.exe").env("X", "a")).is_ok());
+	}
+
+	#[test]
+	fn contains_nul_only_finds_u16_zero() {
+		assert!(!contains_nul(&OsString::from("")));
+		assert!(!contains_nul(&OsString::from("poopterm")));
+		assert!(!contains_nul(&OsString::from("é")));
+		assert!(contains_nul(&os(&[b'a' as u16, 0])));
+	}
+
+	#[test]
+	fn validation_checks_program_and_all_arguments_before_any_wide_build() {
+		let mut command = command("cmd.exe");
+		for index in 0..32 {
+			command = command.arg(format!("arg-{index}"));
+		}
+		assert!(validate(&command).is_ok());
+		command = command.arg("nul\0tail");
+		assert!(validate(&command).is_err());
+	}
+
+	#[test]
+	fn environment_overrides_are_checked_under_their_names() {
+		let mut command = command("cmd.exe");
+		for index in 0..32 {
+			command = command.env(format!("POOPTERM_{index}"), "value");
+		}
+		assert!(validate(&command).is_ok());
+		command = command.env("POOPTERM_BAD\0NAME", "value");
+		assert!(validate(&command).is_err());
+	}
+
+	#[test]
+	fn a_relative_program_is_still_quoted_as_one_argument() {
+		let mut line = Vec::new();
+		push_arg(&mut line, OsStr::new(r".\cmd.exe"));
+		assert_eq!(String::from_utf16(&line).unwrap().trim_end(), r".\cmd.exe");
 	}
 }

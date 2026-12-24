@@ -65,6 +65,34 @@ const LAUNCHABLE: &[&str] = &[
 	"vbs",
 	"wsf",
 	"wsh",
+	// Interpreters whose file associations run the file, not a viewer.
+	"py",
+	"pyc",
+	"pyd",
+	"pyo",
+	"pyw",
+	"pl",
+	"pm",
+	"rb",
+	"rbw",
+	"php",
+	"phtml",
+	"lua",
+	"luac",
+	"tcl",
+	"tk",
+	"psd1",
+	"msp",
+	"msix",
+	"msixbundle",
+	"appx",
+	"appxbundle",
+	"scf",
+	"sct",
+	"shb",
+	"shs",
+	"website",
+	"diagcab",
 ];
 
 /// Decides what a modifier-click on `target` (a hyperlink URI or a word
@@ -121,7 +149,7 @@ fn safe_to_open(path: &Path) -> bool {
 	if metadata.is_dir() {
 		return !has_launchable_extension(path);
 	}
-	metadata.is_file() && !has_launchable_extension(path) && !is_executable(&metadata)
+	metadata.is_file() && !has_launchable_extension(path) && !is_executable(path, &metadata)
 }
 
 fn has_launchable_extension(path: &Path) -> bool {
@@ -152,14 +180,57 @@ fn pathext_contains(pathext: &str, ext: &str) -> bool {
 }
 
 #[cfg(unix)]
-fn is_executable(metadata: &std::fs::Metadata) -> bool {
+fn is_executable(_: &Path, metadata: &std::fs::Metadata) -> bool {
 	use std::os::unix::fs::PermissionsExt;
 	metadata.permissions().mode() & 0o111 != 0
 }
 
-#[cfg(not(unix))]
-fn is_executable(_: &std::fs::Metadata) -> bool {
+/// Windows has no executable mode bit, and a PE image may be named anything:
+/// read its DOS and PE headers rather than trusting the extension alone.
+#[cfg(windows)]
+fn is_executable(path: &Path, _: &std::fs::Metadata) -> bool {
+	use std::io::{Read, Seek, SeekFrom};
+
+	let Ok(mut file) = std::fs::File::open(path) else {
+		return false;
+	};
+	let mut dos = [0u8; 64];
+	if file.read_exact(&mut dos).is_err() {
+		return false;
+	}
+	let Some(offset) = pe_offset(&dos) else {
+		return false;
+	};
+	if file.seek(SeekFrom::Start(offset)).is_err() {
+		return false;
+	}
+	let mut signature = [0u8; 4];
+	if file.read_exact(&mut signature).is_err() {
+		return false;
+	}
+	pe_signature(&signature)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn is_executable(_: &Path, _: &std::fs::Metadata) -> bool {
 	false
+}
+
+/// Whether `signature` is the PE header magic.
+#[cfg(any(windows, test))]
+fn pe_signature(signature: &[u8; 4]) -> bool {
+	signature == b"PE\0\0"
+}
+
+/// The offset of a PE signature in a DOS header, when `dos` starts with `MZ`.
+#[cfg(any(windows, test))]
+fn pe_offset(dos: &[u8]) -> Option<u64> {
+	if dos.len() < 64 || dos[..2] != *b"MZ" {
+		return None;
+	}
+	Some(u64::from(u32::from_le_bytes([
+		dos[0x3c], dos[0x3d], dos[0x3e], dos[0x3f],
+	])))
 }
 
 #[cfg(test)]
@@ -262,6 +333,88 @@ mod tests {
 		let uri = format!("file://{}", path.display());
 		assert_eq!(
 			link_action(&uri),
+			Some(LinkAction::CopyPath(path.display().to_string()))
+		);
+	}
+
+	#[test]
+	fn windows_script_and_package_associations_are_copied() {
+		let guard = TempDir(temp_dir("launchwin-more"));
+		let dir = guard.0.clone();
+		for ext in [
+			"py",
+			"pyc",
+			"pyd",
+			"pyo",
+			"pyw",
+			"pl",
+			"pm",
+			"rb",
+			"rbw",
+			"php",
+			"phtml",
+			"lua",
+			"luac",
+			"tcl",
+			"tk",
+			"psd1",
+			"msp",
+			"msix",
+			"msixbundle",
+			"appx",
+			"appxbundle",
+			"scf",
+			"sct",
+			"shb",
+			"shs",
+			"website",
+			"diagcab",
+		] {
+			let path = dir.join(format!("evil.{ext}"));
+			fs::write(&path, "x").unwrap();
+			let uri = format!("file://{}", path.display());
+			assert_eq!(
+				link_action(&uri),
+				Some(LinkAction::CopyPath(path.display().to_string())),
+				"{ext}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_pe_signature_is_found_only_at_the_dos_offset() {
+		let mut dos = [0u8; 64];
+		dos[..2].copy_from_slice(b"MZ");
+		dos[0x3c..0x40].copy_from_slice(&128u32.to_le_bytes());
+		assert_eq!(pe_offset(&dos), Some(128));
+		assert_eq!(pe_offset(&[0u8; 64]), None);
+		assert_eq!(pe_offset(&dos[..63]), None);
+	}
+
+	#[test]
+	fn a_pe_header_is_not_just_the_letters_at_the_start() {
+		let dos = |offset: u32| {
+			let mut bytes = [0u8; 64];
+			bytes[..2].copy_from_slice(b"MZ");
+			bytes[0x3c..0x40].copy_from_slice(&offset.to_le_bytes());
+			bytes
+		};
+		assert_eq!(pe_offset(&dos(0)), Some(0));
+		assert_eq!(pe_offset(&dos(u32::MAX)), Some(u64::from(u32::MAX)));
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_pe_image_named_like_a_text_file_is_copied_not_opened() {
+		let guard = TempDir(temp_dir("pe"));
+		let path = guard.0.join("notes.txt");
+		let mut image = vec![0u8; 64];
+		image[..2].copy_from_slice(b"MZ");
+		image[0x3c..0x40].copy_from_slice(&64u32.to_le_bytes());
+		image.extend_from_slice(b"PE\0\0");
+		fs::write(&path, image).unwrap();
+		assert_eq!(
+			link_action(&format!("file://{}", path.display())),
 			Some(LinkAction::CopyPath(path.display().to_string()))
 		);
 	}
@@ -623,6 +776,70 @@ mod tests {
 				"{target}"
 			);
 		}
+	}
+
+	#[test]
+	fn only_the_pe_magic_counts_as_the_signature() {
+		assert!(pe_signature(b"PE\0\0"));
+		assert!(!pe_signature(b"PE\0\x01"));
+		assert!(!pe_signature(b"MZ\0\0"));
+		assert!(!pe_signature(b"PE  "));
+	}
+
+	#[test]
+	fn a_dos_header_needs_mz_and_the_full_four_bytes_of_offset() {
+		let mut dos = [0u8; 64];
+		dos[..2].copy_from_slice(b"MZ");
+		dos[0x3c..0x40].copy_from_slice(&0x1234u32.to_le_bytes());
+		assert_eq!(pe_offset(&dos), Some(0x1234));
+		assert_eq!(&dos[0x3c..0x40], &[0x34, 0x12, 0, 0]);
+		for short in 0..64 {
+			assert_eq!(pe_offset(&dos[..short]), None, "{short}");
+		}
+	}
+
+	#[test]
+	fn a_pe_offset_can_point_anywhere_in_the_file() {
+		let dos = |offset: u32| {
+			let mut bytes = [0u8; 64];
+			bytes[..2].copy_from_slice(b"MZ");
+			bytes[0x3c..0x40].copy_from_slice(&offset.to_le_bytes());
+			bytes
+		};
+		for offset in [0, 64, 4096, u32::MAX] {
+			assert_eq!(pe_offset(&dos(offset)), Some(u64::from(offset)), "{offset}");
+		}
+	}
+
+	#[test]
+	fn a_new_windows_package_is_copied_too() {
+		let guard = TempDir(temp_dir("packages"));
+		let dir = guard.0.clone();
+		for ext in ["msixbundle", "appxbundle", "msp", "diagcab", "scf", "shs"] {
+			let path = dir.join(format!("update.{ext}"));
+			fs::write(&path, "x").unwrap();
+			assert_eq!(
+				link_action(&format!("file://{}", path.display())),
+				Some(LinkAction::CopyPath(path.display().to_string())),
+				"{ext}"
+			);
+		}
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_mz_file_without_the_pe_magic_is_not_treated_as_an_executable() {
+		let guard = TempDir(temp_dir("mz-not-pe"));
+		let path = guard.0.join("notes.txt");
+		let mut image = vec![0u8; 128];
+		image[..2].copy_from_slice(b"MZ");
+		image[0x3c..0x40].copy_from_slice(&64u32.to_le_bytes());
+		image[64..68].copy_from_slice(b"MZ\0\0");
+		fs::write(&path, image).unwrap();
+		assert_eq!(
+			link_action(&format!("file://{}", path.display())),
+			Some(LinkAction::OpenPath(path.canonicalize().unwrap()))
+		);
 	}
 
 	#[test]
