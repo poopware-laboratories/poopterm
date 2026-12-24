@@ -27,6 +27,10 @@ if [[ ${1:-} == --inside ]]; then
 	rustup toolchain install --profile minimal
 	if [[ ${2:-release} == dist ]]; then
 		rustup component add llvm-tools
+		# An X server, what Poopterm opens a window with, and Mesa's software
+		# GPU: training uses the terminal in a real window.
+		apt-get install -qy --no-install-recommends xvfb libxtst6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 \
+			libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers
 		# Without BOLT, dist ships the PGO build and warns; on arm64 it never
 		# uses BOLT, and says why.
 		if [[ $(uname -m) == x86_64 ]] && bash scripts/fetch-bolt.sh target/bolt-tools; then

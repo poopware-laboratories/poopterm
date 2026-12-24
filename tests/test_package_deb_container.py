@@ -41,6 +41,14 @@ esac
         log = self.root / 'docker.log'
         return log.read_text().splitlines() if log.exists() else []
 
+    def test_only_the_trained_build_installs_what_a_window_needs(self):
+        script = (SOURCE / 'scripts/package-deb-container.sh').read_text()
+        before, trained = script.split('if [[ ${2:-release} == dist ]]; then', 1)
+        trained, plain = trained.split('\n\telse\n', 1)
+        for package in ['xvfb', 'libxtst6', 'mesa-vulkan-drivers', 'libxkbcommon-x11-0']:
+            self.assertRegex(trained.split('scripts/pgo.py dist')[0], rf'[\s]{package}\b')
+            self.assertNotIn(package, before + plain)
+
     def test_it_builds_on_the_old_glibc_then_tries_the_package_on_debian_13(self):
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -164,12 +164,26 @@ make pgo-clean-all   # forget the PGO and BOLT builds too
 make doctor          # the LLVM tools found and their versions; changes nothing
 ```
 
-`poopterm --benchmark` needs no window and covers every workload, the
-parser, terminal state and rendering, so it is the base training run
-(`PGO_MIB`, default 8, sets its size). A second run feeds every workload in
-16-byte reads with a frame every 64 bytes, so interactive paths (key echo,
-prompts, frequent frames) are trained too, not only floods. Sessions with `make pgo-use` add the
-paths only a window exercises: input, tabs, the UI and real programs.
+Training has three parts. `poopterm --benchmark` needs no window and covers
+every workload, the parser, terminal state and rendering (`PGO_MIB`, default
+8, sets its size). A second run feeds every workload in 16-byte reads with a
+frame every 64 bytes, so interactive paths (key echo, prompts, frequent
+frames) are trained too, not only floods. Then, on Linux and FreeBSD,
+`scripts/window_training.py` uses the terminal in a real window, on an X
+server of its own (Xvfb) that never touches your desktop: it shows the
+workloads, images included, types, scrolls, selects, searches, opens the
+palette, a tab and a split pane, once drawing in software and once on Mesa's
+software GPU (lavapipe). It needs Xvfb and libXtst; without them, or without
+lavapipe, training goes on and says what it left out. Sessions with
+`make pgo-use` add real programs and your own habits.
+
+Whatever training does not reach is left out of the profile
+(`llvm-profdata merge --sparse`). Counted zero times, a function would be
+compiled as not worth optimizing: a profile without the window training made
+software-drawn windows cost 2.5 times the cycles per frame. Left out, it is
+optimized as in a plain build. macOS and Windows, which train without a
+window, rely on this.
+
 Profiles accumulate under `target/pgo/profiles` until `make pgo-clean`;
 after large code changes, clean and retrain. Instrumented builds run
 several times slower than the optimized one, so the training runs' tables
@@ -208,6 +222,18 @@ of three alternating runs) the trained build is 5% faster overall: cursor
 emoji −2.5%. Fed interactively (`--read 16 --frame-every 64`) it is 13%
 faster.
 
+Those runs predate BOLT and the window training. The whole pipeline on a Ryzen
+5 5600XT, in CPU cycles of Poopterm's own code (`perf stat` and `perf record`,
+`cycles:u`, medians of seven alternating runs), against the PGO + BOLT build
+of 26.12.4, whose profile matched none of that code: fed interactively −12.6%,
+a frame in a window −8.3% drawn in software and −11% on the GPU (lavapipe's own
+cycles left out), and floods the same within about 1% (parse +1.3%, render
++0.3%, through a PTY −0.6%). Against a plain build, floods take 3 to 4% fewer
+cycles, interactive output 13%, and frames in a window 18% (software) and 36%
+(GPU). Context-sensitive PGO (a second instrumented build after inlining, through
+rustc's own `rust-lld`), ext-TSP block placement, a higher hot-code cutoff and
+weighted profiles were tried on top and gained nothing.
+
 ### BOLT
 
 On Linux, `make bolt` (and `dist`, when `llvm-bolt` and `merge-fdata` are
@@ -225,6 +251,14 @@ binary keeps the PGO build's size (5.2 MB); `target/pgo/optimized` keeps the
 unbolted build for comparison, and `make pgo-compare` runs all three. If BOLT
 fails, `dist` ships the PGO build with a warning; without the tools it says
 so and does the same.
+
+The instrumented and the optimized build must share every cargo profile
+setting (`strip`, `lto`, …): cargo hashes them into each symbol, a profile
+finds functions by symbol, and the compiler ignores one that matches nothing
+without a word. On Linux the script checks that the profile knows some of
+Poopterm's functions, says how many, and refuses it otherwise. From #75 until
+that check, the Linux builds kept symbols for BOLT in the optimized build
+only, so PGO reached none of Poopterm's own code.
 
 Instrumentation works everywhere, CI VMs included, which have no LBR. On
 hardware with branch records, `scripts/pgo.py bolt --lbr` samples them with

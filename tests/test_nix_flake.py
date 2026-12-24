@@ -90,7 +90,7 @@ class Package(unittest.TestCase):
     def test_the_source_holds_what_the_build_pgo_and_checks_read(self):
         entries = fileset(PACKAGE)
         for path in ['Cargo.toml', 'Cargo.lock', 'build.rs', 'build/codename.rs', '.cargo/config.toml',
-                     'src/main.rs', 'scripts/install.sh', 'scripts/pgo.py', 'scripts/llvm_tools.py',
+                     'src/main.rs', 'scripts/install.sh', 'scripts/pgo.py', 'scripts/llvm_tools.py', 'scripts/window_training.py',
                      'scripts/build.sh',
                      # checks.rustfmt formats with hard tabs only with it.
                      'rustfmt.toml']:

@@ -3,6 +3,7 @@ fallbacks on each system, and installing only what was checked.
 
 cargo, the LLVM tools and poopterm itself are played by `Machine`, inside
 this process: no shell scripts, so the tests run on Windows too."""
+import hashlib
 import json
 import os
 import re
@@ -15,7 +16,9 @@ from pathlib import Path
 
 SOURCE = Path(__file__).parents[1]
 sys.path.insert(0, str(SOURCE / 'scripts'))
-import pgo  # noqa: E402 -- scripts/ is not a package
+import llvm_tools  # noqa: E402 -- scripts/ is not a package
+import pgo  # noqa: E402 -- the same
+import window_training  # noqa: E402 -- the same
 from llvm_tools import BuildError  # noqa: E402
 
 LINUX = 'x86_64-unknown-linux-gnu'
@@ -35,6 +38,15 @@ class Machine:
         self.bolt_version = '23.1.7'
         self.reported = 'poopterm 26.12.4'
         self.profiles = 0
+        self.trained = None
+        # Functions of ours that the profile does not name.
+        self.unknown = 0
+
+    def crate(self, env):
+        """The hash rustc puts in every symbol: cargo makes it from the
+        profile settings, and not from the flags."""
+        settings = sorted((name, value) for name, value in env.items() if name.startswith('CARGO_PROFILE_'))
+        return 'Cs' + hashlib.sha256(repr(settings).encode()).hexdigest()[:11]
 
     def __call__(self, args, env=None, log=None, show=False):
         args = [str(arg) for arg in args]
@@ -44,7 +56,7 @@ class Machine:
         play = {'rustc': self.rustc, 'cargo': self.cargo, 'llvm-profdata': self.profdata, 'llvm-strip': self.strip,
                 'llvm-readobj': self.readobj, 'llvm-bolt': self.bolt, 'merge-fdata': self.merge_fdata,
                 'perf': self.perf, 'perf2bolt': self.perf2bolt, 'sh': self.sh, 'llvm-size': self.size,
-                'llvm-nm': lambda *_: '00 40 T print_ascii\n', 'llvm-bolt-heatmap': lambda *_: ''}
+                'llvm-nm': self.nm, 'llvm-bolt-heatmap': lambda *_: ''}
         if '--version' in args and name.startswith(('llvm-', 'merge-', 'perf2')):
             return f'  LLVM version {self.bolt_version if name == "llvm-bolt" else "23.1.7"}\n'
         output = play.get(name, self.poopterm)(args, env or {})
@@ -77,7 +89,7 @@ class Machine:
         kind = 'instrumented' if generate else 'pgo' if use else 'plain'
         self.failing(kind)
         symbols = env.get('CARGO_PROFILE_RELEASE_STRIP') == 'false'
-        made = {'kind': kind, 'symbols': symbols, 'relocations': '-Clink-arg=-Wl,--emit-relocs' in flags,
+        made = {'kind': kind, 'crate': self.crate(env), 'symbols': symbols, 'relocations': '-Clink-arg=-Wl,--emit-relocs' in flags,
                 'profile': Path(use).read_text() if use else None,
                 'writes': generate and generate.split('=', 1)[1]}
         if 'relocations' in self.fail:
@@ -94,6 +106,7 @@ class Machine:
         self.profiles += 1
         if made['kind'] == 'instrumented':
             self.failing('train')
+            self.trained = made['crate']
             pattern = env.get('LLVM_PROFILE_FILE') or f"{made['writes']}/default_%p.profraw"
             Path(pattern.replace('%m', 'm').replace('%p', str(self.profiles))).write_text(f'run{self.profiles}')
         if made['kind'] == 'bolt-instrumented':
@@ -105,9 +118,21 @@ class Machine:
     def profdata(self, args, env):
         self.failing('profdata')
         if args[1] == 'show':
-            return 'Total functions: 3\n'
-        Path(args[3]).write_text('+'.join(sorted(Path(raw).read_text() for raw in args[4:])))
+            functions = ''.join(f'  {file}{name}:\n    Hash: 0x1\n    Counters: 2\n' for file, name in [
+                ('', f'_RNv{self.trained}_8poopterm5print'), ('poopterm.1-cgu.0;', f'_RNv{self.trained}_8poopterm4draw'),
+                ('', '_RNvCsstd_3std4read')])
+            return f"Counters:\n{functions if '--all-functions' in args else ''}Total functions: 3\n"
+        output = args.index('-o') + 1
+        Path(args[output]).write_text('+'.join(sorted(Path(raw).read_text() for raw in args[output + 1:])))
         return ''
+
+    def nm(self, args, env):
+        if '--size-sort' in args:
+            return '00 40 T print_ascii\n'
+        crate = json.loads(Path(args[-1]).read_text())['crate']
+        strange = [f'20 t _RNv{crate}_8poopterm{index}new' for index in range(self.unknown)]
+        return '\n'.join([f'00 T _RNv{crate}_8poopterm5print', f'10 t _RNv{crate}_8poopterm4draw',
+                          '                 U malloc', '30 t _RNvCsstd_3std5write', *strange]) + '\n'
 
     def strip(self, args, env):
         source, output = (args[3], args[2]) if args[1] == '-o' else (args[-1], args[-1])
@@ -160,6 +185,24 @@ class Machine:
         return 'Installed\n'
 
 
+class Window:
+    """Plays the training in a real window."""
+
+    def __init__(self):
+        self.lacks, self.fails, self.trained = None, False, []
+
+    def missing(self, env):
+        return self.lacks
+
+    def train(self, binary, env, log):
+        if self.fails:
+            raise window_training.WindowError('poopterm ended with status 101')
+        made = json.loads(Path(binary).read_text())
+        self.trained.append((made['kind'], env.get('LLVM_PROFILE_FILE')))
+        log.write('window\n')
+        return ['software', 'gpu']
+
+
 class Runner(unittest.TestCase):
     host = LINUX
 
@@ -172,12 +215,13 @@ class Runner(unittest.TestCase):
         self.root.mkdir(parents=True)
         (self.root / 'Cargo.toml').write_text('[package]\nname = "poopterm"\nversion = "26.12.4"\n')
         self.output, self.errors = [], []
+        self.window = Window()
         self.use(self.host)
 
     def use(self, host):
         self.machine = Machine(self.base, host)
         exe = '.exe' if 'windows' in host else ''
-        for name in ['llvm-profdata', 'llvm-readobj', 'llvm-strip', 'llvm-size']:
+        for name in ['llvm-profdata', 'llvm-readobj', 'llvm-strip', 'llvm-size', 'llvm-nm']:
             self.program(self.base / f'sysroot/lib/rustlib/{host}/bin/{name}{exe}')
         for name in ['llvm-bolt', 'merge-fdata', 'perf2bolt']:
             self.program(self.base / f'path/{name}{".exe" if os.name == "nt" else ""}')
@@ -189,7 +233,7 @@ class Runner(unittest.TestCase):
 
     def runner(self, **env):
         env = dict({'PATH': str(self.base / 'path')}, **env)
-        return pgo.Runner(self.root, env, self.machine, self.output.append, self.errors.append)
+        return pgo.Runner(self.root, env, self.machine, self.output.append, self.errors.append, self.window)
 
     def calls(self, *names):
         return [call for call in self.machine.calls if call[0] in names]
@@ -227,6 +271,52 @@ class Training(Runner):
         log = self.root / 'target/pgo/training.log'
         self.assertIn(str(log), self.printed())
         self.assertEqual(log.read_text().count('overall'), 2)
+
+    def test_every_training_uses_a_real_window_too(self):
+        # Code no training reaches is not laid out or inlined as used.
+        runner = self.runner()
+        runner.train(2)
+        runner.dist(2)
+        dist = self.root / 'target/pgo/dist/poopterm-%m-%p.profraw'
+        self.assertEqual(self.window.trained, [('instrumented', None), ('instrumented', str(dist)), ('bolt-instrumented', None)])
+        self.assertIn('window: software, gpu', self.printed())
+        self.assertIn('window', (self.root / 'target/pgo/training.log').read_text())
+
+    def test_without_a_display_server_training_goes_on_and_says_so(self):
+        self.window.lacks = 'no Xvfb'
+        self.runner().dist(2)
+        self.assertEqual(self.window.trained, [])
+        self.assertIn('no training in a window: no Xvfb', self.warned())
+        self.assertEqual(self.manifest()['tier'], 'pgo+bolt')
+
+    def test_a_window_that_fails_costs_only_its_own_training(self):
+        self.window.fails = True
+        self.runner().dist(2)
+        self.assertIn('no training in a window: poopterm ended with status 101', self.warned())
+        self.assertEqual(self.manifest()['tier'], 'pgo+bolt')
+
+    def test_a_window_that_cannot_even_start_is_no_failure_either(self):
+        def train(binary, env, log):
+            raise PermissionError(13, 'Permission denied', 'Xvfb')
+        self.window.train = train
+        self.runner().train(2)
+        self.assertIn("no training in a window: [Errno 13] Permission denied: 'Xvfb'", self.warned())
+        self.assertEqual(len(self.trainings()), 2)
+
+    def test_systems_without_xvfb_are_not_searched_for_it(self):
+        for host, windows in [('aarch64-apple-darwin', 0), ('x86_64-pc-windows-msvc', 0), ('x86_64-unknown-freebsd', 1)]:
+            with self.subTest(host):
+                self.use(host)
+                self.window, self.errors = Window(), []
+                self.runner().dist(2)
+                self.assertEqual((len(self.window.trained), self.errors), (windows, []))
+
+    def test_functions_that_never_ran_are_left_out_of_the_profile(self):
+        # The compiler takes a function counted zero times for useless and
+        # leaves it slow; one it knows nothing about it optimizes as usual.
+        self.runner().dist(2)
+        merges = [call for call in self.calls('llvm-profdata') if call[1] == 'merge']
+        self.assertEqual([call[2] for call in merges], ['--sparse'])
 
     def test_each_training_starts_a_fresh_log(self):
         self.runner().train(2)
@@ -287,13 +377,60 @@ class Builds(Runner):
         for build in self.machine.builds:
             self.assertNotIn('RUSTFLAGS', build['env'])
 
-    def test_only_the_build_bolt_reads_keeps_its_symbols(self):
+    def test_only_the_builds_before_bolt_keep_their_symbols(self):
         # Even with an override left in the environment.
         runner = self.runner(CARGO_PROFILE_RELEASE_STRIP='false')
         runner.dist(2)
         runner.plain()
         kept = [build['env'].get('CARGO_PROFILE_RELEASE_STRIP') for build in self.machine.builds]
-        self.assertEqual(kept, [None, 'false', None])
+        self.assertEqual(kept, ['false', 'false', None])
+
+    def test_the_trained_and_the_optimized_build_share_every_cargo_setting(self):
+        # One that differs renames every function, and the compiler ignores
+        # a profile of other names without a word.
+        for host in [LINUX, 'aarch64-unknown-linux-gnu', *OTHERS]:
+            with self.subTest(host):
+                self.use(host)
+                self.runner(CARGO_PROFILE_RELEASE_LTO='thin', CARGO_PROFILE_RELEASE_STRIP='debuginfo').dist(2)
+                settings = [{name: value for name, value in build['env'].items() if name.startswith('CARGO_PROFILE_')}
+                            for build in self.machine.builds]
+                self.assertEqual(len(settings), 2)
+                self.assertEqual(settings[0], settings[1])
+                self.assertEqual(settings[0]['CARGO_PROFILE_RELEASE_LTO'], 'thin')
+
+    def renamed(self):
+        """A toolchain that names functions anew in every build."""
+        self.machine.crate = lambda env: f'Cs{len(self.machine.builds)}'
+
+    def test_a_profile_of_other_functions_is_refused(self):
+        self.renamed()
+        runner = self.runner()
+        runner.train(2)
+        with self.assertRaisesRegex(BuildError, r'knows none of the 2 poopterm functions'):
+            runner.build()
+
+    def test_a_release_whose_profile_does_not_match_ships_plain_and_says_so(self):
+        self.renamed()
+        self.runner().dist(2)
+        self.assertEqual(self.shipped()['kind'], 'plain')
+        self.assertEqual(self.manifest()['tier'], 'release')
+        self.assertIn('knows none of the 2 poopterm functions', self.warned())
+        self.assertIn('failed', self.manifest()['stages']['pgo'])
+
+    def test_functions_without_training_are_no_reason_to_refuse(self):
+        self.machine.unknown = 40
+        runner = self.runner()
+        runner.train(2)
+        runner.build()
+        self.assertIn('covers 2 of the 42 poopterm functions', self.printed())
+
+    def test_a_build_without_symbols_is_not_searched_for_them(self):
+        for host in OTHERS:
+            with self.subTest(host):
+                self.use(host)
+                self.runner().dist(2)
+                self.assertEqual([call for call in self.calls('llvm-nm') if '--version' not in call], [])
+                self.assertEqual(self.shipped()['kind'], 'pgo')
 
     def test_linux_keeps_relocations_for_bolt_and_no_other_system_does(self):
         self.runner().dist(2)
@@ -573,7 +710,7 @@ class Dist(Runner):
         manifest = self.manifest()
         self.assertEqual((manifest['target'], manifest['version'], manifest['tuning']), (LINUX, '26.12.4', 'native'))
         self.assertEqual(manifest['llvm'], '23.1.7')
-        self.assertEqual(set(manifest['tools']), {'llvm-profdata', 'llvm-readobj', 'llvm-strip', 'llvm-size',
+        self.assertEqual(set(manifest['tools']), {'llvm-profdata', 'llvm-readobj', 'llvm-strip', 'llvm-size', 'llvm-nm',
                                                   'llvm-bolt', 'merge-fdata', 'perf2bolt'})
         self.assertEqual(manifest['sha256'], pgo.sha256(self.root / 'target/release/poopterm'))
         for shown in ['pgo+bolt', 'native', 'stripped']:
@@ -756,6 +893,79 @@ class Housekeeping(Runner):
             self.runner().compare(4)
 
 
+def have_the_real_tools():
+    try:
+        tools = llvm_tools.Tools()
+        for name in llvm_tools.COMPONENTS:
+            tools.component(name)
+    except BuildError:
+        return False
+    return shutil.which('cargo') is not None
+
+
+@unittest.skipUnless(have_the_real_tools(), "needs cargo and rustup's llvm-tools")
+class RealToolchain(unittest.TestCase):
+    """The runner with the real compiler, on a poopterm of a few lines: what
+    the fakes say about names, profiles and cargo is true."""
+    MAIN = """use std::hint::black_box;
+#[inline(never)] fn trained(n: u64) -> u64 { (0..n).map(|x| black_box(x) % 7).sum() }
+#[inline(never)] fn untrained(n: u64) -> u64 { (0..n).map(|x| black_box(x) % 5).sum() }
+fn main() {
+    let rare = std::env::args().any(|argument| argument == "--rare");
+    println!("{}", if rare { untrained(1000) } else { trained(1000) });
+}
+"""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        (self.root / 'src').mkdir()
+        (self.root / 'src/main.rs').write_text(self.MAIN)
+        # The compiler this repository pins, and not the machine's default.
+        shutil.copy(SOURCE / 'rust-toolchain.toml', self.root)
+        (self.root / 'Cargo.toml').write_text(
+            '[package]\nname = "poopterm"\nversion = "1.0.0"\nedition = "2021"\n[workspace]\n'
+            '[profile.release]\nlto = "fat"\ncodegen-units = 1\nstrip = true\npanic = "abort"\n')
+        (self.root / 'Cargo.lock').write_text('version = 4\n\n[[package]]\nname = "poopterm"\nversion = "1.0.0"\n')
+        self.output, self.errors = [], []
+        # As `main` does: cargo builds the project of the current folder.
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        window = Window()
+        window.lacks = 'not in this test'
+        env = {name: value for name, value in os.environ.items() if not name.startswith(('CARGO_', 'RUSTFLAGS'))}
+        self.runner = pgo.Runner(self.root, env, llvm_tools.run, self.output.append, self.errors.append, window)
+
+    def functions(self, *flags):
+        profile = next(self.runner.pgo.glob('merged-*.profdata'))
+        return self.runner.run([self.runner.tools.component('llvm-profdata'), 'show', '--all-functions', *flags, profile])
+
+    def test_the_profile_names_the_functions_of_the_optimized_build(self):
+        self.runner.train(1)
+        self.runner.build()
+        self.assertTrue(self.runner.optimized.exists())
+        if self.runner.target.bolt:
+            self.assertRegex('\n'.join(self.output), r'the profile covers [1-9]\d* of the [1-9]\d* poopterm functions')
+
+    def test_only_what_ran_is_in_the_profile(self):
+        self.runner.train(1)
+        self.runner.build()
+        named = self.functions()
+        self.assertRegex(named, r'poopterm7trained')
+        self.assertNotRegex(named, r'poopterm9untrained')
+
+    @unittest.skipUnless(sys.platform == 'linux', 'only builds for BOLT keep the symbols this looks at')
+    def test_another_cargo_setting_in_training_is_caught(self):
+        # What happened from #75 on: the names differ, and rustc says nothing.
+        runner = self.runner
+        instrument = runner.cargo
+        runner.cargo = lambda kind, *flags, **how: instrument(kind, *flags, **dict(how, symbols=kind == 'optimized'))
+        runner.train(1)
+        with self.assertRaisesRegex(BuildError, 'knows none of the'):
+            runner.build()
+
+
 class CommandLine(Runner):
     def main(self, *args, **env):
         return pgo.main(args, self.runner(**env))
@@ -785,7 +995,7 @@ class CommandLine(Runner):
         self.runner().dist(2)
         with tempfile.TemporaryDirectory() as empty:
             (self.root / 'scripts').mkdir()
-            for name in ['pgo.py', 'llvm_tools.py']:
+            for name in ['pgo.py', 'llvm_tools.py', 'window_training.py']:
                 shutil.copy(SOURCE / 'scripts' / name, self.root / 'scripts')
             result = subprocess.run([sys.executable, str(self.root / 'scripts/pgo.py'), 'describe'],
                                     env=dict(os.environ, PATH=empty), capture_output=True, text=True, check=False)
