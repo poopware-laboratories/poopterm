@@ -2,11 +2,8 @@
 //! Windows gives it none, and what it prints at a prompt would be lost.
 #![allow(unsafe_code, reason = "kernel32 console calls")]
 
-use std::{
-	ffi::c_void,
-	io::{stderr, stdout},
-	os::windows::io::{AsRawHandle, RawHandle},
-};
+use std::io::{stderr, stdout};
+use std::os::windows::io::{AsRawHandle, RawHandle};
 
 /// `ATTACH_PARENT_PROCESS`: the console of whatever started this program.
 const PARENT: u32 = u32::MAX;
@@ -19,8 +16,8 @@ const UNKNOWN: u32 = 0;
 #[link(name = "kernel32")]
 unsafe extern "system" {
 	fn AttachConsole(process_id: u32) -> i32;
-	fn GetFileType(file: *mut c_void) -> u32;
-	fn SetStdHandle(which: u32, handle: *mut c_void) -> i32;
+	fn GetFileType(file: RawHandle) -> u32;
+	fn SetStdHandle(which: u32, handle: RawHandle) -> i32;
 }
 
 /// Prints to the parent's console from here on, unless output is redirected
@@ -28,19 +25,13 @@ unsafe extern "system" {
 /// console (Explorer) or this program has one already (debug builds).
 pub(crate) fn attach_to_parent() -> bool {
 	// Attaching points both at the console, even when they were redirected.
-	let before = [
-		(OUTPUT, stdout().as_raw_handle()),
-		(ERROR, stderr().as_raw_handle()),
-	];
+	let (output, error) = (stdout().as_raw_handle(), stderr().as_raw_handle());
 	// SAFETY: takes a number and touches no memory of ours; the standard
 	// library asks for the standard handles again at every write.
 	let attached = unsafe { AttachConsole(PARENT) != 0 };
 	if attached {
-		for (which, handle) in before {
-			if is_open(handle) {
-				set_standard(which, handle);
-			}
-		}
+		put_back(OUTPUT, output);
+		put_back(ERROR, error);
 	}
 	attached
 }
@@ -52,10 +43,13 @@ fn is_open(handle: RawHandle) -> bool {
 	unsafe { GetFileType(handle) != UNKNOWN }
 }
 
-fn set_standard(which: u32, handle: RawHandle) {
-	// SAFETY: stores the handle this process was started with, which stays
-	// open until it ends.
-	unsafe { SetStdHandle(which, handle) };
+/// Makes `handle` the standard one again if it was redirected.
+fn put_back(which: u32, handle: RawHandle) {
+	if is_open(handle) {
+		// SAFETY: stores the handle this process was started with, which
+		// stays open until it ends.
+		unsafe { SetStdHandle(which, handle) };
+	}
 }
 
 #[cfg(test)]

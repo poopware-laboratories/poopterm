@@ -1,6 +1,6 @@
 //! A windowed program started from a real console: a copy of this test
 //! program, marked as Windows marks a release, runs one test in it.
-use super::attach_to_parent;
+use super::{attach_to_parent, is_open};
 use crate::{
 	scratch_tests::Scratch,
 	sys::{
@@ -8,7 +8,7 @@ use crate::{
 		spawn::{Command, Exit, spawn},
 	},
 };
-use std::{fs, io::Read, path::Path};
+use std::{fs, io::Read, os::windows::io::AsRawHandle, path::Path};
 
 /// Tells `the_windowed_program` it was started by a test, and what to do.
 const ROLE: &str = "POOPTERM_TEST_CONSOLE_ROLE";
@@ -19,6 +19,11 @@ fn the_windowed_program() {
 	match std::env::var(ROLE).as_deref() {
 		Ok("attach") => {
 			println!("attached={} marker-out", attach_to_parent());
+			eprintln!("marker-err");
+		}
+		Ok("twice") => {
+			let first = attach_to_parent();
+			println!("first={first} again={} marker-out", attach_to_parent());
 			eprintln!("marker-err");
 		}
 		Ok("silent") => println!("marker-out"),
@@ -83,6 +88,57 @@ fn redirected_output_still_goes_to_the_file() {
 	assert!(!screen.contains("marker-out"), "{screen:?}");
 	// Only what was redirected: errors are still seen.
 	assert!(screen.contains("marker-err"), "{screen:?}");
+}
+
+#[test]
+fn attaching_again_changes_nothing() {
+	// A mistake found while a printing command runs attaches a second time.
+	let (screen, _) = shown("again", "twice", "");
+	assert!(
+		screen.contains("first=true again=false marker-out"),
+		"{screen:?}"
+	);
+	assert!(screen.contains("marker-err"), "{screen:?}");
+	let (screen, file) = shown("again-file", "twice", "> out.txt");
+	assert!(file.contains("again=false marker-out"), "{file:?}");
+	assert!(!screen.contains("marker-out"), "{screen:?}");
+	assert!(screen.contains("marker-err"), "{screen:?}");
+}
+
+#[test]
+fn output_and_errors_can_share_a_file() {
+	let (screen, file) = shown("both", "attach", "> out.txt 2>&1");
+	let output = file.find("marker-out").expect("the output is in the file");
+	let error = file.find("marker-err").expect("the error is in the file");
+	assert!(output < error, "in the order written: {file:?}");
+	assert!(!screen.contains("marker-"), "{screen:?}");
+}
+
+#[test]
+fn a_file_can_be_appended_to_by_what_runs_next() {
+	let redirect = ">> out.txt & @echo last>> out.txt";
+	let (screen, file) = shown("append", "attach", redirect);
+	let output = file.find("marker-out").expect("the output is in the file");
+	assert!(file[output..].contains("last"), "{file:?}");
+	assert!(!screen.contains("marker-out"), "{screen:?}");
+}
+
+#[test]
+fn only_open_files_pipes_and_devices_are_put_back() {
+	let dir = Scratch::new("console", "handles");
+	let file = fs::File::create(dir.join("file")).unwrap();
+	let nul = fs::File::create("NUL").unwrap();
+	let (reader, writer) = std::io::pipe().unwrap();
+	assert!(is_open(file.as_raw_handle()), "a file");
+	assert!(is_open(nul.as_raw_handle()), "a device");
+	assert!(is_open(reader.as_raw_handle()), "a pipe's reading end");
+	assert!(is_open(writer.as_raw_handle()), "a pipe's writing end");
+	// What a windowed program has when nothing was redirected.
+	assert!(!is_open(std::ptr::null_mut()), "none");
+	assert!(
+		!is_open(std::ptr::without_provenance_mut(usize::MAX)),
+		"invalid"
+	);
 }
 
 #[test]
