@@ -201,7 +201,7 @@ class FakeToolchain(unittest.TestCase):
             return f'LLVM (http://llvm.org/):\n  LLVM version {version}\n  Optimized build.\n'
         raise AssertionError(args)
 
-    def tools(self, host=LINUX, components=('llvm-profdata', 'llvm-readobj', 'llvm-strip', 'llvm-size'), path=(), **env):
+    def tools(self, host=LINUX, components=tuple(llvm_tools.COMPONENTS), path=(), **env):
         self.host = host
         suffix = '.exe' if 'windows' in host else ''
         for name in components:
@@ -350,6 +350,7 @@ class Doctor(FakeToolchain):
         healthy, report = self.report(components=['llvm-readobj', 'llvm-strip', 'llvm-size'])
         self.assertFalse(healthy)
         self.assertRegex(report, r'llvm-profdata +missing')
+        self.assertRegex(report, r'llvm-nm +missing')
         self.assertIn('rustup component add llvm-tools', report)
 
     def test_optional_tools_are_listed_and_never_needed(self):

@@ -55,8 +55,9 @@ jobs:
         # zsh and fish run the shell hooks' tests, which skip missing shells;
         # Mesa's software Vulkan driver and the validation layer run the
         # Vulkan tests; weston, headless, the Wayland presenter's; Xvfb and
-        # libxcb's MIT-SHM and Xlib bridge, the X11 presenter's.
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev zsh fish libvulkan1 mesa-vulkan-drivers vulkan-validationlayers weston xvfb libxcb-shm0 libx11-xcb1
+        # libxcb's MIT-SHM and Xlib bridge, the X11 presenter's; libXtst, the
+        # window training's.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev zsh fish libvulkan1 mesa-vulkan-drivers vulkan-validationlayers weston xvfb libxcb-shm0 libx11-xcb1 libxtst6
 
       # The checked-in SPIR-V must be what the GLSL compiles to with the
       # pinned glslc; scripts/shaders.sh names the SDK it comes from.
