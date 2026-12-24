@@ -1581,3 +1581,41 @@ mod feature_more_tests {
 		assert!(!features::single(&features[..4]));
 	}
 }
+
+#[cfg(test)]
+mod family_preview_tests {
+	use super::*;
+
+	#[test]
+	fn an_empty_preview_family_is_the_bundled_font() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
+	fn a_missing_preview_family_falls_back_to_bundled() {
+		let fonts = FontSet::for_family("No Such Family For Poopterm", features::DEFAULT.to_vec());
+		assert_eq!(fonts.primary().name(), Some("Bundled"));
+	}
+
+	#[test]
+	fn preview_features_are_kept_on_the_set() {
+		let fonts = FontSet::for_family("", vec![*b"zero", *b"ss01"]);
+		assert!(fonts.shape_singles());
+	}
+
+	#[test]
+	fn a_preview_has_the_same_default_features_as_the_terminal() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		assert!(!fonts.shape_singles());
+	}
+
+	#[test]
+	fn a_preview_exposes_the_faces_feature_tags() {
+		let fonts = FontSet::for_family("", features::DEFAULT.to_vec());
+		for tag in fonts.available_features() {
+			assert_eq!(tag.len(), 4);
+			assert!(tag.iter().all(u8::is_ascii_alphanumeric));
+		}
+	}
+}

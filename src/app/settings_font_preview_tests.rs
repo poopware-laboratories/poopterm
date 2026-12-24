@@ -60,3 +60,146 @@ fn the_preview_sits_beside_the_family_list() {
 	let (x, y, w, h) = rect(1520, 2);
 	assert_eq!((x, y, w, h), (680, 208, 792, 360));
 }
+
+#[test]
+fn every_size_in_the_range_renders_or_refuses_cleanly() {
+	for width in [0, 1, 8, 32, 320, 760] {
+		for height in [0, 1, 8, 32, 180, 640] {
+			let preview = render("", &features::DEFAULT, theme(), 16.0, (width, height));
+			assert_eq!(
+				preview.is_some(),
+				width > 0 && height > 0,
+				"{width}x{height}"
+			);
+			if let Some(preview) = preview {
+				assert_eq!(
+					(preview.bitmap.width, preview.bitmap.height),
+					(width, height)
+				);
+			}
+		}
+	}
+}
+
+#[test]
+fn the_bitmap_starts_on_the_theme_background() {
+	let theme = theme();
+	let preview = render("", &features::DEFAULT, theme, 16.0, (400, 120)).unwrap();
+	assert_eq!(preview.bitmap.pixels.last(), Some(&theme.bg));
+	assert!(preview.bitmap.pixels.iter().any(|&pixel| pixel == theme.bg));
+}
+
+#[test]
+fn light_and_dark_themes_have_different_backgrounds() {
+	let dark = render(
+		"",
+		&features::DEFAULT,
+		Theme::from_kind(ThemeKind::Poop),
+		16.0,
+		(200, 80),
+	)
+	.unwrap();
+	let light = render(
+		"",
+		&features::DEFAULT,
+		Theme::from_kind(ThemeKind::MacOsLight),
+		16.0,
+		(200, 80),
+	)
+	.unwrap();
+	assert_ne!(dark.bitmap.pixels, light.bitmap.pixels);
+	assert_ne!(dark.key.bg, light.key.bg);
+	assert_eq!(light.key.theme, ThemeKind::MacOsLight);
+}
+
+#[test]
+fn the_available_features_are_the_primary_faces_own() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (200, 80)).unwrap();
+	assert!(
+		preview
+			.available
+			.iter()
+			.all(|tag| tag.iter().all(u8::is_ascii_alphanumeric))
+	);
+	let mut sorted = preview.available.clone();
+	sorted.sort_unstable();
+	sorted.dedup();
+	assert_eq!(
+		preview.available.len(),
+		sorted.len(),
+		"duplicate feature tags"
+	);
+}
+
+#[test]
+fn every_key_field_takes_part_in_equality() {
+	let base = render("", &features::DEFAULT, theme(), 16.0, (200, 80))
+		.unwrap()
+		.key;
+	let mut changed = base.clone();
+	changed.family = "Other".into();
+	assert_ne!(base, changed);
+	let mut changed = base.clone();
+	changed.features = vec![*b"zero"];
+	assert_ne!(base, changed);
+	let mut changed = base.clone();
+	changed.width = 201;
+	assert_ne!(base, changed);
+	let mut changed = base.clone();
+	changed.height = 81;
+	assert_ne!(base, changed);
+	let mut changed = base.clone();
+	changed.px_bits = 17.0f32.to_bits();
+	assert_ne!(base, changed);
+	let mut changed = base.clone();
+	changed.bg ^= 1;
+	assert_ne!(base, changed);
+	let mut changed = base.clone();
+	changed.fg ^= 1;
+	assert_ne!(base, changed);
+}
+
+#[test]
+fn a_tiny_preview_still_has_a_cell() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (1, 1)).unwrap();
+	assert_eq!((preview.bitmap.width, preview.bitmap.height), (1, 1));
+}
+
+#[test]
+fn a_large_preview_pixels_are_all_present() {
+	let preview = render("", &features::DEFAULT, theme(), 16.0, (640, 360)).unwrap();
+	assert_eq!(preview.bitmap.pixels.len(), 640 * 360);
+}
+
+#[test]
+fn a_zero_font_size_has_no_cell_to_draw() {
+	assert!(render("", &features::DEFAULT, theme(), 0.0, (200, 80)).is_none());
+}
+
+#[test]
+fn the_rect_cannot_overflow_narrow_pages() {
+	assert_eq!(rect(0, 1), (340, 104, 0, 180));
+	assert_eq!(rect(363, 1), (340, 104, 0, 180));
+	assert_eq!(rect(364, 1), (340, 104, 0, 180));
+	assert_eq!(rect(365, 1), (340, 104, 1, 180));
+}
+
+#[test]
+fn a_missing_family_uses_the_same_size_and_has_pixels() {
+	let preview = render(
+		"No Such Family Anywhere",
+		&features::DEFAULT,
+		theme(),
+		16.0,
+		(300, 100),
+	)
+	.unwrap();
+	assert_eq!((preview.bitmap.width, preview.bitmap.height), (300, 100));
+	assert!(
+		preview
+			.bitmap
+			.pixels
+			.iter()
+			.any(|&pixel| pixel != theme().bg)
+	);
+}

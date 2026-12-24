@@ -845,3 +845,123 @@ fn a_page_band_moves_an_image_with_the_page() {
 	};
 	assert_eq!(*at, (1, 0));
 }
+
+fn image(width: usize, height: usize, pixels: Vec<u32>) -> std::sync::Arc<crate::graphics::Bitmap> {
+	std::sync::Arc::new(crate::graphics::Bitmap::new(width, height, pixels))
+}
+
+fn replay_width(scene: &Scene, width: usize, height: usize) -> Vec<u32> {
+	let mut pixels = vec![0u32; width * height];
+	let mut fonts = FontSet::new(Font::from_bytes(BUNDLED, 0).unwrap(), Vec::new());
+	scene.replay(&mut Painter::new(&mut pixels, width, height), &mut fonts);
+	pixels
+}
+
+#[test]
+fn an_image_at_the_origin_copies_its_opaque_pixels() {
+	let mut scene = Scene::new(3, 3);
+	scene.image(
+		image(
+			2,
+			2,
+			vec![0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_ffff],
+		),
+		(0, 0),
+		(0, 0, 3, 3),
+		(1, 1),
+	);
+	let pixels = replay_width(&scene, 3, 3);
+	assert_eq!(
+		pixels,
+		[0xff0000, 0x00ff00, 0, 0x0000ff, 0xffffff, 0, 0, 0, 0]
+	);
+}
+
+#[test]
+fn an_image_is_clipped_before_its_origin() {
+	let mut scene = Scene::new(3, 3);
+	scene.image(
+		image(2, 2, vec![0xffff_ffff; 4]),
+		(-1, -1),
+		(0, 0, 3, 3),
+		(1, 1),
+	);
+	let pixels = replay_width(&scene, 3, 3);
+	assert_eq!([pixels[0], pixels[4], pixels[8]], [0xffffff, 0, 0]);
+}
+
+#[test]
+fn an_image_clip_cuts_its_visible_corner() {
+	let mut scene = Scene::new(4, 4);
+	scene.image(
+		image(2, 2, vec![0xffff_ffff; 4]),
+		(1, 1),
+		(2, 2, 4, 4),
+		(1, 1),
+	);
+	let pixels = replay_width(&scene, 4, 4);
+	assert_eq!(pixels[10], 0xffffff);
+	assert_eq!(pixels[5], 0);
+}
+
+#[test]
+fn transparent_image_pixels_blend_with_what_is_under_them() {
+	let mut scene = Scene::new(2, 1);
+	scene.rect(0, 0, 2, 1, 0x0000_00ff);
+	scene.image(image(1, 1, vec![0x80ff_0000]), (0, 0), (0, 0, 2, 1), (1, 1));
+	let pixels = replay_width(&scene, 2, 1);
+	assert_ne!(pixels[0], 0x0000_00ff);
+	assert_eq!(pixels[1], 0x0000_00ff);
+}
+
+#[test]
+fn an_image_moves_with_its_clip() {
+	let mut scene = Scene::new(4, 4);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (1, 2), (1, 2, 3, 4), (1, 1));
+	let moved = scene.moved((3, 5));
+	let Command::Image { at, clip, .. } = &moved.commands[0] else {
+		panic!("image moved");
+	};
+	assert_eq!(*at, (4, 7));
+	assert_eq!(*clip, (4, 7, 3, 4));
+}
+
+#[test]
+fn a_band_cuts_an_image_clip_and_keeps_its_start() {
+	let mut scene = Scene::new(3, 6);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (1, 2), (0, 0, 3, 6), (1, 1));
+	let band = scene.band(2, 2);
+	let Command::Image { at, clip, .. } = &band.commands[0] else {
+		panic!("image banded");
+	};
+	assert_eq!(*at, (1, 0));
+	assert_eq!(*clip, (0, 0, 3, 2));
+}
+
+#[test]
+fn a_band_drops_an_image_that_starts_above_it() {
+	let mut scene = Scene::new(3, 6);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (1, 1), (0, 0, 3, 6), (1, 1));
+	assert!(scene.band(2, 2).commands.is_empty());
+}
+
+#[test]
+fn a_focus_rectangle_never_takes_an_image() {
+	let mut scene = Scene::new(3, 3);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (0, 0), (0, 0, 3, 3), (1, 1));
+	assert!(scene.focus_rects().is_empty());
+}
+
+#[test]
+fn an_empty_image_is_harmless() {
+	let mut scene = Scene::new(2, 2);
+	scene.image(image(0, 0, Vec::new()), (0, 0), (0, 0, 2, 2), (1, 1));
+	assert_eq!(replay_width(&scene, 2, 2), [0, 0, 0, 0]);
+}
+
+#[test]
+fn a_zero_sized_clip_draws_nothing() {
+	let mut scene = Scene::new(2, 2);
+	scene.image(image(1, 1, vec![0xffff_ffff]), (0, 0), (0, 0, 0, 0), (1, 1));
+	assert_eq!(replay_width(&scene, 2, 2), [0, 0, 0, 0]);
+}
