@@ -155,6 +155,14 @@ class ArmhfDebianPackage(unittest.TestCase):
                 self.assertIn('runs-on: ubuntu-26.04-arm\n', package)
                 self.assertLess(package.index('run: bash scripts/qemu-arm.sh\n'), package.index(f'run: {build}'))
 
+    def test_the_emulator_is_the_static_one_this_ubuntu_has(self):
+        # Since Debian 13 and Ubuntu 26.04 qemu-user is static, as containers
+        # need, and qemu-user-static is no package of its own.
+        script = (Path(__file__).parents[1] / 'scripts/qemu-arm.sh').read_text()
+        self.assertRegex(script, r'apt-get install .* qemu-user\n')
+        self.assertIn(':/usr/bin/qemu-arm:OCF"', script)
+        self.assertNotIn('-static', script)
+
     def test_it_uploads_as_the_deb_itself_and_must_exist(self):
         upload = step('Upload armhf Debian package')
         self.assertIn('actions/upload-artifact@', upload)
