@@ -4,8 +4,11 @@ Status: **supported, built from source.** The port is merged (workstreams
 1–11 below), and CI tests, lints and builds it on Windows for every pull
 request. There is no Windows package yet. The Vulkan path is opt-in
 (`renderer = "gpu"`) and has drawn a real window on one machine (an NVIDIA
-device); `Auto` stays on the software renderer there. What is still missing
-is under "Known gaps".
+device); `Auto` stays on the software renderer there. Release builds use the
+GUI subsystem so launching the executable does not open a console window;
+debug builds keep the console for development. New tabs start in the user's
+profile folder (`FOLDERID_Profile`) unless a saved session names another.
+What is still missing is under "Known gaps".
 
 For an optimized binary, `python scripts/pgo.py dist` makes a profile-guided
 build at `target\release\poopterm.exe` (after `rustup component add
