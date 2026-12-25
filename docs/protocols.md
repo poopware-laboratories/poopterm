@@ -398,7 +398,7 @@ with `font_path` or `POOPTERM_FONT`.
   temporary file or shared memory; place, query and delete images (every
   `d=` selector, with uppercase freeing); and support z-index layering under
   or over text and backgrounds, relative placements, Unicode placeholders
-  (`U=1`), animation frames, composition and terminal-driven playback, the
+  (`U=1`, with the placement id in the underline color), animation frames, composition and terminal-driven playback, the
   `N=1` transient usage hint (such images are evicted before others), and
   the 0.50 `e=` feature query (which echoes the supported keys for the
   probed action). Images scroll into the scrollback and are cleared by

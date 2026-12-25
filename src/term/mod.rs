@@ -122,6 +122,8 @@ mod kitty_feature_tests;
 #[cfg(test)]
 mod kitty_media_tests;
 #[cfg(test)]
+mod kitty_placeholder_tests;
+#[cfg(test)]
 mod kitty_tests;
 pub(crate) mod locator;
 #[cfg(test)]
@@ -351,6 +353,7 @@ pub(crate) struct SavedCursor {
 	bold: bool,
 	reverse: bool,
 	underline_color: Option<u32>,
+	underline_id: u32,
 	origin: bool,
 	protected: bool,
 	iso_guard: bool,
@@ -503,6 +506,9 @@ pub(crate) struct Term {
 	pub(crate) active_hyperlink: u16,
 	/// SGR 58: the color underlines are drawn in, instead of the text's.
 	pub(crate) underline_color: Option<u32>,
+	/// That color as the client set it, like [`Term::fg_id`]: placeholders
+	/// take their placement id from it.
+	pub(crate) underline_id: u32,
 	/// DECSCA: characters printed now are protected from selective erase.
 	pub(crate) protected: bool,
 	/// SPA set the protection last, so ED, EL and ECH spare protected
@@ -618,6 +624,7 @@ impl Term {
 			bold: self.bold,
 			reverse: self.reverse,
 			underline_color: self.underline_color,
+			underline_id: self.underline_id,
 			origin: self.origin_mode,
 			protected: self.protected,
 			iso_guard: self.iso_guard,
@@ -639,6 +646,7 @@ impl Term {
 			self.protected = saved.protected;
 			self.iso_guard = saved.iso_guard;
 			self.underline_color = saved.underline_color;
+			self.underline_id = saved.underline_id;
 			self.update_active_extra();
 			self.origin_mode = saved.origin;
 			self.wrap_pending = saved.wrap && self.cx == self.cols - 1;
@@ -783,6 +791,7 @@ impl Term {
 			last_printed: None,
 			active_hyperlink: 0,
 			underline_color: None,
+			underline_id: 0,
 			protected: false,
 			iso_guard: false,
 			rectangular_extent: false,

@@ -1,7 +1,8 @@
 //! Unicode placeholders: cells holding U+10EEEE show part of an image. The
-//! foreground color holds the image id, and up to three diacritics give the
-//! image row, column and the id's most significant byte; missing ones are
-//! inferred from the cell to the left.
+//! foreground color holds the image id, the underline color the placement
+//! id, and up to three diacritics give the image row, column and the id's
+//! most significant byte; missing ones are inferred from the cell to the
+//! left.
 use super::diacritics::diacritic_value;
 
 pub(crate) const PLACEHOLDER: char = '\u{10EEEE}';
@@ -12,6 +13,8 @@ pub(crate) struct Cell<'a> {
 	/// The foreground color as the client set it: an RGB value, or a
 	/// 256-color index.
 	pub color: u32,
+	/// The underline color in the same form; 0 without one.
+	pub underline: u32,
 	pub marks: &'a [char],
 }
 
@@ -19,6 +22,8 @@ pub(crate) struct Cell<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Slot {
 	pub image: u32,
+	/// The virtual placement's id, or 0 for any of the image's.
+	pub placement: u32,
 	pub row: u32,
 	pub col: u32,
 }
@@ -26,8 +31,8 @@ pub(crate) struct Slot {
 /// Resolves a row of cells from left to right; `None` for cells that are
 /// not placeholders.
 pub(crate) fn resolve_row<'a>(cells: impl IntoIterator<Item = Cell<'a>>) -> Vec<Option<Slot>> {
-	// The previous placeholder: its color, slot and high byte.
-	let mut previous: Option<(u32, Slot, u32)> = None;
+	// The previous placeholder: its colors, slot and high byte.
+	let mut previous: Option<((u32, u32), Slot, u32)> = None;
 	cells
 		.into_iter()
 		.map(|cell| {
@@ -35,9 +40,10 @@ pub(crate) fn resolve_row<'a>(cells: impl IntoIterator<Item = Cell<'a>>) -> Vec<
 				previous = None;
 				return None;
 			}
+			let colors = (cell.color, cell.underline);
 			let mut values = cell.marks.iter().filter_map(|&mark| diacritic_value(mark));
 			let (row, col, high) = (values.next(), values.next(), values.next());
-			let left = previous.filter(|&(color, ..)| color == cell.color);
+			let left = previous.filter(|&(left, ..)| left == colors);
 			let (row, col, high) = match (row, col, high, left) {
 				(Some(row), Some(col), Some(high), _) => (row, col, high),
 				(Some(row), Some(col), None, Some((_, slot, high)))
@@ -53,10 +59,11 @@ pub(crate) fn resolve_row<'a>(cells: impl IntoIterator<Item = Cell<'a>>) -> Vec<
 			};
 			let slot = Slot {
 				image: (high & 0xff) << 24 | cell.color & 0xff_ffff,
+				placement: cell.underline & 0xff_ffff,
 				row,
 				col,
 			};
-			previous = Some((cell.color, slot, high));
+			previous = Some((colors, slot, high));
 			Some(slot)
 		})
 		.collect()
@@ -73,9 +80,12 @@ mod tests {
 	];
 
 	fn resolve(cells: &[(char, u32, &[char])]) -> Vec<Option<(u32, u32, u32)>> {
-		let cells = cells
-			.iter()
-			.map(|&(ch, color, marks)| Cell { ch, color, marks });
+		let cells = cells.iter().map(|&(ch, color, marks)| Cell {
+			ch,
+			color,
+			underline: 0,
+			marks,
+		});
 		resolve_row(cells)
 			.into_iter()
 			.map(|slot| slot.map(|slot| (slot.image, slot.row, slot.col)))
@@ -147,5 +157,39 @@ mod tests {
 	fn other_marks_are_ignored() {
 		let cells: [(char, u32, &[char]); 1] = [(PLACEHOLDER, ID, &['\u{fe0f}', D[1], D[2]])];
 		assert_eq!(resolve(&cells), [Some((ID, 1, 2))]);
+	}
+
+	#[test]
+	fn another_underline_color_breaks_the_inference_too() {
+		let cell = |underline, marks| Cell {
+			ch: PLACEHOLDER,
+			color: ID,
+			underline,
+			marks,
+		};
+		let cells = [
+			cell(1, &[D[1], D[2], D[3]][..]),
+			cell(1, &[]),
+			cell(2, &[]),
+			cell(2, &[D[0]]),
+			cell(3, &[D[0]]),
+			cell(0, &[D[0], D[1]]),
+		];
+		let slots = resolve_row(cells).into_iter().flatten();
+		let found: Vec<_> = slots
+			.map(|slot| (slot.placement, slot.image, slot.row, slot.col))
+			.collect();
+		let high = 3 << 24 | ID;
+		assert_eq!(
+			found,
+			[
+				(1, high, 1, 2),
+				(1, high, 1, 3),
+				(2, ID, 0, 0),
+				(2, ID, 0, 1),
+				(3, ID, 0, 0),
+				(0, ID, 0, 1)
+			]
+		);
 	}
 }
