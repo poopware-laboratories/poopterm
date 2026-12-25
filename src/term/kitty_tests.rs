@@ -491,3 +491,25 @@ fn clear_screen_removes_images_around_guarded_characters_too() {
 	assert!(t.images.is_empty());
 	assert_eq!(t.grid[0][0].ch, 'k', "the guarded character stays");
 }
+
+#[test]
+fn quiet_on_the_last_chunk_silences_the_reply() {
+	let mut t = terminal(20, 10);
+	// A 2×1 RGB image, then one whose data is too short.
+	feed(
+		&mut t,
+		b"\x1b_Ga=t,i=1,f=24,s=2,v=1,m=1;AAAA\x1b\\\x1b_Gm=0,q=1;AAAA\x1b\\",
+	);
+	assert_eq!(replies(&mut t), [""; 0]);
+	assert!(t.kitty_images.get(1).is_some());
+	feed(
+		&mut t,
+		b"\x1b_Ga=t,i=2,f=24,s=9,v=9,m=1;AAAA\x1b\\\x1b_Gm=0,q=1;AAAA\x1b\\",
+	);
+	assert_eq!(replies(&mut t).len(), 1, "q=1 still reports failures");
+	feed(
+		&mut t,
+		b"\x1b_Ga=t,i=2,f=24,s=9,v=9,m=1;AAAA\x1b\\\x1b_Gm=0,q=2;AAAA\x1b\\",
+	);
+	assert_eq!(replies(&mut t), [""; 0]);
+}
