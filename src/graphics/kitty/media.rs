@@ -3,7 +3,8 @@
 //!
 //! Files are read only when they are regular files outside `/proc`, `/sys`
 //! and `/dev`, without blocking (FIFOs) and up to [`MAX_TRANSFER`] bytes.
-//! Only marked files in temporary directories are deleted.
+//! Only marked files in temporary directories are deleted. Whatever keeps a
+//! file from being shown, the program gets the same reply.
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::{
@@ -16,40 +17,53 @@ use super::{Command, Error, MAX_TRANSFER};
 #[cfg(unix)]
 use crate::sys::mem;
 
-/// Temporary files must contain this in their name to be read and deleted.
+/// Temporary files must contain this in their path to be deleted.
 const TEMP_MARKER: &str = "tty-graphics-protocol";
 
 /// The transmission media (`t`) this platform has.
 pub(crate) const MEDIA: &[u8] = if cfg!(unix) { b"dfts" } else { b"dft" };
 
+/// Makes something of the image data a command refers to with `decode`.
+///
+/// The program may run on another machine or in a sandbox, so it learns only
+/// that a file could not be shown; the reason goes to the local user.
+pub(crate) fn load_with<T>(
+	command: &Command,
+	payload: Vec<u8>,
+	decode: impl FnOnce(&[u8]) -> Result<T, Error>,
+) -> Result<T, Error> {
+	let medium = command.letter(b't', b'd');
+	if !MEDIA.contains(&medium) {
+		return Err(invalid("transmission medium not available"));
+	}
+	let result = load(command, payload).and_then(|data| decode(&data));
+	if medium == b'd' {
+		return result;
+	}
+	result.map_err(|error| {
+		crate::warnings::warning!("kitty graphics: no image from a file: {error}");
+		Error::new("EBADF", "Failed to read image file")
+	})
+}
+
 /// Returns the image data a command refers to; `payload` is the decoded
 /// payload (the data itself, or a path or shared memory name).
-pub(crate) fn load(command: &Command, payload: Vec<u8>) -> Result<Vec<u8>, Error> {
+fn load(command: &Command, payload: Vec<u8>) -> Result<Vec<u8>, Error> {
 	match command.letter(b't', b'd') {
 		b'd' => Ok(payload),
 		b'f' => read_file(&file_path(&payload)?, command),
 		b't' => {
 			let path = file_path(&payload)?;
-			if !is_temporary(&path) {
-				return Err(invalid("not a marked file in a temporary directory"));
-			}
 			let data = read_file(&path, command);
 			// Delete it even when it could not be decoded, as clients expect.
-			let _ = std::fs::remove_file(&path);
+			if is_temporary(&path, &temporary_directories()) {
+				let _ = std::fs::remove_file(&path);
+			}
 			data
 		}
-		b's' => {
-			#[cfg(unix)]
-			{
-				read_shared_memory(&payload, command)
-			}
-			#[cfg(not(unix))]
-			{
-				let _ = command;
-				Err(invalid("shared memory is not available on Windows"))
-			}
-		}
-		_ => Err(invalid("unknown transmission medium")),
+		#[cfg(unix)]
+		b's' => read_shared_memory(&payload, command),
+		_ => Err(invalid("transmission medium not available")),
 	}
 }
 
@@ -94,24 +108,47 @@ fn file_path(payload: &[u8]) -> Result<PathBuf, Error> {
 	Ok(path)
 }
 
-fn is_temporary(path: &Path) -> bool {
-	let marked = path
-		.file_name()
-		.and_then(|name| name.to_str())
-		.is_some_and(|name| name.contains(TEMP_MARKER));
-	let directories = [
+/// The known temporary directories, free of links.
+fn temporary_directories() -> Vec<PathBuf> {
+	let known = [
 		std::env::temp_dir(),
 		"/tmp".into(),
 		"/var/tmp".into(),
 		"/dev/shm".into(),
 	];
-	marked
-		&& path.parent().is_some_and(|parent| {
-			directories
-				.iter()
-				.filter_map(|directory| directory.canonicalize().ok())
-				.any(|directory| directory == parent)
+	known
+		.iter()
+		.filter_map(|directory| directory.canonicalize().ok())
+		.collect()
+}
+
+/// Whether `path`, free of links, is marked as a temporary file and lies
+/// below one of `directories`, with only directories of ours in between.
+fn is_temporary(path: &Path, directories: &[PathBuf]) -> bool {
+	path.to_str().is_some_and(|text| text.contains(TEMP_MARKER))
+		&& directories.iter().any(|directory| {
+			let parents = path.ancestors().skip(1);
+			path.starts_with(directory)
+				&& parents
+					.take_while(|parent| parent != directory)
+					.all(is_private)
 		})
+}
+
+/// Whether only we can change what `directory` holds. Anyone else who can
+/// could put a link in its place after the check, and choose what we delete.
+#[cfg(unix)]
+fn is_private(directory: &Path) -> bool {
+	use std::os::unix::fs::MetadataExt;
+	directory
+		.symlink_metadata()
+		.is_ok_and(|metadata| metadata.uid() == crate::sys::user::uid() && metadata.mode() & 0o022 == 0)
+}
+
+/// Windows keeps temporary directories inside the user's profile.
+#[cfg(not(unix))]
+fn is_private(_: &Path) -> bool {
+	true
 }
 
 /// The byte range `O`/`S` selects in data of `len` bytes (`S=0`: to the end).
@@ -157,16 +194,9 @@ fn read_range(mut file: File, len: usize, command: &Command) -> Result<Vec<u8>, 
 
 #[cfg(unix)]
 fn read_shared_memory(payload: &[u8], command: &Command) -> Result<Vec<u8>, Error> {
-	let name = std::str::from_utf8(payload).map_err(|_| invalid("bad shared memory name"))?;
-	let name = if name.starts_with('/') {
-		name.to_owned()
-	} else {
-		format!("/{name}")
-	};
-	if name.len() > 255 || name[1..].contains('/') {
-		return Err(invalid("bad shared memory name"));
-	}
-	let c_name = std::ffi::CString::new(name).map_err(|_| invalid("bad shared memory name"))?;
+	// Passed on as sent: which names are valid, and whether one needs its
+	// leading slash, differs between systems.
+	let c_name = std::ffi::CString::new(payload).map_err(|_| invalid("bad shared memory name"))?;
 	let file = File::from(mem::shm_open(&c_name, false).map_err(|error| io_error(&error))?);
 	// The object is consumed: unlink it whatever happens next.
 	let _ = mem::shm_unlink(&c_name);
@@ -245,15 +275,15 @@ mod tests {
 	}
 
 	#[test]
-	fn temporary_files_must_be_marked_and_are_deleted() {
+	fn marked_temporary_files_are_deleted_and_others_read_and_kept() {
 		let path = temp_file("tty-graphics-protocol-test", b"pixels");
 		let name = path.to_str().unwrap().as_bytes().to_vec();
 		assert_eq!(load(&command("t=t"), name).unwrap(), b"pixels");
 		assert!(!path.exists());
-		// Without the marker in its name, a file is not deleted.
+		// Without the marker a file is only read, as `t=f` would.
 		let unmarked = temp_file("poopterm-unmarked", b"pixels");
 		let name = unmarked.to_str().unwrap().as_bytes().to_vec();
-		assert_eq!(code(load(&command("t=t"), name)), "EINVAL");
+		assert_eq!(load(&command("t=t"), name).unwrap(), b"pixels");
 		assert!(unmarked.exists());
 		std::fs::remove_file(unmarked).unwrap();
 	}
@@ -282,7 +312,40 @@ mod tests {
 			b"shar"
 		);
 		assert_eq!(code(load(&command("t=s"), name.into_bytes())), "ENOENT");
-		assert_eq!(code(load(&command("t=s"), b"/a/b".to_vec())), "EINVAL");
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn shared_memory_names_never_reach_other_directories() {
+		let file = temp_file("poopterm-kitty-not-shared", b"pixels");
+		for name in [
+			format!("..{}", file.display()),
+			format!("/..{}", file.display()),
+			format!("/../..{}", file.display()),
+		] {
+			assert!(
+				load(&command("t=s"), name.clone().into_bytes()).is_err(),
+				"{name}"
+			);
+		}
+		assert!(file.exists());
+		std::fs::remove_file(file).unwrap();
+	}
+
+	#[cfg(target_os = "linux")]
+	#[test]
+	fn a_fifo_among_shared_memory_does_not_hang_the_terminal() {
+		let name = format!("poopterm-kitty-fifo-{}", std::process::id());
+		let path = format!("/dev/shm/{name}");
+		let made = std::process::Command::new("mkfifo").arg(&path).status();
+		assert!(made.unwrap().success());
+		let (send, done) = std::sync::mpsc::channel();
+		std::thread::spawn(move || {
+			let _ = send.send(load(&command("t=s"), name.into_bytes()).is_err());
+		});
+		let answer = done.recv_timeout(std::time::Duration::from_secs(5));
+		let _ = std::fs::remove_file(&path);
+		assert_eq!(answer, Ok(true), "opening it must not wait for a writer");
 	}
 
 	#[cfg(unix)]
@@ -328,9 +391,11 @@ mod tests {
 		);
 	}
 
-	#[cfg(unix)]
+	/// Linux drops a name's leading slash; elsewhere a name without one is
+	/// refused, or is another object.
+	#[cfg(target_os = "linux")]
 	#[test]
-	fn shared_memory_names_take_a_leading_slash_and_have_a_limit() {
+	fn shared_memory_names_may_leave_out_the_slash_on_linux() {
 		let name = format!("poopterm-kitty-bare-{}", std::process::id());
 		let slashed = format!("/{name}");
 		shared_memory(&slashed, b"bare");
@@ -340,20 +405,25 @@ mod tests {
 		);
 		// Both names are one object, unlinked by the read.
 		assert_eq!(code(load(&command("t=s"), slashed.into_bytes())), "ENOENT");
-		// 255 bytes with the slash is the most a name may have.
-		let long = format!("/{}", "x".repeat(255));
-		assert_eq!(code(load(&command("t=s"), long.into_bytes())), "EINVAL");
 	}
 
+	#[cfg(unix)]
 	#[test]
-	fn shared_memory_names_with_a_nul_or_not_utf8_are_refused() {
-		for name in [&b"/poopterm\0kitty"[..], b"/poopterm-\xff"] {
-			assert_eq!(
-				code(load(&command("t=s"), name.to_vec())),
-				"EINVAL",
-				"{name:?}"
-			);
-		}
+	fn shared_memory_names_past_the_systems_limit_are_refused() {
+		let long = format!("/{}", "x".repeat(5000));
+		assert!(load(&command("t=s"), long.into_bytes()).is_err());
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn shared_memory_names_are_passed_on_as_sent() {
+		// A NUL cannot be; which other names are valid is up to the system.
+		assert_eq!(
+			code(load(&command("t=s"), b"/poopterm\0kitty".to_vec())),
+			"EINVAL"
+		);
+		assert!(load(&command("t=s"), b"/poopterm-\xff".to_vec()).is_err());
+		assert!(load(&command("t=s"), Vec::new()).is_err());
 	}
 
 	/// A shared memory object of `len` bytes that are never written, so it
@@ -491,16 +561,96 @@ mod tests {
 		assert!(!path.exists());
 	}
 
+	/// A new directory of ours in `parent`, for one test.
+	fn directory(parent: &Path, name: &str) -> PathBuf {
+		let path = parent.join(format!("{name}-{}", std::process::id()));
+		std::fs::create_dir(&path).unwrap();
+		#[cfg(unix)]
+		set_mode(&path, 0o700);
+		path
+	}
+
+	#[cfg(unix)]
+	fn set_mode(path: &Path, mode: u32) {
+		use std::os::unix::fs::PermissionsExt;
+		std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+	}
+
+	/// Reads `path` as a temporary file: whether it was deleted.
+	fn deleted(path: &Path) -> bool {
+		std::fs::write(path, b"pixels").unwrap();
+		let name = path.to_str().unwrap().as_bytes().to_vec();
+		assert_eq!(load(&command("t=t"), name).unwrap(), b"pixels", "{path:?}");
+		!path.exists()
+	}
+
 	#[test]
-	fn marked_files_outside_a_temporary_directory_are_refused() {
-		let subdir = std::env::temp_dir().join(format!("poopterm-kitty-sub-{}", std::process::id()));
-		std::fs::create_dir_all(&subdir).unwrap();
-		let nested = subdir.join("tty-graphics-protocol-nested");
-		std::fs::write(&nested, b"x").unwrap();
-		let name = nested.to_str().unwrap().as_bytes().to_vec();
-		assert_eq!(code(load(&command("t=t"), name)), "EINVAL");
-		assert!(nested.exists(), "an unmarked location is left alone");
-		std::fs::remove_dir_all(&subdir).unwrap();
+	fn the_marker_counts_anywhere_in_the_path_below_a_temporary_directory() {
+		// nix-shell and many programs give their children a TMPDIR of their own.
+		let plain = directory(&std::env::temp_dir(), "poopterm-kitty-plain");
+		assert!(deleted(&plain.join("tty-graphics-protocol-1.png")));
+		assert!(!deleted(&plain.join("image.png")));
+		let marked = directory(&plain, "tty-graphics-protocol");
+		assert!(deleted(&marked.join("image.png")));
+		assert!(deleted(&directory(&marked, "deeper").join("image.png")));
+		std::fs::remove_dir_all(&plain).unwrap();
+	}
+
+	#[test]
+	fn marked_files_outside_temporary_directories_are_kept() {
+		let base = directory(&std::env::temp_dir(), "poopterm-kitty-places")
+			.canonicalize()
+			.unwrap();
+		let (temporary, other) = (directory(&base, "a"), directory(&base, "b"));
+		let known = [other.join("missing"), temporary.clone()];
+		let inside = temporary.join("tty-graphics-protocol.png");
+		assert!(is_temporary(&inside, &known));
+		assert!(!is_temporary(
+			&other.join("tty-graphics-protocol.png"),
+			&known
+		));
+		// The directory itself is no file in it, nor is a name that starts alike.
+		assert!(!is_temporary(
+			&base.join("a-tty-graphics-protocol.png"),
+			&known
+		));
+		assert!(!is_temporary(&inside, &[]));
+		std::fs::remove_dir_all(&base).unwrap();
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_link_in_a_temporary_directory_does_not_reach_files_elsewhere() {
+		let here = std::env::current_dir().unwrap().join("target");
+		std::fs::create_dir_all(&here).unwrap();
+		let outside = directory(&here, "poopterm-kitty-linked");
+		let kept = outside.join("image.png");
+		std::fs::write(&kept, b"pixels").unwrap();
+		let link =
+			std::env::temp_dir().join(format!("tty-graphics-protocol-link-{}", std::process::id()));
+		std::os::unix::fs::symlink(&outside, &link).unwrap();
+		let name = link.join("image.png").to_str().unwrap().as_bytes().to_vec();
+		assert_eq!(load(&command("t=t"), name).unwrap(), b"pixels");
+		assert!(kept.exists(), "the marker is only in the link's name");
+		std::fs::remove_file(&link).unwrap();
+		std::fs::remove_dir_all(&outside).unwrap();
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn files_in_a_directory_others_can_change_are_kept() {
+		// Whoever can write there could swap a link in between our check and
+		// the deletion, and have us delete a file of ours elsewhere.
+		let shared = directory(&std::env::temp_dir(), "poopterm-kitty-shared");
+		let inner = directory(&shared, "inner");
+		let file = inner.join("tty-graphics-protocol.png");
+		for mode in [0o777, 0o770, 0o702] {
+			set_mode(&shared, mode);
+			assert!(!deleted(&file), "{mode:o}");
+		}
+		set_mode(&shared, 0o755);
+		assert!(deleted(&file));
+		std::fs::remove_dir_all(&shared).unwrap();
 	}
 
 	#[test]

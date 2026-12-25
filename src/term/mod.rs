@@ -120,6 +120,8 @@ mod kitty_feature;
 #[cfg(test)]
 mod kitty_feature_tests;
 #[cfg(test)]
+mod kitty_media_tests;
+#[cfg(test)]
 mod kitty_tests;
 pub(crate) mod locator;
 #[cfg(test)]
