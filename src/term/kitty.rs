@@ -12,14 +12,14 @@ use crate::graphics::{
 /// Longest chain of relative placements (the protocol asks for at least 8).
 const MAX_DEPTH: usize = 8;
 /// Largest placement extent in cells (`c`, `r`).
-const MAX_CELLS: usize = 4096;
+pub(super) const MAX_CELLS: usize = 4096;
 
 impl Term {
 	/// Runs one command and returns the reply to send, if any.
 	pub(crate) fn apply_kitty(&mut self, transmission: Transmission) -> Option<Vec<u8>> {
 		let Transmission { mut command, data } = transmission;
 		let action = command.letter(b'a', b't');
-		if action == b'q' && command.has(b'e') {
+		if command.is_feature_query() {
 			return self.kitty_feature_query(&command);
 		}
 		let result = if command.uint(b'i') != 0 && command.uint(b'I') != 0 {

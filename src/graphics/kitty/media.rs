@@ -19,6 +19,9 @@ use crate::sys::mem;
 /// Temporary files must contain this in their name to be read and deleted.
 const TEMP_MARKER: &str = "tty-graphics-protocol";
 
+/// The transmission media (`t`) this platform has.
+pub(crate) const MEDIA: &[u8] = if cfg!(unix) { b"dfts" } else { b"dft" };
+
 /// Returns the image data a command refers to; `payload` is the decoded
 /// payload (the data itself, or a path or shared memory name).
 pub(crate) fn load(command: &Command, payload: Vec<u8>) -> Result<Vec<u8>, Error> {
