@@ -1,8 +1,10 @@
 //! Kitty's graphics feature query (`a=q,e=…`, 0.50): report which keys an
 //! action accepts without touching any image.
 
-use super::kitty::MAX_CELLS;
-use crate::graphics::kitty::{self, Command};
+use crate::graphics::{
+	MAX_CELLS,
+	kitty::{self, Command},
+};
 
 /// Whether an action understands `key` with `value`; `None` when there is no
 /// such action. A key takes only the values the protocol gives a meaning and

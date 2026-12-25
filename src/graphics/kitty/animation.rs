@@ -50,11 +50,19 @@ pub(crate) struct Animation {
 	/// When the current frame ends; `None` while stopped or waiting for
 	/// frames.
 	due: Option<Instant>,
+	/// What the frames count against the storage quota.
+	bytes: usize,
+}
+
+/// What one frame counts against the storage quota.
+fn frame_bytes(bitmap: &Bitmap) -> usize {
+	bitmap.pixels.len() * 4 + FRAME_OVERHEAD
 }
 
 impl Animation {
 	pub(crate) fn new(root: Arc<Bitmap>) -> Self {
 		Self {
+			bytes: frame_bytes(&root),
 			frames: vec![Frame {
 				bitmap: root,
 				gap: 0,
@@ -85,12 +93,7 @@ impl Animation {
 	}
 
 	pub(crate) fn bytes(&self) -> usize {
-		let pixels: usize = self
-			.frames
-			.iter()
-			.map(|frame| frame.bitmap.pixels.len())
-			.sum();
-		pixels * 4 + self.frames.len() * FRAME_OVERHEAD
+		self.bytes
 	}
 
 	/// Appends a frame; a `gap` of 0 means the default.
@@ -99,6 +102,7 @@ impl Animation {
 			return Err(Error::new("ENOSPC", "too many frames"));
 		}
 		let gap = if gap == 0 { DEFAULT_GAP } else { gap };
+		self.bytes += frame_bytes(&bitmap);
 		self.frames.push(Frame { bitmap, gap });
 		// A loading timeline waiting at the last frame goes on.
 		if self.playback == Playback::Loading && self.due.is_none() {
@@ -109,15 +113,19 @@ impl Animation {
 
 	/// Drops the last frame, unless it is the only one.
 	pub(crate) fn pop(&mut self) {
-		if self.frames.len() > 1 {
-			self.frames.pop();
+		if self.frames.len() > 1
+			&& let Some(frame) = self.frames.pop()
+		{
+			self.bytes -= frame_bytes(&frame.bitmap);
 			self.current = self.current.min(self.frames.len() - 1);
 		}
 	}
 
 	/// Replaces the pixels of frame `index`.
 	pub(crate) fn replace(&mut self, index: usize, bitmap: Arc<Bitmap>) {
-		self.frames[index].bitmap = bitmap;
+		self.bytes += frame_bytes(&bitmap);
+		let old = std::mem::replace(&mut self.frames[index].bitmap, bitmap);
+		self.bytes -= frame_bytes(&old);
 	}
 
 	/// Sets the gap of frame `index`; 0 is ignored.
@@ -164,6 +172,7 @@ impl Animation {
 	/// Drops every frame but the first and stops (`a=d,d=f`).
 	pub(crate) fn truncate(&mut self) {
 		self.frames.truncate(1);
+		self.bytes = frame_bytes(&self.frames[0].bitmap);
 		self.current = 0;
 		self.stop();
 	}
@@ -361,5 +370,33 @@ mod tests {
 		}
 		let full = animation.push(animation.frame(0).unwrap().clone(), 0, Instant::now());
 		assert_eq!(full.unwrap_err().code, "ENOSPC");
+	}
+
+	#[test]
+	fn the_byte_count_follows_every_change_to_the_frames() {
+		let frame = |side: usize| Arc::new(bitmap(side, side, 1));
+		let counted = |animation: &Animation| {
+			let pixels: usize = (0..animation.len())
+				.map(|index| animation.frame(index).unwrap().pixels.len())
+				.sum();
+			pixels * 4 + animation.len() * FRAME_OVERHEAD
+		};
+		let mut animation = Animation::new(frame(3));
+		assert_eq!(animation.bytes(), counted(&animation));
+		for change in [
+			(|a, f| a.push(f(5), 0, Instant::now()).unwrap())
+				as fn(&mut Animation, &dyn Fn(usize) -> Arc<Bitmap>),
+			|a, f| a.push(f(2), 0, Instant::now()).unwrap(),
+			|a, f| a.replace(1, f(4)),
+			|a, f| a.replace(0, f(1)),
+			|a, _| a.pop(),
+			|a, f| a.push(f(6), 0, Instant::now()).unwrap(),
+			|a, _| a.truncate(),
+			|a, _| a.pop(),
+		] {
+			change(&mut animation, &frame);
+			assert_eq!(animation.bytes(), counted(&animation));
+		}
+		assert_eq!(animation.len(), 1);
 	}
 }

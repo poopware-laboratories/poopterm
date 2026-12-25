@@ -1,18 +1,19 @@
 //! Applies kitty graphics commands: transmit, place, query and delete.
 //! Virtual placements (`U=1`) live in the image store and are shown by
 //! Unicode placeholder text instead of at a position.
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use super::Term;
 use crate::graphics::{
-	Bitmap, Extent, KittyId, Placement, Rect,
+	Bitmap, Extent, KittyId, MAX_CELLS, Placement, Rect,
 	kitty::{self, Command, Error, Transmission},
 };
 
 /// Longest chain of relative placements (the protocol asks for at least 8).
 const MAX_DEPTH: usize = 8;
-/// Largest placement extent in cells (`c`, `r`).
-pub(super) const MAX_CELLS: usize = 4096;
+/// Most placements kept, on screen and in the scrollback; past that the
+/// oldest go.
+pub(super) const MAX_PLACEMENTS: usize = 4096;
 
 impl Term {
 	/// Runs one command and returns the reply to send, if any.
@@ -153,7 +154,19 @@ impl Term {
 			self.wrap_pending = false;
 		}
 		self.images.push(placement);
+		self.drop_oldest_kitty_placement();
 		Ok(())
+	}
+
+	/// Makes room once a new placement is one too many.
+	fn drop_oldest_kitty_placement(&mut self) {
+		let mut placed = self.images.iter().filter(|image| image.kitty.is_some());
+		if placed.nth(MAX_PLACEMENTS).is_some()
+			&& let Some(oldest) = self.images.iter().position(|image| image.kitty.is_some())
+		{
+			self.images.remove(oldest);
+			self.remove_orphans();
+		}
 	}
 
 	/// Where a placement relative to `parent` goes, after checking that the
@@ -172,22 +185,21 @@ impl Term {
 		};
 		let anchor =
 			find(parent).ok_or_else(|| Error::new("ENOPARENT", "parent placement not found"))?;
-		let mut depth = 1;
+		let mut depth = 0;
 		let mut link = Some(anchor);
 		while let Some(placement) = link {
 			if key.placement != 0 && placement.kitty == Some(key) {
 				return Err(Error::new("ECYCLE", "placement would be its own ancestor"));
 			}
-			link = placement.parent.and_then(find);
-			if link.is_some() {
-				depth += 1;
+			depth += 1;
+			// Unnamed placements of one image can form a loop among themselves.
+			if depth > MAX_DEPTH {
+				return Err(Error::new(
+					"ETOODEEP",
+					"relative placements nested too deeply",
+				));
 			}
-		}
-		if depth > MAX_DEPTH {
-			return Err(Error::new(
-				"ETOODEEP",
-				"relative placements nested too deeply",
-			));
+			link = placement.parent.and_then(find);
 		}
 		let col = (anchor.col as i64 + command.int(b'H')).max(0) as usize;
 		let row = anchor.row + command.int(b'V') as isize;
@@ -302,7 +314,7 @@ impl Term {
 	}
 
 	/// Images with a placement on either screen or a virtual placement.
-	pub(super) fn kitty_images_in_use(&self) -> Vec<u32> {
+	pub(super) fn kitty_images_in_use(&self) -> HashSet<u32> {
 		let placed = self.kitty_placements().map(|id| id.image);
 		placed.chain(self.kitty_images.virtual_ids()).collect()
 	}
@@ -319,7 +331,10 @@ impl Term {
 	fn remove_orphans(&mut self) {
 		for images in [&mut self.images, &mut self.primary_images] {
 			loop {
-				let ids: Vec<KittyId> = images.iter().filter_map(|p| p.kitty).collect();
+				if images.iter().all(|p| p.parent.is_none()) {
+					break;
+				}
+				let ids: HashSet<KittyId> = images.iter().filter_map(|p| p.kitty).collect();
 				let before = images.len();
 				images.retain(|p| p.parent.is_none_or(|parent| ids.contains(&parent)));
 				if images.len() == before {
