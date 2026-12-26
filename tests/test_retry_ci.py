@@ -76,16 +76,18 @@ class Decision(unittest.TestCase):
 class Main(unittest.TestCase):
     """main() with GitHub's API replaced by a dictionary of answers."""
 
-    def run_main(self, jobs, annotations, attempt='1'):
+    def run_main(self, jobs, annotations, attempt='1', event='pull_request', newest=77):
         calls, reruns = [], []
 
         def api(path):
             calls.append(path)
             if path.endswith('/jobs?per_page=100'):
                 return {'jobs': jobs}
+            if path == NEWEST_PUSH:
+                return {'workflow_runs': [{'id': newest}]}
             return [{'message': m} for m in annotations.get(int(path.split('/')[-2]), [])]
 
-        env = {'GITHUB_REPOSITORY': 'o/r', 'RUN_ID': '77', 'RUN_ATTEMPT': attempt}
+        env = {'GITHUB_REPOSITORY': 'o/r', 'RUN_ID': '77', 'RUN_ATTEMPT': attempt, 'RUN_EVENT': event}
         said = retry_ci.main(env, api, reruns.append)
         return said, calls, reruns
 
@@ -109,14 +111,62 @@ class Main(unittest.TestCase):
         self.assertEqual(reruns, [])
         self.assertEqual(calls, [])
 
+    def test_an_older_push_does_not_take_the_mac_from_a_newer_one(self):
+        # Pushes to main share the Mac jobs' concurrency groups: rerunning
+        # an older push's job would cancel the newer push's.
+        for name in ['macos', 'ios']:
+            jobs = GREEN + [job(2, name, 'cancelled'), job(10, 'release', 'skipped')]
+            said, calls, reruns = self.run_main(jobs, {2: STRANDED}, event='push', newest=78)
+            self.assertEqual(reruns, [], name)
+            self.assertIn(NEWEST_PUSH, calls)
+            self.assertIn('newer push', said)
 
+    def test_the_newest_push_runs_again(self):
+        jobs = GREEN + [job(2, 'macos', 'cancelled'), job(10, 'release', 'skipped')]
+        _, _, reruns = self.run_main(jobs, {2: STRANDED}, event='push', newest=77)
+        self.assertEqual(reruns, ['77'])
+
+    def test_a_release_left_without_its_ios_app_is_finished_whatever_came_after(self):
+        # release-ios has a group of its own, and its draft still needs it.
+        jobs = GREEN + [job(2, 'macos', 'success'), job(4, 'ios', 'success'), job(11, 'release-ios', 'cancelled')]
+        _, _, reruns = self.run_main(jobs, {11: STRANDED}, event='push', newest=78)
+        self.assertEqual(reruns, ['77'])
+
+    def test_runs_that_are_not_pushes_have_groups_of_their_own(self):
+        jobs = GREEN + [job(2, 'macos', 'cancelled')]
+        for event in ['pull_request', 'schedule', 'workflow_dispatch']:
+            _, calls, reruns = self.run_main(jobs, {2: STRANDED}, event=event, newest=78)
+            self.assertEqual(reruns, ['77'], event)
+            self.assertNotIn(NEWEST_PUSH, calls)
+
+
+def flow_list(text):
+    """The items of a YAML flow list: a comma splits them unless quoted."""
+    items = re.findall(r"""\s*(?:"([^"]*)"|'([^']*)'|([^,'"]+))\s*(?:,|$)""", text)
+    return [(double or single or plain).strip() for double, single, plain in items]
+
+
+NEWEST_PUSH = 'repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1'
+CI = (ROOT / '.github/workflows/ci.yml').read_text()
 WORKFLOW = (ROOT / '.github/workflows/retry.yml').read_text()
 
 
 class Workflow(unittest.TestCase):
     def test_it_follows_every_completed_ci_run(self):
-        self.assertIn('workflow_run:\n    workflows: [Build, test and release]\n    types: [completed]\n', WORKFLOW)
-        self.assertIn('name: Build, test and release\n', (ROOT / '.github/workflows/ci.yml').read_text())
+        trigger = re.search(r'workflow_run:\n(?:    #.*\n)*    workflows: \[(.*)\]\n    types: \[completed\]\n', WORKFLOW)
+        name = re.match(r'name: (.*)\n', CI)
+        self.assertEqual(flow_list(trigger[1]), [name[1]])
+
+    def test_a_comma_in_an_unquoted_name_makes_two(self):
+        # How the trigger was written until 2026-12-26: it named no workflow, so it never ran.
+        self.assertEqual(flow_list('Build, test and release'), ['Build', 'test and release'])
+        self.assertEqual(flow_list('"Build, test and release", Fuzz'), ['Build, test and release', 'Fuzz'])
+        self.assertEqual(flow_list("'Build, test and release'"), ['Build, test and release'])
+
+    def test_it_knows_which_jobs_pushes_to_main_share(self):
+        shared = re.findall(r"group: ci-(\w+)-\$\{\{ github\.event_name == 'push' && github\.ref", CI)
+        self.assertEqual(sorted(shared), sorted(retry_ci.SHARED))
+        self.assertIn('RUN_EVENT: ${{ github.event.workflow_run.event }}', WORKFLOW)
 
     def test_it_runs_only_for_failed_runs(self):
         self.assertIn("if: github.event.workflow_run.conclusion == 'failure'", WORKFLOW)
