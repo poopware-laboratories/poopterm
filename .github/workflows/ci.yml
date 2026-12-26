@@ -877,12 +877,38 @@ jobs:
             [ "$result" = success ] || exit 1
           done
 
+  # Whether this commit passed on a Mac: in the Apple jobs or, when GitHub
+  # found no runner for one, on the Mac of someone .github/mac-signers lists,
+  # who signed it off with scripts/mac_signoff.py. A failed job is final.
+  mac-checked:
+    needs: [macos, ios]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask the Apple jobs, or a Mac owner's sign-off
+        env:
+          MACOS: ${{ needs.macos.result }}
+          IOS: ${{ needs.ios.result }}
+        run: |
+          # Most commits have no such tag; the script says so if it matters.
+          git fetch --no-tags origin "+refs/tags/mac/$GITHUB_SHA:refs/tags/mac/$GITHUB_SHA" || true
+          python3 scripts/mac_signoff.py check "$GITHUB_SHA" "$MACOS" "$IOS"
+
   release:
-    needs: [ci-passed, macos, ios]
+    needs: [ci-passed, mac-checked]
     # release.sh decides whether this run releases: weekly, or a push with a
-    # security fix or after a missed week. The Apple jobs are here, not in
-    # ci-passed, so a release still waits for them while a merge does not.
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # security fix or after a missed week. The Apple jobs are behind
+    # mac-checked, not in ci-passed, so a release waits for a Mac while a
+    # merge does not. always(), here and in the jobs below, because a job is
+    # otherwise skipped when any job before it was cancelled, signed off or
+    # not; so each asks for the successes it needs by name.
+    if: >-
+      always() && needs.ci-passed.result == 'success' && needs.mac-checked.result == 'success' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     # Builds the Debian and RPM packages after the version bump, in the same
     # container as the debian-package job. No caches: what ships is built
     # from the tag and pinned downloads alone.
@@ -936,7 +962,7 @@ jobs:
   # release-ios then publishes.
   release-arm:
     needs: [release]
-    if: needs.release.outputs.version != ''
+    if: always() && needs.release.result == 'success' && needs.release.outputs.version != ''
     runs-on: ubuntu-26.04-arm
     # As the release job: the PGO build compiles three times.
     timeout-minutes: 60
@@ -977,7 +1003,7 @@ jobs:
   # As release-arm, beside it, for the 32-bit ARM .deb.
   release-armhf:
     needs: [release]
-    if: needs.release.outputs.version != ''
+    if: always() && needs.release.result == 'success' && needs.release.outputs.version != ''
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     permissions:
@@ -1021,7 +1047,7 @@ jobs:
   # next stable download link.
   release-windows:
     needs: [release]
-    if: needs.release.outputs.version != ''
+    if: always() && needs.release.result == 'success' && needs.release.outputs.version != ''
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     permissions:
@@ -1093,7 +1119,10 @@ jobs:
   # assets once published.
   release-ios:
     needs: [release, release-arm, release-armhf, release-windows]
-    if: needs.release.outputs.version != ''
+    if: >-
+      always() && needs.release.result == 'success' && needs.release-arm.result == 'success' &&
+      needs.release-armhf.result == 'success' && needs.release-windows.result == 'success' &&
+      needs.release.outputs.version != ''
     runs-on: macos-26
     timeout-minutes: 60
     permissions:

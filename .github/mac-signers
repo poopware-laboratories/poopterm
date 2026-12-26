@@ -1,0 +1,7 @@
+# Whose word a release takes that a commit passed on a Mac, when GitHub had
+# no Mac for the Apple jobs: the public SSH keys of Mac owners, in the
+# format of ssh-keygen(1), "ALLOWED SIGNERS". See CONTRIBUTING.md, "Signing
+# off on a Mac". One line each; only Ed25519 keys, and only for Git:
+#
+#   name namespaces="git" ssh-ed25519 AAAA...
+#   name namespaces="git",valid-before="20271231" ssh-ed25519 AAAA...
