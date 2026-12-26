@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SOURCE = Path(__file__).parents[1]
 sys.path.insert(0, str(SOURCE / 'scripts'))
@@ -809,10 +810,147 @@ class Install(Runner):
         self.assertFalse(self.machine.builds)
 
     def test_the_check_before_the_build_wants_the_llvm_tools(self):
-        # `make pgo-install` should not train nothing and install a plain build.
+        # `make install` should not train nothing and install a plain build.
         (self.base / f'sysroot/lib/rustlib/{LINUX}/bin/llvm-profdata').unlink()
         with self.assertRaisesRegex(BuildError, 'rustup component add llvm-tools'):
             self.installer().check_install()
+
+
+class BeforeInstalling(Runner):
+    """`make install` says what this system gets, and stops over anything it
+    can know now rather than minutes later."""
+
+    # What each system can have, and the reason BOLT is left out.
+    SYSTEMS = (('x86_64-unknown-linux-gnu', 'LTO, PGO and BOLT', None),
+               ('x86_64-unknown-linux-musl', 'LTO, PGO and BOLT', None),
+               ('aarch64-unknown-linux-gnu', 'LTO and PGO', 'Cortex-A53'),
+               ('armv7-unknown-linux-gnueabihf', 'LTO and PGO', 'not available here'),
+               ('aarch64-apple-darwin', 'LTO and PGO', 'not available here'),
+               ('x86_64-apple-darwin', 'LTO and PGO', 'not available here'),
+               ('x86_64-unknown-freebsd', 'LTO and PGO', 'not available here'))
+
+    def setUp(self):
+        super().setUp()
+        self.prefix = self.base / 'prefix'
+        self.prefix.mkdir()
+
+    def said(self, **env):
+        self.output.clear()
+        self.runner(PREFIX=str(self.prefix), **env).prepare()
+        return self.printed()
+
+    def test_it_says_what_each_system_gets(self):
+        for host, build, without_bolt in self.SYSTEMS:
+            with self.subTest(host=host):
+                self.use(host)
+                said = self.said()
+                self.assertIn(f'{host}: {build},', said)
+                if without_bolt:
+                    self.assertRegex(said, rf'without BOLT: .*{without_bolt}')
+                else:
+                    self.assertNotIn('without BOLT', said)
+        self.assertEqual(self.machine.builds, [])
+
+    def test_what_it_says_is_what_gets_built(self):
+        for host in [LINUX, 'aarch64-apple-darwin', 'x86_64-unknown-freebsd']:
+            for env in [{}, {'POOPTERM_PORTABLE': '0'}, {'TUNE': 'native'}, {'LLVM_BOLT': 'llvm-bolt-99'}]:
+                with self.subTest(host=host, env=env):
+                    self.use(host)
+                    said = self.said(**env)
+                    self.runner(PREFIX=str(self.prefix), **env).dist(2)
+                    self.assertEqual('PGO and BOLT' in said, self.manifest()['tier'] == 'pgo+bolt')
+                    self.assertEqual('for this CPU' in said, self.manifest()['tuning'] == 'native')
+
+    def test_the_cpu_it_builds_for_is_named(self):
+        self.assertIn('for any x86_64 CPU', self.said())
+        self.assertIn('for this CPU only', self.said(TUNE='native'))
+        self.assertIn('for the CPU in RUSTFLAGS', self.said(RUSTFLAGS='-Ctarget-cpu=haswell'))
+        self.use('aarch64-apple-darwin')
+        # What the Makefile passes: a local build, tuned to the Mac it is on.
+        self.assertIn('for this CPU only', self.said(POOPTERM_PORTABLE='0'))
+        self.assertIn('for any aarch64 CPU', self.said(POOPTERM_PORTABLE='1'))
+
+    def test_a_missing_or_old_bolt_is_said_before_the_build_not_after(self):
+        said = self.said(LLVM_BOLT='llvm-bolt-99')
+        self.assertIn('LTO and PGO,', said)
+        self.assertRegex(said, 'without BOLT: .*no llvm-bolt-99')
+        self.machine.bolt_version = '19.1.0'
+        self.assertRegex(self.said(), "without BOLT: .*llvm-bolt is LLVM 19.1.0, but rustc's is 23.1.7")
+
+    def test_without_the_llvm_tools_it_names_both_ways_on(self):
+        (self.base / f'sysroot/lib/rustlib/{LINUX}/bin/llvm-profdata').unlink()
+        with self.assertRaisesRegex(BuildError, r'rustup component add llvm-tools.*scripts/install\.sh'):
+            self.said()
+
+    def test_a_missing_part_of_bolt_counts_as_missing(self):
+        # Debian's packages install llvm-bolt and merge-fdata with a version.
+        said = self.said(MERGE_FDATA='merge-fdata-99')
+        self.assertIn('LTO and PGO,', said)
+        self.assertRegex(said, 'without BOLT: .*no merge-fdata-99')
+
+    def test_nobody_is_sent_to_install_a_bolt_that_would_not_be_used(self):
+        for host in ['aarch64-unknown-linux-gnu', 'aarch64-apple-darwin', 'x86_64-unknown-freebsd']:
+            with self.subTest(host=host):
+                self.use(host)
+                self.assertNotIn('llvm-bolt-99', self.said(LLVM_BOLT='llvm-bolt-99'))
+
+    def test_tuning_for_this_cpu_keeps_bolt(self):
+        self.assertIn('LTO, PGO and BOLT, for this CPU only', self.said(TUNE='native'))
+
+    def test_a_mistyped_choice_stops_it_before_the_build(self):
+        with self.assertRaisesRegex(BuildError, "TUNE is 'fast'; use native or portable"):
+            self.said(TUNE='fast')
+        self.assertEqual((self.output, self.machine.builds), ([], []))
+
+    def test_what_ships_after_a_failed_pgo_build_says_why_there_is_no_bolt(self):
+        for host, reason in [(LINUX, 'skipped: no PGO build'), ('aarch64-unknown-linux-gnu', 'Cortex-A53'),
+                             ('aarch64-apple-darwin', 'not available here'), ('x86_64-unknown-freebsd', 'not available here')]:
+            with self.subTest(host=host):
+                self.use(host)
+                self.machine.fail = {'pgo'}
+                self.runner(PREFIX=str(self.prefix)).dist(2)
+                self.assertEqual(self.manifest()['tier'], 'release')
+                self.assertIn(reason, self.manifest()['stages']['bolt'])
+
+    @unittest.skipIf(os.name == 'nt' or (hasattr(os, 'geteuid') and os.geteuid() == 0), 'needs file permissions')
+    def test_only_missing_tools_are_answered_with_the_plain_build(self):
+        # A plain build could not be installed there either.
+        self.prefix.chmod(0o555)
+        self.addCleanup(self.prefix.chmod, 0o755)
+        with self.assertRaisesRegex(BuildError, 'not writable') as refused:
+            self.said()
+        self.assertNotIn('scripts/install.sh', str(refused.exception))
+
+    def test_the_readme_promises_bolt_where_it_ships(self):
+        table = re.findall(r'(?m)^\| (.+?) \| (LTO and PGO.*?) \|$', (SOURCE / 'README.md').read_text())
+        promised = {system: 'BOLT' in build for system, build in table}
+        self.assertEqual(promised, {'Linux on x86-64': True, 'Linux on arm64, FreeBSD, macOS': False})
+        for host, build, _ in self.SYSTEMS:
+            name = 'Linux on x86-64' if host.startswith('x86_64-unknown-linux') else 'Linux on arm64, FreeBSD, macOS'
+            self.assertEqual('BOLT' in build, promised[name], host)
+
+    def test_only_sudo_in_someone_elses_checkout_is_turned_away(self):
+        sudo, doas = {'SUDO_USER': 'me'}, {'DOAS_USER': 'me'}
+        for env, euid, owner, turned_away in [
+                (sudo, 0, 1000, True), (doas, 0, 1000, True),
+                # Yourself; a shell that sudo -u started for another user.
+                ({}, 1000, 1000, False), (sudo, 1001, 1000, False),
+                # root's own checkout, and a container, where root is all there is.
+                (sudo, 0, 0, False), ({}, 0, 0, False), ({}, 0, 1000, False)]:
+            with self.subTest(env=env, euid=euid, owner=owner):
+                self.assertEqual(pgo.borrowed_root(env, euid, owner), turned_away)
+
+    @unittest.skipIf(os.name == 'nt' or (hasattr(os, 'geteuid') and os.geteuid() == 0), 'needs a checkout that is not root\'s')
+    def test_sudo_make_install_stops_before_root_builds_anything(self):
+        with mock.patch.object(os, 'geteuid', return_value=0):
+            with self.assertRaisesRegex(BuildError, 'without sudo'):
+                self.said(SUDO_USER='me')
+            self.assertEqual(self.machine.builds, [])
+            # Copying a finished build as root is what root is for.
+            runner = self.runner(PREFIX=str(self.prefix), SUDO_USER='me')
+            runner.dist(2)
+            runner.install()
+        self.assertEqual(json.loads((self.prefix / 'bin/poopterm').read_text())['kind'], 'bolted')
 
 
 class Housekeeping(Runner):
@@ -1024,6 +1162,15 @@ class CommandLine(Runner):
         self.assertIn('no installer for Windows', self.warned())
         self.assertEqual(self.machine.builds, [])
 
+    def test_the_command_make_runs_announces_the_build_or_fails(self):
+        self.assertEqual(self.main('install-check', PREFIX=str(self.base / 'prefix')), 0)
+        self.assertIn(f'{LINUX}: LTO, PGO and BOLT, for any x86_64 CPU', self.printed())
+        self.output.clear()
+        (self.base / f'sysroot/lib/rustlib/{LINUX}/bin/llvm-profdata').unlink()
+        self.assertEqual(self.main('install-check', PREFIX=str(self.base / 'prefix')), 1)
+        self.assertIn('scripts/install.sh', self.warned())
+        self.assertEqual((self.output, self.machine.builds), ([], []))
+
     def test_doctor_fails_when_a_needed_tool_is_missing(self):
         self.assertEqual(self.main('doctor'), 0)
         (self.base / f'sysroot/lib/rustlib/{LINUX}/bin/llvm-strip').unlink()
@@ -1041,13 +1188,34 @@ class Entrances(unittest.TestCase):
 
     def test_make_checks_builds_then_installs(self):
         env = 'POOPTERM_PORTABLE=0 TUNE= SESSIONS=0'
-        self.assertEqual(self.make('pgo-install', 'PGO_MIB=3'), [
-            'PREFIX=/usr/local DESTDIR= sh scripts/pgo.sh install-check',
-            f'{env} DESTDIR= sh scripts/pgo.sh dist 3',
-            'PREFIX=/usr/local DESTDIR= sh scripts/pgo.sh install'])
+        # pgo-install is the older name.
+        for target in ['install', 'pgo-install']:
+            self.assertEqual(self.make(target, 'PGO_MIB=3'), [
+                'PREFIX=/usr/local POOPTERM_PORTABLE=0 TUNE= DESTDIR= sh scripts/pgo.sh install-check',
+                f'{env} DESTDIR= sh scripts/pgo.sh dist 3',
+                'PREFIX=/usr/local DESTDIR= sh scripts/pgo.sh install'])
+
+    def test_make_stops_at_the_first_step_that_fails(self):
+        # Never a build after a failed check, nor a copy of a failed build.
+        steps = ['install-check', 'dist', 'install']
+        for failing in [*steps, None]:
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
+                (Path(directory) / 'scripts').mkdir()
+                shutil.copy(SOURCE / 'Makefile', directory)
+                (Path(directory) / 'scripts/pgo.sh').write_text(f'echo "$1" >> log\n[ "$1" != "{failing}" ]\n')
+                made = subprocess.run(['make', 'install'], cwd=directory, capture_output=True, check=False)
+                self.assertEqual(made.returncode == 0, failing is None)
+                ran = (Path(directory) / 'log').read_text().split()
+                self.assertEqual(ran, steps[:steps.index(failing) + 1] if failing else steps)
+
+    def test_make_alone_stays_the_quick_plain_build(self):
+        for target in [[], ['all']]:
+            self.assertEqual(self.make(*target), ['sh scripts/build.sh --release --locked'])
 
     def test_make_passes_the_choices_on(self):
-        lines = self.make('pgo-install', 'TUNE=native', 'SESSIONS=1', 'POOPTERM_PORTABLE=1', 'DESTDIR=/s', 'PREFIX=/usr')
+        lines = self.make('install', 'TUNE=native', 'SESSIONS=1', 'POOPTERM_PORTABLE=1', 'DESTDIR=/s', 'PREFIX=/usr')
+        # What it announces is decided by the same choices as the build.
+        self.assertIn('PREFIX=/usr POOPTERM_PORTABLE=1 TUNE=native DESTDIR=/s sh', lines[0])
         self.assertIn('POOPTERM_PORTABLE=1 TUNE=native SESSIONS=1 DESTDIR=/s sh', lines[1])
         self.assertIn('PREFIX=/usr DESTDIR=/s', lines[2])
 

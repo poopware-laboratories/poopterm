@@ -158,7 +158,7 @@ make pgo-use         # dogfood the instrumented terminal; closing it adds a prof
 make pgo-build       # rebuild from every profile collected so far
 make bolt            # Linux: profile the PGO build and lay it out with BOLT
 make pgo-compare     # release vs PGO vs BOLT, same benchmark
-make pgo-install     # build what releases ship and install it system-wide
+make install         # build what releases ship and install it system-wide
 make pgo-clean       # forget the profiles
 make pgo-clean-all   # forget the PGO and BOLT builds too
 make doctor          # the LLVM tools found and their versions; changes nothing
@@ -205,9 +205,10 @@ notes say so for the x86-64 packages. The armhf package is a plain,
 cross-compiled release build.
 
 `dist` trains from scratch each time; `SESSIONS=1` adds what `make pgo-use`
-saved. `make pgo-install` builds and installs the same binary, after checking
-that the tools and the destination are there, and compares what it installed
-with what it built. `TUNE=native` tunes it for this CPU and `TUNE=portable`
+saved. `make install` (once `make pgo-install`, which still works) builds and
+installs the same binary. It first says what this system gets, and stops if
+the tools or the destination are missing or if `sudo` would make root build
+in your checkout; afterwards it compares what it installed with what it built. `TUNE=native` tunes it for this CPU and `TUNE=portable`
 for any; the default is native on macOS and portable elsewhere.
 
 PGO needs rustup's `llvm-tools` component (`rustup component add

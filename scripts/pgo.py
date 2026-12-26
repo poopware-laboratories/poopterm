@@ -17,7 +17,8 @@ usage: scripts/pgo.py [COMMAND] [MIB]
   dist [MIB]       what releases ship, at target/release/poopterm: PGO, and
                    BOLT on x86-64 Linux. If BOLT fails, the PGO build; if PGO does,
                    a plain one. Says so, and in target/pgo/manifest.json
-  install-check    whether `install` could work, before building for it
+  install-check    what `dist` would build here, and whether `install` could
+                   work, before building for it
   install          install what `dist` built, and check it (not on Windows)
   describe         one line on how `dist` built its binary
   compare [MIB]    size and speed of the plain, PGO and BOLT builds
@@ -67,6 +68,12 @@ def describe(root):
     how = {'pgo+bolt': 'with profile-guided optimization and BOLT', 'pgo': 'with profile-guided optimization',
            'release': 'as a plain release build'}[manifest['tier']]
     return f"Built {how} (rustc {manifest['rustc']}, LLVM {manifest['llvm']})."
+
+
+def borrowed_root(env, euid, owner):
+    """Whether sudo or doas runs this in a checkout of someone else's, where
+    a build would leave files that are root's."""
+    return euid == 0 and owner != 0 and bool(env.get('SUDO_USER') or env.get('DOAS_USER'))
 
 
 class Runner:
@@ -252,20 +259,20 @@ class Runner:
 
     def dist(self, mib):
         self.manifest.unlink(missing_ok=True)
-        stages = {'pgo': 'ran', 'bolt': 'not available here'}
+        without_bolt = self.without_bolt()
+        stages = {'pgo': 'ran', 'bolt': without_bolt}
         try:
             binary, tier = self.optimize(self.fresh_profile(mib), shipping=True), 'pgo'
         except BuildError as error:
             self.warn(f'PGO failed ({error}); shipping a plain release build')
-            stages = {'pgo': f'failed: {error}', 'bolt': 'skipped: no PGO build'}
+            stages['pgo'] = f'failed: {error}'
+            if self.target.ships_bolt:
+                stages['bolt'] = 'skipped: no PGO build'
             binary, tier = self.plain(shipping=True), 'release'
-        if self.target.bolt and not self.target.ships_bolt:
-            stages['bolt'] = "not used: it would undo the linker's fix for Cortex-A53 CPUs"
-        elif tier == 'pgo' and self.target.bolt:
+        if tier == 'pgo' and self.target.ships_bolt:
             try:
-                if problem := self.tools.bolt_problem():
-                    stages['bolt'] = f'skipped: {problem}'
-                    self.warn(f'{problem}; shipping the PGO build')
+                if without_bolt:
+                    self.warn(f"{without_bolt.removeprefix('skipped: ')}; shipping the PGO build")
                 else:
                     binary, tier, stages['bolt'] = self.bolt(mib), 'pgo+bolt', 'ran'
             except BuildError as error:
@@ -274,6 +281,20 @@ class Runner:
         self.place(binary, strip=tier == 'pgo' and self.target.bolt)
         self.verify(self.release)
         self.record(tier, stages)
+
+    def without_bolt(self):
+        """Why `dist` stops at PGO on this system, or None."""
+        if not self.target.bolt:
+            return 'not available here'
+        if not self.target.ships_bolt:
+            return "not used: it would undo the linker's fix for Cortex-A53 CPUs"
+        return (problem := self.tools.bolt_problem()) and f'skipped: {problem}'
+
+    def tuned(self):
+        """What CPU `dist` builds for: RUSTFLAGS, native or portable."""
+        flags = llvm_tools.rustflags(self.env, self.target, '')
+        return ('RUSTFLAGS' if any('target-cpu' in flag for flag in flags)
+                else llvm_tools.tuning(self.env, self.target, True))
 
     def fresh_profile(self, mib):
         """Trained by this run alone, plus the saved sessions if asked."""
@@ -318,11 +339,9 @@ class Runner:
             raise BuildError(f'{path} says {said!r}, not version {self.version()}')
 
     def record(self, tier, stages):
-        flags = llvm_tools.rustflags(self.env, self.target, '')
-        custom = any('target-cpu' in flag for flag in flags)
         manifest = {
             'target': self.target.triple, 'version': self.version(), 'tier': tier, 'stages': stages,
-            'tuning': 'RUSTFLAGS' if custom else llvm_tools.tuning(self.env, self.target, True),
+            'tuning': self.tuned(),
             'rustc': self.tools.rustc, 'llvm': self.tools.llvm, 'tools': self.tools.versions(),
             'size': self.release.stat().st_size, 'sha256': sha256(self.release)}
         self.manifest.write_text(json.dumps(manifest, indent=2) + '\n')
@@ -345,6 +364,23 @@ class Runner:
 
     def install_root(self):
         return Path(self.env.get('DESTDIR', '') + (self.env.get('PREFIX') or '/usr/local'))
+
+    def prepare(self):
+        """For `make install`, before its builds: says what they will be, and
+        stops over what would only fail after them."""
+        try:
+            self.check_install()
+        except llvm_tools.MissingComponent as error:
+            raise BuildError(f'{error}; or install a plain release build with scripts/install.sh') from error
+        if hasattr(os, 'geteuid') and borrowed_root(self.env, os.geteuid(), self.root.stat().st_uid):
+            raise BuildError('run this without sudo: it builds as you, and asks for root itself to copy the files')
+        without_bolt = self.without_bolt()
+        cpu = {'RUSTFLAGS': 'the CPU in RUSTFLAGS', 'native': 'this CPU only',
+               'portable': f'any {self.target.arch} CPU'}[self.tuned()]
+        self.out(f"pgo: {self.target.triple}: {'LTO and PGO' if without_bolt else 'LTO, PGO and BOLT'}, for {cpu}")
+        if without_bolt:
+            self.out(f'pgo: without BOLT: {without_bolt}')
+        self.out('pgo: this builds Poopterm twice and trains it in between, which takes minutes')
 
     def check_install(self):
         """What would only fail after three builds."""
@@ -441,7 +477,7 @@ def main(argv=None, runner=None):
         elif options.command in ('train', 'dist', 'compare'):
             getattr(runner, options.command)(mib)
         elif options.command == 'install-check':
-            runner.check_install()
+            runner.prepare()
         else:
             getattr(runner, options.command.replace('-', '_'))()
     except (BuildError, OSError) as error:
