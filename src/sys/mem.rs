@@ -115,10 +115,13 @@ pub(crate) fn anonymous(name: &CStr) -> io::Result<OwnedFd> {
 
 /// Opens the POSIX shared memory object `name` (`/` and a name without
 /// another `/`), read only, or read and write after creating it when
-/// `create` is set. POSIX closes it on exec.
+/// `create` is set. POSIX closes it on exec. On Linux the names are files
+/// in `/dev/shm`, so a FIFO there is opened without waiting for a writer.
 pub(crate) fn shm_open(name: &CStr, create: bool) -> io::Result<OwnedFd> {
 	let flags = if create {
 		libc::O_CREAT | libc::O_RDWR
+	} else if cfg!(target_os = "linux") {
+		libc::O_RDONLY | libc::O_NONBLOCK
 	} else {
 		libc::O_RDONLY
 	};

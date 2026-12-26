@@ -52,8 +52,14 @@ impl Term {
 		command: &mut Command,
 		data: Result<Vec<u8>, Error>,
 	) -> Result<(), Error> {
-		let data = kitty::load(command, data?)?;
-		let id = self.kitty_target(command)?;
+		let id = match self.kitty_target(command) {
+			Ok(id) => id,
+			Err(error) => {
+				// A temporary file is used up all the same.
+				kitty::load_with(command, data?, |_| Ok(())).ok();
+				return Err(error);
+			}
+		};
 		let animation = &self.kitty_images.get(id).unwrap().animation;
 		let root = animation.frame(0).unwrap();
 		let (width, height) = (root.width, root.height);
@@ -63,11 +69,14 @@ impl Term {
 				command.set(key, size as i64);
 			}
 		}
-		let data = kitty::decode(command, &data)?;
 		let at = (command.uint(b'x') as usize, command.uint(b'y') as usize);
-		if at.0 + data.width > width || at.1 + data.height > height {
-			return Err(Error::new("EINVAL", "frame data outside the image"));
-		}
+		let data = kitty::load_with(command, data?, |data| {
+			let data = kitty::decode(command, data)?;
+			if at.0 + data.width > width || at.1 + data.height > height {
+				return Err(Error::new("EINVAL", "frame data outside the image"));
+			}
+			Ok(data)
+		})?;
 		let edit = frame_number(command, b'r');
 		let base = if edit != 0 {
 			edit

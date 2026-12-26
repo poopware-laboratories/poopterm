@@ -407,7 +407,13 @@ with `font_path` or `POOPTERM_FONT`.
   image, 320 MiB of decoded images and 4,096 images per terminal (least
   recently used, transient and off-screen images are evicted first),
   65,536 frames per image. File transmissions accept only absolute paths
-  outside `/proc`, `/sys` and `/dev` (except `/dev/shm`). Indexed images
+  outside `/proc`, `/sys` and `/dev` (except `/dev/shm`). A temporary file
+  (`t=t`) is deleted once read when its path contains
+  `tty-graphics-protocol` and it lies below a temporary directory, with no
+  directory in between that other users can write to; any other is read and
+  kept. Whatever keeps a file or shared memory from being shown, the reply is
+  `EBADF:Failed to read image file`, so a program on another machine learns
+  nothing about local files; the reason is in Diagnostics. Indexed images
   keep the colors resolved when they arrived; a later theme change does not
   recolor them. See the [protocol specification](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
 

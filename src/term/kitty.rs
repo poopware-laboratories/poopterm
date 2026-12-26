@@ -47,16 +47,14 @@ impl Term {
 		data: Result<Vec<u8>, Error>,
 		action: u8,
 	) -> Result<(), Error> {
-		let data = kitty::load(command, data?)?;
-		let format = command.uint(b'f');
-		let bitmap = if matches!(format, 8 | 16) {
-			Arc::new(kitty::decode_indexed(command, &data, |index| {
-				self.image_color(index)
-			})?)
-		} else {
-			Arc::new(kitty::decode(command, &data)?)
-		};
-		drop(data);
+		let indexed = matches!(command.uint(b'f'), 8 | 16);
+		let bitmap = Arc::new(kitty::load_with(command, data?, |data| {
+			if indexed {
+				kitty::decode_indexed(command, data, |index| self.image_color(index))
+			} else {
+				kitty::decode(command, data)
+			}
+		})?);
 		if action == b'q' {
 			return Ok(());
 		}

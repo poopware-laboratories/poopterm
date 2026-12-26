@@ -16,7 +16,7 @@ pub(crate) use animation::Playback;
 pub(crate) use command::{Command, Error};
 pub(crate) use compose::compose;
 pub(crate) use decode::{MAX_SIDE, decode, decode_indexed};
-pub(crate) use media::{MEDIA, load};
+pub(crate) use media::{MEDIA, load_with};
 pub(crate) use placeholder::{Cell as PlaceholderInput, PLACEHOLDER, resolve_row};
 pub(crate) use receiver::{Receiver, Transmission};
 pub(crate) use store::Store;
