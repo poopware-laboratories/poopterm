@@ -149,6 +149,7 @@ impl Term {
 				let (cx, cy, wrap) = (self.cx, self.cy, self.wrap_pending);
 				self.restore_cursor();
 				(self.cx, self.cy, self.wrap_pending) = (cx, cy, wrap);
+				self.keep_cursor_in_origin();
 			}
 			(_, false) => {
 				let (cx, cy, fg, bg) = (self.cx, self.cy, self.fg, self.bg);
@@ -157,6 +158,7 @@ impl Term {
 					self.kept_alternate = grid;
 				}
 				(self.cx, self.cy, self.fg, self.bg) = (cx, cy, fg, bg);
+				self.keep_cursor_in_origin();
 			}
 		}
 	}
