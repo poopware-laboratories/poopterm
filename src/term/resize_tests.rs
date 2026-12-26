@@ -292,3 +292,45 @@ fn jumping_to_an_earlier_prompt_after_a_resize_lands_on_that_prompt() {
 		.collect();
 	assert_eq!(prompts, ["$ first", "$ second", "$ third", "$"]);
 }
+
+#[test]
+fn behind_a_full_screen_program_the_shells_margins_follow_the_size() {
+	for (cols, rows) in [(20, 30), (20, 5), (30, 30), (9, 12), (20, 12)] {
+		let mut t = ten_lines_and_a_prompt();
+		feed(&mut t, b"\x1b[?1049h");
+		t.resize(cols, rows);
+		feed(&mut t, b"\x1b[?1049l");
+		let size = (cols, rows);
+		assert_eq!((t.scroll_top, t.scroll_bottom), (0, rows - 1), "{size:?}");
+		assert_eq!((t.left_margin, t.right_margin), (0, cols - 1), "{size:?}");
+	}
+}
+
+#[test]
+fn a_screen_enlarged_behind_a_program_scrolls_into_history_again() {
+	let mut t = terminal(20, 4);
+	feed(&mut t, b"$ vim\r\n\x1b[?1049h");
+	t.resize(20, 6);
+	feed(&mut t, b"\x1b[?1049l");
+	for n in 0..8 {
+		feed(&mut t, format!("line {n}\r\n").as_bytes());
+	}
+	assert_eq!(history(&t), ["$ vim", "line 0", "line 1", "line 2"]);
+	assert_eq!(
+		screen(&t)[..5],
+		["line 3", "line 4", "line 5", "line 6", "line 7"]
+	);
+}
+
+#[test]
+fn margins_the_shell_had_set_end_with_a_resize_behind_a_program() {
+	let mut t = terminal(20, 6);
+	feed(&mut t, b"\x1b[2;4r\x1b[?1049h");
+	t.resize(20, 9);
+	feed(&mut t, b"\x1b[?1049l");
+	assert_eq!((t.scroll_top, t.scroll_bottom), (0, 8));
+	// Without a resize they stay.
+	let mut t = terminal(20, 6);
+	feed(&mut t, b"\x1b[2;4r\x1b[?1049h\x1b[?1049l");
+	assert_eq!((t.scroll_top, t.scroll_bottom), (1, 3));
+}
