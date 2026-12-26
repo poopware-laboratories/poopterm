@@ -27,6 +27,10 @@ class BuildError(Exception):
     """A step that failed, or cannot run here."""
 
 
+class MissingComponent(BuildError):
+    """The toolchain lacks its llvm-tools."""
+
+
 def run(args, env=None, log=None, show=False):
     """Runs a tool and returns what it printed; with `log`, everything it
     prints goes to that open file instead, and with `show`, to the screen.
@@ -129,7 +133,7 @@ class Tools:
         """A tool of the toolchain's llvm-tools component."""
         path = self.bin / (f'{name}.exe' if self.target.system == 'windows' else name)
         if not path.exists():
-            raise BuildError(f'no {name}; run: rustup component add llvm-tools')
+            raise MissingComponent(f'no {name}; run: rustup component add llvm-tools')
         return path
 
     def name(self, tool):

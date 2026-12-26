@@ -169,17 +169,27 @@ clippy, rust-analyzer and the tools the checks run.
 <details>
 <summary><b>Linux and FreeBSD</b> from source, system-wide</summary>
 
-`scripts/install.sh` builds with cargo as you, then asks for root (sudo or
-doas) only to copy the binary to `/usr/local/bin`, the desktop entry and
-icons to `/usr/local/share`, and the terminfo entry to
-`/usr/local/share/terminfo`, so every user, desktop and `sudo` finds them:
-
 ```sh
-scripts/install.sh
-scripts/install.sh --uninstall
+rustup component add llvm-tools   # once
+make install
+make uninstall
 ```
 
-`make && sudo make install` does the same and honors `PREFIX` and `DESTDIR`.
+`make install` makes the best build your system can have and says which
+before it starts:
+
+| System | Build |
+|---|---|
+| Linux on x86-64 | LTO and PGO, laid out by BOLT if `llvm-bolt` is installed |
+| Linux on arm64, FreeBSD, macOS | LTO and PGO |
+
+Run it as yourself, without `sudo`: it builds as you, then asks for root
+(sudo or doas) only to copy the binary to `/usr/local/bin`, the desktop
+entry and icons to `/usr/local/share`, and the terminfo entry to
+`/usr/local/share/terminfo`, so every user, desktop and `sudo` finds them.
+`PREFIX` and `DESTDIR` are honored, and `TUNE=native` builds for your CPU
+alone. It needs Python 3.10 and takes minutes; `scripts/install.sh` installs
+a plain release build sooner and needs neither.
 
 </details>
 
@@ -287,7 +297,7 @@ built-in benchmark (about 5% faster than a plain release build, 13% on
 interactive output) and, with Xvfb and libXtst installed on Linux or FreeBSD,
 in a real window on a hidden display. `make pgo-use` trains further on your
 own sessions, `make bolt` adds BOLT on Linux (about 3% more), and
-`make pgo-install` installs what releases ship. They need Python 3.10 and `rustup component add
+`make install` does all of it and installs what releases ship. They need Python 3.10 and `rustup component add
 llvm-tools`; `make doctor` shows what is missing. On Windows, run
 `python scripts/pgo.py dist`. See
 [profile-guided optimization](docs/performance.md#profile-guided-optimization).
