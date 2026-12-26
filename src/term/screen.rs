@@ -70,8 +70,9 @@ impl Term {
 		}
 		self.cx = self.cx.min(cols - 1);
 		self.cy = self.cy.min(rows - 1);
-		if let Some(modes) = &mut self.primary_modes {
-			modes.3 = (same && modes.3) || (reflow && shell_pending);
+		if let Some((top, bottom, _, wrap)) = &mut self.primary_modes {
+			(*top, *bottom) = (0, rows - 1);
+			*wrap = (same && *wrap) || (reflow && shell_pending);
 		}
 		if !reflow && rows > old_rows {
 			self.take_back_history(old_rows);
