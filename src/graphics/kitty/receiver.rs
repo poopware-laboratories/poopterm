@@ -173,11 +173,12 @@ impl Receiver {
 			Ok(command) if command.is_feature_query() => self.query = Some(command),
 			Ok(command) => {
 				self.more = command.int(b'm') == 1;
-				// Continuation chunks carry only `m`, `q` and `a=f`; a delete
-				// command aborts the transmission in progress.
-				if command.letter(b'a', 0) == b'd' {
-					self.upload = None;
-				}
+				// Later chunks carry only `m`, `q` and `a=f`, or repeat the first
+				// one's keys. Any other command aborts the transmission: a delete
+				// must, and the program that began it may be long gone.
+				self
+					.upload
+					.take_if(|upload| !command.continues(&upload.command));
 				match &mut self.upload {
 					Some(upload) if command.has(b'q') => upload.command.set(b'q', command.int(b'q')),
 					Some(_) => {}
@@ -418,8 +419,78 @@ mod tests {
 	fn a_later_chunk_changes_nothing_but_the_quiet_key() {
 		let mut receiver = Receiver::default();
 		assert!(apc(&mut receiver, b"Ga=T,i=1,s=1,m=1;AAAA", 5).is_none());
-		let sent = apc(&mut receiver, b"Ga=f,i=7,s=9,z=4,q=1,m=0;AAAA", 5).unwrap();
+		let sent = apc(&mut receiver, b"Ga=T,q=1,m=0;AAAA", 5).unwrap();
 		let expected = Command::parse(b"a=T,i=1,s=1,m=1,q=1").unwrap();
 		assert_eq!(sent.command, expected);
+	}
+
+	/// What arrives when `next` follows the first chunk of an upload that was
+	/// never finished: the command, and how much data it got.
+	fn after_unfinished(first: &str, next: &str) -> (Command, usize) {
+		let mut receiver = Receiver::default();
+		assert!(apc(&mut receiver, format!("G{first},m=1;AAAA").as_bytes(), 5).is_none());
+		let sent = apc(&mut receiver, format!("G{next};BBBB").as_bytes(), 5).unwrap();
+		(sent.command, sent.data.unwrap().len())
+	}
+
+	#[test]
+	fn another_command_ends_an_upload_its_program_never_finished() {
+		let cases = [
+			// The support query of the next program, another action, id, number,
+			// size or format.
+			("a=T,f=100", "i=31,s=1,v=1,a=q,t=d,f=24"),
+			("a=T,f=100,i=7", "a=p,i=9"),
+			("a=t,i=7", "a=t,i=9"),
+			("a=t,I=7", "a=t,I=9"),
+			("a=t", "i=9"),
+			("a=T,f=24,s=1,v=2", "a=T,f=24,s=2,v=1"),
+			("a=T,f=24,s=1,v=1", "a=T,f=100"),
+			// Without `a` an upload only transmits.
+			("f=24,s=1,v=1", "a=T,f=24,s=1,v=1"),
+			("a=f,i=7", "a=T,i=7"),
+			("a=T,z=-1", "a=T,z=1"),
+			("a=t,i=7", "a=d,d=I,i=7"),
+		];
+		for (first, next) in cases {
+			let expected = Command::parse(next.as_bytes()).unwrap();
+			assert_eq!(
+				after_unfinished(first, next),
+				(expected, 3),
+				"{first} {next}"
+			);
+		}
+	}
+
+	#[test]
+	fn later_chunks_may_repeat_what_the_first_said() {
+		let cases = [
+			("a=T,f=24,s=1,v=2", "m=0"),
+			("a=T,f=24,s=1,v=2", "q=2"),
+			// ranger sends its whole control data with every chunk.
+			("a=T,f=24,s=1,v=2,i=7", "a=T,f=24,s=1,v=2,i=7,m=0"),
+			("a=f,i=7,r=2", "a=f,m=0"),
+			("a=f,i=7,r=2", "a=f,i=7"),
+			// Spelling out a default says nothing new.
+			("f=24,s=1,v=2", "a=t"),
+			("s=1,v=1", "a=t,f=32,t=d"),
+			("a=t,s=1,v=1", "i=0,p=0"),
+		];
+		for (first, next) in cases {
+			let (command, len) = after_unfinished(first, next);
+			assert_eq!(len, 6, "{first} {next}");
+			for (key, value) in Command::parse(first.as_bytes()).unwrap().present() {
+				assert_eq!(command.int(key), value, "{first} {next}");
+			}
+		}
+	}
+
+	#[test]
+	fn a_new_upload_may_itself_come_in_chunks() {
+		let mut receiver = Receiver::default();
+		assert!(apc(&mut receiver, b"Ga=T,i=1,m=1;AA==", 5).is_none());
+		assert!(apc(&mut receiver, b"Ga=T,i=2,m=1;BBBB", 5).is_none());
+		let sent = apc(&mut receiver, b"Gm=0;BBBB", 5).unwrap();
+		assert_eq!(sent.command.uint(b'i'), 2);
+		assert_eq!(sent.data.unwrap(), [4, 16, 65, 4, 16, 65]);
 	}
 }

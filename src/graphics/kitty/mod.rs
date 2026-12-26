@@ -13,7 +13,7 @@ mod receiver;
 mod store;
 
 pub(crate) use animation::Playback;
-pub(crate) use command::{Command, Error};
+pub(crate) use command::{Command, Error, default_value};
 pub(crate) use compose::compose;
 pub(crate) use decode::{MAX_SIDE, decode, decode_indexed};
 pub(crate) use media::{MEDIA, load_with};

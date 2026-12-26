@@ -59,15 +59,6 @@ fn supports(action: u8, key: u8, value: i64) -> Option<bool> {
 	})
 }
 
-fn default_value(key: u8) -> i64 {
-	match key {
-		b'd' => i64::from(b'a'),
-		b't' => i64::from(b'd'),
-		b'f' => 32,
-		_ => 0,
-	}
-}
-
 fn is_letter(key: u8) -> bool {
 	matches!(key, b'd' | b'o' | b't')
 }
@@ -87,7 +78,7 @@ impl super::Term {
 		reply.push_str(",e=");
 		reply.push(char::from(probe));
 		for (key, value) in command.present() {
-			if value == default_value(key) || supports(probe, key, value) != Some(true) {
+			if value == kitty::default_value(key) || supports(probe, key, value) != Some(true) {
 				continue;
 			}
 			reply.push(',');

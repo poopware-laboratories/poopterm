@@ -513,3 +513,18 @@ fn quiet_on_the_last_chunk_silences_the_reply() {
 	);
 	assert_eq!(replies(&mut t), [""; 0]);
 }
+
+#[test]
+fn an_upload_cut_short_does_not_hide_graphics_support_from_the_next_program() {
+	let mut t = terminal(20, 10);
+	feed(&mut t, b"\x1b_Ga=T,f=100,i=3,m=1;iVBORw0KGgo=\x1b\\");
+	// Claude Code's probe, then its request for the device attributes.
+	feed(&mut t, b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c");
+	let found = replies(&mut t);
+	assert_eq!(found.len(), 2, "{found:?}");
+	assert_eq!(found[0], "\x1b_Gi=31;OK\x1b\\");
+	// The dead upload left nothing, and the next image is whole.
+	send(&mut t, "a=T,i=4", 10, 20);
+	assert_eq!(replies(&mut t), ["\x1b_Gi=4;OK\x1b\\"]);
+	assert_eq!(placements(&t), [(4, 0, 0, 0)]);
+}

@@ -49,6 +49,17 @@ fn slot(key: u8) -> Option<usize> {
 	}
 }
 
+/// What a key means when it is missing.
+pub(crate) fn default_value(key: u8) -> i64 {
+	match key {
+		b'a' => i64::from(b't'),
+		b'd' => i64::from(b'a'),
+		b't' => i64::from(b'd'),
+		b'f' => 32,
+		_ => 0,
+	}
+}
+
 impl Command {
 	pub(crate) fn parse(control: &[u8]) -> Result<Self, Error> {
 		let mut command = Self::default();
@@ -118,6 +129,19 @@ impl Command {
 	/// Whether this asks which keys an action supports (`a=q,e=…`).
 	pub(crate) fn is_feature_query(&self) -> bool {
 		self.letter(b'a', b't') == b'q' && self.has(b'e')
+	}
+
+	/// Whether this may be a later chunk of the transmission `first` began:
+	/// it says nothing `first` did not, but for `m` and `q`.
+	pub(crate) fn continues(&self, first: &Self) -> bool {
+		self.present().all(|(key, value)| {
+			let said = if first.has(key) {
+				first.int(key)
+			} else {
+				default_value(key)
+			};
+			matches!(key, b'm' | b'q') || value == said
+		})
 	}
 
 	pub(crate) fn set(&mut self, key: u8, value: i64) {
