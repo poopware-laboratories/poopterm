@@ -3,11 +3,13 @@ name: Retry CI without a runner
 # GitHub sometimes gives up finding a macOS arm64 runner ("The job was not
 # acquired by Runner of type hosted even after multiple attempts"), and the
 # run fails though nothing in it did. This reruns such a run's failed jobs,
-# at most twice; a run with any real failure is left alone. The decision is
-# should_rerun() in scripts/retry_ci.py.
+# at most twice; a run with any real failure is left alone, and so is a push
+# to main that a newer one replaced. The decisions are should_rerun() and
+# superseded() in scripts/retry_ci.py.
 on:
   workflow_run:
-    workflows: [Build, test and release]
+    # Quoted: a bare comma would make this two names, and match neither.
+    workflows: ["Build, test and release"]
     types: [completed]
 
 permissions:
@@ -37,4 +39,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
         run: python3 scripts/retry_ci.py
