@@ -7,6 +7,8 @@ use crate::graphics::{Bitmap, KittyId, Rect};
 
 /// Decoded bytes kept per terminal before old images are evicted.
 pub(crate) const QUOTA: usize = 320 << 20;
+/// Most virtual placements kept per terminal; past that the oldest go.
+pub(crate) const MAX_VIRTUALS: usize = 4096;
 /// Most images kept per terminal, so floods of tiny images stay cheap.
 pub(crate) const MAX_IMAGES: usize = 4096;
 
@@ -105,11 +107,12 @@ impl Store {
 		}
 	}
 
-	/// Adds a virtual placement; one with the same nonzero placement id is
-	/// replaced.
+	/// Adds a virtual placement in place of one with the same id, or of the
+	/// image's unnamed one: only the newest of those is ever shown.
 	pub(crate) fn place_virtual(&mut self, placement: Virtual) {
-		if placement.key.placement != 0 {
-			self.virtuals.retain(|other| other.key != placement.key);
+		self.virtuals.retain(|other| other.key != placement.key);
+		if self.virtuals.len() >= MAX_VIRTUALS {
+			self.virtuals.remove(0);
 		}
 		self.virtuals.push(placement);
 	}
@@ -341,5 +344,38 @@ mod tests {
 		assert_eq!(found(1, 0), Some((13, 1)), "any will do: the newest");
 		assert_eq!(found(2, 0), Some((12, 2)));
 		assert_eq!((found(2, 3), found(1, 5), found(3, 0)), (None, None, None));
+	}
+
+	#[test]
+	fn virtual_placements_are_limited_and_unnamed_ones_replace_each_other() {
+		let mut store = Store::default();
+		store.insert(1, 0, bitmap(1), false, |_| false);
+		let mut place = |placement, cols| {
+			store.place_virtual(Virtual {
+				key: KittyId {
+					image: 1,
+					placement,
+				},
+				cells: (cols, 1),
+				source: Rect::default(),
+			});
+			store.virtual_ids().count()
+		};
+		assert_eq!((place(0, 1), place(0, 2), place(7, 3)), (1, 1, 2));
+		for id in 0..MAX_VIRTUALS as u32 {
+			assert!(place(100 + id, 4) <= MAX_VIRTUALS);
+		}
+		assert_eq!(place(0, 5), MAX_VIRTUALS);
+		let cols = |placement| {
+			let key = KittyId {
+				image: 1,
+				placement,
+			};
+			store.virtual_placement(key).map(|(shown, _)| shown.cells.0)
+		};
+		assert_eq!(
+			(cols(0), cols(7), cols(100), cols(101)),
+			(Some(5), None, None, Some(4))
+		);
 	}
 }

@@ -39,6 +39,16 @@ pub(crate) struct Rect {
 	pub height: usize,
 }
 
+/// Largest side of a placement in cells, given (`c`, `r`) or computed.
+pub(crate) const MAX_CELLS: usize = 4096;
+
+/// `side` × `num` / `den`: the side that keeps an aspect ratio, limited to
+/// [`MAX_CELLS`] cells of size `cell`.
+fn other_side(side: usize, num: usize, den: usize, cell: usize) -> usize {
+	let side = side as u64 * num as u64 / den.max(1) as u64;
+	side.min((MAX_CELLS * cell) as u64) as usize
+}
+
 /// How large a placement is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Extent {
@@ -153,11 +163,13 @@ impl Placement {
 			Extent::Cells { cols, rows } => (cols * cell_width, rows * cell_height),
 			Extent::Cols(cols) => {
 				let width = cols * cell_width;
-				(width, width * source.height / source.width.max(1))
+				let height = other_side(width, source.height, source.width, cell_height);
+				(width, height)
 			}
 			Extent::Rows(rows) => {
 				let height = rows * cell_height;
-				(height * source.width / source.height.max(1), height)
+				let width = other_side(height, source.width, source.height, cell_width);
+				(width, height)
 			}
 			Extent::Pixels { width, height } => (width, height),
 		}

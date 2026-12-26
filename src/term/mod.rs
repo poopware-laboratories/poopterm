@@ -116,6 +116,8 @@ mod kitty;
 mod kitty_animation;
 #[cfg(test)]
 mod kitty_animation_tests;
+#[cfg(test)]
+mod kitty_bounds_tests;
 mod kitty_feature;
 #[cfg(test)]
 mod kitty_feature_tests;
