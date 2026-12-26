@@ -26,7 +26,7 @@ enum State {
 
 /// A transmission being received, possibly over several chunks.
 struct Upload {
-	/// The command of the first chunk; later chunks only carry `m`.
+	/// The command of the first chunk, with the `q` given last.
 	command: Command,
 	decoder: Decoder,
 	data: Vec<u8>,
@@ -178,13 +178,17 @@ impl Receiver {
 				if command.letter(b'a', 0) == b'd' {
 					self.upload = None;
 				}
-				if self.upload.is_none() {
-					self.upload = Some(Upload {
-						command,
-						decoder: Decoder::default(),
-						data: Vec::new(),
-						error: None,
-					});
+				match &mut self.upload {
+					Some(upload) if command.has(b'q') => upload.command.set(b'q', command.int(b'q')),
+					Some(_) => {}
+					None => {
+						self.upload = Some(Upload {
+							command,
+							decoder: Decoder::default(),
+							data: Vec::new(),
+							error: None,
+						});
+					}
 				}
 			}
 			Err(error) => {
@@ -378,5 +382,44 @@ mod tests {
 		let sent = apc(&mut receiver, b"Gm=0;AAAA", 5).unwrap();
 		assert_eq!(sent.command.letter(b'a', 0), b'q');
 		assert_eq!(sent.data.unwrap(), [0; 6]);
+	}
+
+	#[test]
+	fn a_later_chunk_may_change_how_quiet_the_reply_is() {
+		// The `q` of three chunks, and the one the reply goes by.
+		let cases = [
+			(["", "", ""], 0),
+			([",q=2", "", ""], 2),
+			(["", ",q=1", ""], 1),
+			(["", "", ",q=2"], 2),
+			(["", ",q=1", ",q=2"], 2),
+			([",q=2", ",q=0", ""], 0),
+			([",q=1", "", ",q=0"], 0),
+		];
+		for ([first, second, last], quiet) in cases {
+			let mut receiver = Receiver::default();
+			let chunks = [
+				format!("Ga=t,i=1,m=1{first};AAAA"),
+				format!("Gm=1{second};AAAA"),
+				format!("Gm=0{last};AAAA"),
+			];
+			let mut sent = None;
+			for chunk in &chunks {
+				assert!(sent.is_none());
+				sent = apc(&mut receiver, chunk.as_bytes(), 4);
+			}
+			let sent = sent.unwrap();
+			assert_eq!(sent.command.int(b'q'), quiet, "{chunks:?}");
+			assert_eq!(sent.data.unwrap(), [0; 9]);
+		}
+	}
+
+	#[test]
+	fn a_later_chunk_changes_nothing_but_the_quiet_key() {
+		let mut receiver = Receiver::default();
+		assert!(apc(&mut receiver, b"Ga=T,i=1,s=1,m=1;AAAA", 5).is_none());
+		let sent = apc(&mut receiver, b"Ga=f,i=7,s=9,z=4,q=1,m=0;AAAA", 5).unwrap();
+		let expected = Command::parse(b"a=T,i=1,s=1,m=1,q=1").unwrap();
+		assert_eq!(sent.command, expected);
 	}
 }
