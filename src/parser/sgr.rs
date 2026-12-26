@@ -84,7 +84,9 @@ impl Term {
 				match (code, resolved) {
 					(38, Some(resolved)) => (self.fg, self.fg_id) = (resolved, color.unwrap_or(0)),
 					(48, Some(resolved)) => self.bg = resolved,
-					(58, Some(resolved)) => self.set_underline_color(Some(resolved)),
+					(58, Some(resolved)) => {
+						self.set_underline_color(Some(resolved), color.unwrap_or(0));
+					}
 					_ => {}
 				}
 				if mode != 0 {
@@ -123,7 +125,7 @@ impl Term {
 				27 => self.reverse = false,
 				28 => self.attrs &= !CONCEAL,
 				29 => self.attrs &= !STRIKE,
-				59 => self.set_underline_color(None),
+				59 => self.set_underline_color(None, 0),
 				53 => self.attrs |= OVERLINE,
 				55 => self.attrs &= !OVERLINE,
 				30..=37 => {
@@ -151,10 +153,12 @@ impl Term {
 		self.attrs = 0;
 		self.bold = false;
 		self.reverse = false;
-		self.set_underline_color(None);
+		self.set_underline_color(None, 0);
 	}
 
-	pub(crate) fn set_underline_color(&mut self, color: Option<u32>) {
+	/// Sets the underline color, and `id`, the color as the client gave it.
+	pub(crate) fn set_underline_color(&mut self, color: Option<u32>, id: u32) {
+		self.underline_id = id;
 		if self.underline_color != color {
 			self.underline_color = color;
 			self.update_active_extra();

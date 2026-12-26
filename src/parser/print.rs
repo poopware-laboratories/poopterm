@@ -19,10 +19,21 @@ impl Term {
 		let width = crate::width::width(c).min(self.cols);
 		let mut template = self.styled_cell();
 		if c == PLACEHOLDER {
-			// Kitty Unicode placeholders keep the image id as the client set it.
-			template.fg = self.fg_id;
+			self.name_image(&mut template);
 		}
 		self.print_styled(c, width, template);
+	}
+
+	/// Kitty Unicode placeholders keep the image and placement ids as the
+	/// client set them, in place of the colors they were set as.
+	#[cold]
+	fn name_image(&mut self, template: &mut Cell) {
+		template.fg = self.fg_id;
+		if self.underline_color.is_some() {
+			template.extra = Arc::make_mut(&mut self.extras)
+				.with_underline_color(template.extra, Some(self.underline_id))
+				.unwrap_or_default();
+		}
 	}
 
 	/// Auto-wrap: marks the cursor's row as continuing on the next, unless

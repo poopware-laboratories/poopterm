@@ -19,7 +19,7 @@ pub(crate) use decode::{MAX_SIDE, decode, decode_indexed};
 pub(crate) use media::{MEDIA, load_with};
 pub(crate) use placeholder::{Cell as PlaceholderInput, PLACEHOLDER, resolve_row};
 pub(crate) use receiver::{Receiver, Transmission};
-pub(crate) use store::Store;
+pub(crate) use store::{Store, Virtual};
 
 /// Largest decoded payload (image data or compressed data) per transmission.
 pub(crate) const MAX_TRANSFER: usize = 256 << 20;

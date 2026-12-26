@@ -6,7 +6,7 @@ use super::{
 	Cell, CursorShape, LineSize, NO_EXTRA, Term, multicell::Multicell, soft_font::SoftFont,
 };
 use crate::graphics::{
-	PlaceholderCell, Placement,
+	KittyId, PlaceholderCell, Placement,
 	kitty::{PLACEHOLDER, PlaceholderInput, resolve_row},
 };
 
@@ -226,7 +226,12 @@ impl Term {
 		}
 		if self.reverse_screen {
 			for cell in &mut frame.cells {
-				std::mem::swap(&mut cell.fg, &mut cell.bg);
+				if cell.ch == PLACEHOLDER {
+					// Its foreground is an image id, and stays one.
+					cell.bg = self.default_fg;
+				} else {
+					std::mem::swap(&mut cell.fg, &mut cell.bg);
+				}
 			}
 		}
 
@@ -266,23 +271,29 @@ impl Term {
 			let inputs = cells.iter().map(|cell| PlaceholderInput {
 				ch: cell.ch,
 				color: cell.fg,
+				underline: frame.underline_color(cell).unwrap_or(0),
 				marks: frame.marks(cell),
 			});
 			for (col, slot) in resolve_row(inputs).into_iter().enumerate() {
 				let Some(slot) = slot else {
 					continue;
 				};
-				let Some((bitmap, cells)) = self.kitty_images.virtual_placement(slot.image) else {
+				let id = KittyId {
+					image: slot.image,
+					placement: slot.placement,
+				};
+				let Some((placement, bitmap)) = self.kitty_images.virtual_placement(id) else {
 					continue;
 				};
 				let slot = (slot.row as usize, slot.col as usize);
-				if slot.0 < cells.1 && slot.1 < cells.0 {
+				if slot.0 < placement.cells.1 && slot.1 < placement.cells.0 {
 					placeholders.push(PlaceholderCell {
 						row,
 						col,
 						slot,
 						bitmap: bitmap.clone(),
-						cells,
+						source: placement.source,
+						cells: placement.cells,
 					});
 				}
 			}

@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Instant};
 
 use super::animation::Animation;
-use crate::graphics::{Bitmap, KittyId};
+use crate::graphics::{Bitmap, KittyId, Rect};
 
 /// Decoded bytes kept per terminal before old images are evicted.
 pub(crate) const QUOTA: usize = 320 << 20;
@@ -29,15 +29,23 @@ impl Image {
 	}
 }
 
+/// A virtual placement (`U=1`), shown through Unicode placeholders.
+#[derive(Clone, Debug)]
+pub(crate) struct Virtual {
+	pub key: KittyId,
+	/// Columns and rows the image is fitted into.
+	pub cells: (usize, usize),
+	/// The part of the image shown.
+	pub source: Rect,
+}
+
 #[derive(Clone)]
 pub(crate) struct Store {
 	images: Vec<Image>,
 	quota: usize,
 	bytes: usize,
 	clock: u64,
-	/// Virtual placements (`U=1`), shown through Unicode placeholders: id
-	/// and size in cells.
-	virtuals: Vec<(KittyId, (usize, usize))>,
+	virtuals: Vec<Virtual>,
 	/// Next id handed to images sent with only a number; counts down from
 	/// the top so it rarely meets ids that clients choose.
 	next_id: u32,
@@ -99,15 +107,15 @@ impl Store {
 
 	/// Adds a virtual placement; one with the same nonzero placement id is
 	/// replaced.
-	pub(crate) fn place_virtual(&mut self, key: KittyId, cells: (usize, usize)) {
-		if key.placement != 0 {
-			self.virtuals.retain(|&(other, _)| other != key);
+	pub(crate) fn place_virtual(&mut self, placement: Virtual) {
+		if placement.key.placement != 0 {
+			self.virtuals.retain(|other| other.key != placement.key);
 		}
-		self.virtuals.push((key, cells));
+		self.virtuals.push(placement);
 	}
 
 	pub(crate) fn remove_virtuals(&mut self, remove: impl Fn(KittyId) -> bool) {
-		self.virtuals.retain(|&(key, _)| !remove(key));
+		self.virtuals.retain(|placement| !remove(placement.key));
 	}
 
 	pub(crate) fn has_virtuals(&self) -> bool {
@@ -115,23 +123,21 @@ impl Store {
 	}
 
 	pub(crate) fn virtual_ids(&self) -> impl Iterator<Item = u32> {
-		self.virtuals.iter().map(|(key, _)| key.image)
+		self.virtuals.iter().map(|placement| placement.key.image)
 	}
 
-	/// The bitmap and size in cells of the newest virtual placement of
-	/// image `id`.
-	pub(crate) fn virtual_placement(&self, id: u32) -> Option<(&Arc<Bitmap>, (usize, usize))> {
-		let &(_, cells) = self
-			.virtuals
-			.iter()
-			.rev()
-			.find(|(key, _)| key.image == id)?;
-		Some((self.get(id)?.bitmap(), cells))
+	/// The virtual placement `id` names, with its bitmap: the newest of the
+	/// image when its placement id is 0.
+	pub(crate) fn virtual_placement(&self, id: KittyId) -> Option<(&Virtual, &Arc<Bitmap>)> {
+		let placement = self.virtuals.iter().rev().find(|placement| {
+			placement.key == id || id.placement == 0 && placement.key.image == id.image
+		})?;
+		Some((placement, self.get(id.image)?.bitmap()))
 	}
 
 	/// Removes an image and its virtual placements.
 	pub(crate) fn remove(&mut self, id: u32) {
-		self.virtuals.retain(|(key, _)| key.image != id);
+		self.virtuals.retain(|placement| placement.key.image != id);
 		if let Some(index) = self.images.iter().position(|image| image.id == id) {
 			let image = self.images.remove(index);
 			self.bytes -= image.animation.bytes();
@@ -312,5 +318,28 @@ mod tests {
 		}
 		let (_, evicted) = store.insert(0, 0, bitmap(1), false, |_| false);
 		assert_eq!((evicted, store.len()), (vec![1], MAX_IMAGES));
+	}
+
+	#[test]
+	fn virtual_placements_are_found_by_id_or_else_the_newest() {
+		let mut store = Store::default();
+		store.insert(1, 0, bitmap(1), false, |_| false);
+		store.insert(2, 0, bitmap(2), false, |_| false);
+		for (image, placement, cols) in [(1, 3, 10), (1, 4, 11), (2, 0, 12), (1, 3, 13)] {
+			store.place_virtual(Virtual {
+				key: KittyId { image, placement },
+				cells: (cols, 1),
+				source: Rect::default(),
+			});
+		}
+		let found = |image, placement| {
+			let (shown, bitmap) = store.virtual_placement(KittyId { image, placement })?;
+			Some((shown.cells.0, bitmap.width))
+		};
+		assert_eq!(found(1, 3), Some((13, 1)), "placed again, it is replaced");
+		assert_eq!(found(1, 4), Some((11, 1)));
+		assert_eq!(found(1, 0), Some((13, 1)), "any will do: the newest");
+		assert_eq!(found(2, 0), Some((12, 2)));
+		assert_eq!((found(2, 3), found(1, 5), found(3, 0)), (None, None, None));
 	}
 }

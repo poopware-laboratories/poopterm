@@ -316,6 +316,76 @@ fn placeholders_show_the_image_fitted_and_centered_in_their_cells() {
 	assert!((0..20).all(|y| (0..20).all(|x| [bg, 0xff0000, 0x0000ff].contains(&at(x, y)))));
 }
 
+/// Transmits a 40×20 image, red on the left and blue on the right, as image 1.
+fn red_and_blue() -> String {
+	let pixels: Vec<u8> = (0..40 * 20)
+		.flat_map(|i| [[255, 0, 0], [0, 0, 255]][i % 40 / 20])
+		.collect();
+	let payload = String::from_utf8(crate::bench::images::base64(&pixels)).unwrap();
+	format!("\x1b[?25l\x1b_Ga=t,i=1,f=24,s=40,v=20,q=2;{payload}\x1b\\")
+}
+
+#[test]
+fn placeholders_show_only_the_source_rectangle_of_their_placement() {
+	// The last ten red columns and the first ten blue ones, over 2×1 cells.
+	let input = format!(
+		"{}\x1b_Ga=p,U=1,i=1,x=10,w=20,c=2,r=1,q=2\x1b\\\x1b[31m\u{10EEEE}\u{10EEEE}",
+		red_and_blue()
+	);
+	let (_, pixels) = drawn(4, 2, &input);
+	let at = |x: usize, y: usize| pixels[y * 40 + x];
+	assert_eq!([at(0, 0), at(9, 19)], [0xff0000; 2]);
+	assert_eq!([at(10, 0), at(19, 19)], [0x0000ff; 2]);
+	assert!(!inked(&pixels, 40, (20, 0, 20, 40)));
+}
+
+#[test]
+fn placeholders_keep_their_image_in_reverse_video() {
+	let theme = Theme::from_kind(ThemeKind::Poop);
+	// Fitted into 2×2 cells the image is 20×10, with ten rows free above it.
+	let shown = format!(
+		"{}\x1b_Ga=p,U=1,i=1,c=2,r=2,q=2\x1b\\\x1b[31m\u{10EEEE}\u{10EEEE}\r\n\u{10EEEE}\u{30d}\u{10EEEE}",
+		red_and_blue()
+	);
+	for (mode, around) in [("", theme.bg), ("\x1b[?5h", theme.fg)] {
+		let (_, pixels) = drawn(4, 2, &format!("{shown}{mode}"));
+		let at = |x: usize, y: usize| pixels[y * 40 + x];
+		assert_eq!([at(5, 15), at(15, 15)], [0xff0000, 0x0000ff], "{mode:?}");
+		assert_eq!([at(5, 5), at(15, 30), at(25, 5)], [around; 3], "{mode:?}");
+	}
+}
+
+#[test]
+fn placeholders_naming_another_placement_redraw_partially_as_a_full_redraw_would() {
+	let mut term = Term::new(6, 3, Theme::from_kind(ThemeKind::Poop), "/".into());
+	let mut parser = Parser::new();
+	let mut fonts = fonts();
+	let mut canvas = Canvas::new();
+	let named = |id: u8| format!("\x1b[H\x1b[31;58;5;{id}m\u{10EEEE}\u{10EEEE}\x1b[m");
+	let steps = [
+		red_and_blue(),
+		"\x1b_Ga=p,U=1,i=1,p=1,x=0,w=20,c=2,r=1,q=2\x1b\\".to_owned(),
+		"\x1b_Ga=p,U=1,i=1,p=2,x=20,w=20,c=2,r=1,q=2\x1b\\".to_owned(),
+		named(1),
+		named(2),
+		// The placement changes under the text that names it.
+		"\x1b_Ga=p,U=1,i=1,p=2,x=10,w=20,c=2,r=1,q=2\x1b\\".to_owned(),
+		"\x1b_Ga=d,d=i,i=1,p=2\x1b\\".to_owned(),
+		named(1),
+	];
+	for input in &steps {
+		parser.advance(&mut term, input.as_bytes());
+		let mut frame = Frame::default();
+		term.snapshot(&mut frame);
+		let mut expected = vec![0; 6 * 10 * 3 * 20];
+		draw(&mut expected, &mut fonts, &frame, KEY, None);
+		update(&mut canvas, &mut fonts, &mut frame, KEY);
+		assert!(canvas.pixels == expected, "after {input:?}");
+	}
+	// Placement 1 shows the red half again.
+	assert_eq!(canvas.pixels[5], 0xff0000);
+}
+
 #[test]
 fn program_cursor_and_selection_colors_are_drawn_and_redraw_the_grid() {
 	let mut term = Term::new(4, 2, Theme::from_kind(ThemeKind::Poop), "/".into());

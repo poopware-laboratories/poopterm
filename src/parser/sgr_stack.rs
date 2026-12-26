@@ -21,7 +21,7 @@ pub(crate) struct SavedSgr {
 	attrs: u8,
 	fg: (u32, u32),
 	bg: u32,
-	underline_color: Option<u32>,
+	underline: (Option<u32>, u32),
 }
 
 impl Term {
@@ -59,7 +59,7 @@ impl Term {
 			attrs: self.attrs,
 			fg: (self.fg, self.fg_id),
 			bg: self.bg,
-			underline_color: self.underline_color,
+			underline: (self.underline_color, self.underline_id),
 		});
 	}
 
@@ -82,7 +82,7 @@ impl Term {
 			self.bg = saved.bg;
 		}
 		if chosen(UNDERLINE_COLOR) {
-			self.set_underline_color(saved.underline_color);
+			self.set_underline_color(saved.underline.0, saved.underline.1);
 		}
 		self.attrs = self.attrs & !saved.attr_mask | saved.attrs & saved.attr_mask;
 	}

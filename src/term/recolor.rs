@@ -2,7 +2,10 @@
 //! change. Cells hold RGB values, so a color is replaced wherever it shows:
 //! text a program drew in palette red follows the new theme's red.
 use super::{Cell, Colors, Setting, Term};
-use crate::theme::{Theme, ThemeKind};
+use crate::{
+	graphics::kitty::PLACEHOLDER,
+	theme::{Theme, ThemeKind},
+};
 
 /// Pairs of an old color and its replacement; the first pair naming a color
 /// decides it, so colors listed first (the defaults) win ties.
@@ -24,7 +27,10 @@ impl Term {
 		}
 		let recolor = |cells: &mut [Cell]| {
 			for cell in cells {
-				cell.fg = lookup(fg, cell.fg);
+				// A placeholder's foreground is an image id, not a color.
+				if cell.ch != PLACEHOLDER {
+					cell.fg = lookup(fg, cell.fg);
+				}
 				cell.bg = lookup(bg, cell.bg);
 			}
 		};

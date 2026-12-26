@@ -129,7 +129,11 @@ impl Term {
 			(command.uint(b'Y') as usize).min(cell.1 - 1),
 		);
 		if virtual_placement {
-			self.kitty_images.place_virtual(key, placement.cells(cell));
+			self.kitty_images.place_virtual(kitty::Virtual {
+				key,
+				cells: placement.area(cell),
+				source: placement.source,
+			});
 			return Ok(());
 		}
 		if key.placement != 0 {
