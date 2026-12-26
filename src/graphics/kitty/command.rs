@@ -115,6 +115,11 @@ impl Command {
 		}
 	}
 
+	/// Whether this asks which keys an action supports (`a=q,e=…`).
+	pub(crate) fn is_feature_query(&self) -> bool {
+		self.letter(b'a', b't') == b'q' && self.has(b'e')
+	}
+
 	pub(crate) fn set(&mut self, key: u8, value: i64) {
 		if let Some(index) = slot(key) {
 			self.values[index] = value;

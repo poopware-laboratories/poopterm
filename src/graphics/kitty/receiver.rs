@@ -38,6 +38,9 @@ pub(crate) struct Receiver {
 	control: Vec<u8>,
 	control_overflow: bool,
 	upload: Option<Upload>,
+	/// A feature query (`a=q,e=…`) being received: it has no payload and
+	/// leaves the transmission in progress alone.
+	query: Option<Command>,
 	/// The current chunk has `m=1`: more chunks follow.
 	more: bool,
 	limit: usize,
@@ -57,6 +60,7 @@ impl Default for Receiver {
 			control: Vec::new(),
 			control_overflow: false,
 			upload: None,
+			query: None,
 			more: false,
 			limit: MAX_TRANSFER,
 		}
@@ -122,11 +126,19 @@ impl Receiver {
 		match std::mem::take(&mut self.state) {
 			State::Idle | State::Kind | State::Ignore => return None,
 			_ if !complete => {
-				self.upload = None;
+				if self.query.take().is_none() {
+					self.upload = None;
+				}
 				return None;
 			}
 			State::Control => self.begin_payload(),
 			State::Payload => {}
+		}
+		if let Some(command) = self.query.take() {
+			return Some(Transmission {
+				command,
+				data: Ok(Vec::new()),
+			});
 		}
 		let mut upload = self.upload.take()?;
 		if self.more {
@@ -158,6 +170,7 @@ impl Receiver {
 			Command::parse(&self.control)
 		};
 		match command {
+			Ok(command) if command.is_feature_query() => self.query = Some(command),
 			Ok(command) => {
 				self.more = command.int(b'm') == 1;
 				// Continuation chunks carry only `m`, `q` and `a=f`; a delete
@@ -187,6 +200,9 @@ impl Receiver {
 	}
 
 	fn decode(&mut self, bytes: &[u8]) {
+		if self.query.is_some() {
+			return;
+		}
 		let Some(upload) = &mut self.upload else {
 			return;
 		};
@@ -318,5 +334,49 @@ mod tests {
 		assert_eq!(big.data.unwrap_err().code, "EFBIG");
 		let fits = apc(&mut receiver, b"Gi=1;AAAAAAAA", 3).unwrap();
 		assert_eq!(fits.data.unwrap().len(), 6);
+	}
+
+	#[test]
+	fn a_feature_query_passes_a_transmission_split_anywhere() {
+		let query = b"Ga=q,i=9,e=T,U=1,m=1;AAAA";
+		for step in 1..=query.len() {
+			let mut receiver = Receiver::default();
+			assert!(apc(&mut receiver, b"Ga=t,i=1,m=1;AAAA", 5).is_none());
+			let asked = apc(&mut receiver, query, step).unwrap();
+			assert_eq!(asked.command.letter(b'e', 0), b'T', "{step}");
+			assert_eq!(asked.data.unwrap(), b"", "a query has no data");
+			let sent = apc(&mut receiver, b"Gm=0;AAAA", step).unwrap();
+			assert_eq!(sent.command.uint(b'i'), 1);
+			assert_eq!(sent.data.unwrap(), [0; 6]);
+		}
+	}
+
+	#[test]
+	fn a_feature_query_keeps_what_an_upload_already_knows() {
+		// Padding of the chunk before the query, and an error found in it.
+		let mut receiver = Receiver::default();
+		assert!(apc(&mut receiver, b"Ga=t,i=1,m=1;AA==", 5).is_none());
+		assert!(apc(&mut receiver, b"Ga=q,i=9,e=f", 5).is_some());
+		let sent = apc(&mut receiver, b"Gm=0;AAAA", 5).unwrap();
+		assert_eq!(sent.data.unwrap(), [0; 4]);
+		assert!(apc(&mut receiver, b"Ga=t,i=2,m=1;A!AA", 5).is_none());
+		assert!(apc(&mut receiver, b"Ga=q,i=9,e=f", 5).is_some());
+		let sent = apc(&mut receiver, b"Gm=0;AAAA", 5).unwrap();
+		assert_eq!(sent.command.uint(b'i'), 2);
+		assert_eq!(sent.data.unwrap_err().code, "EINVAL");
+	}
+
+	#[test]
+	fn a_feature_query_starts_no_transmission() {
+		let mut receiver = Receiver::default();
+		assert!(apc(&mut receiver, b"Ga=q,i=9,e=f,m=1;AAAA", 5).is_some());
+		let sent = apc(&mut receiver, b"Ga=t,i=1;AAAA", 5).unwrap();
+		assert_eq!(sent.command.uint(b'i'), 1);
+		assert_eq!(sent.data.unwrap(), [0; 3]);
+		// Without `e` it is the plain query, which does carry data.
+		assert!(apc(&mut receiver, b"Ga=q,i=9,m=1;AAAA", 5).is_none());
+		let sent = apc(&mut receiver, b"Gm=0;AAAA", 5).unwrap();
+		assert_eq!(sent.command.letter(b'a', 0), b'q');
+		assert_eq!(sent.data.unwrap(), [0; 6]);
 	}
 }
