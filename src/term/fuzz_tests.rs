@@ -49,7 +49,7 @@ fn params_of(rng: &mut Rng, most: usize) -> String {
 /// One random fragment: text, a control, or a sequence of some family.
 fn fragment(rng: &mut Rng) -> Vec<u8> {
 	let mut out = Vec::new();
-	match rng.below(16) {
+	match rng.below(17) {
 		0 => out.extend(b"hello world "),
 		1 => out.extend("é漢字👍🏽‍🔥\u{301}\u{fe0f}🇫🇷".as_bytes()),
 		2 => out.push(rng.below(32) as u8),
@@ -132,7 +132,8 @@ fn fragment(rng: &mut Rng) -> Vec<u8> {
 			rng
 				.pick(&[
 					"\x1b7", "\x1b8", "\x1bc", "\x1bD", "\x1bE", "\x1bH", "\x1bM", "\x1b#8", "\x1b(0",
-					"\x1b(B", "\x1b)0", "\x0e", "\x0f", "\x1b=", "\x1b>", "\x1bN", "\x1bO", "\x1b%G",
+					"\x1b#3", "\x1b#4", "\x1b#5", "\x1b#6", "\x1b(B", "\x1b)0", "\x0e", "\x0f", "\x1b=",
+					"\x1b>", "\x1bN", "\x1bO", "\x1b%G",
 				])
 				.as_bytes(),
 		),
@@ -160,6 +161,16 @@ fn fragment(rng: &mut Rng) -> Vec<u8> {
 			.as_bytes(),
 		),
 		13 => out.extend(format!("\x1b[{}m", params_of(rng, 12)).as_bytes()),
+		15 => out.extend(
+			// Left and right margins, with text inserted at them.
+			format!(
+				"\x1b[?69h\x1b[{};{}s\x1b[4{}",
+				number(rng),
+				number(rng),
+				rng.pick(&["h", "l", "habcdefghijkl"])
+			)
+			.as_bytes(),
+		),
 		14 => out.extend(
 			format!(
 				"\x1b]8;id={};{}\x1b\\link\x1b]8;;\x1b\\",
