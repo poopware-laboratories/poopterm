@@ -130,6 +130,9 @@ You never bump versions: every green commit on `main` is released by CI.
 flowchart TD
 	merge([pull request squashed onto main]) --> ci{all CI jobs green?}
 	ci -- no --> stop([no release])
+	ci -- "all but Apple jobs without a Mac" --> signed{signed off<br/>on a Mac?}
+	signed -- no --> stop
+	signed -- yes --> moved
 	ci -- yes --> moved{main still at<br/>the checked commit?}
 	moved -- no --> skip(["skip: the newer commit's run releases"])
 	moved -- yes --> bump["release.py: next YY.M.PATCH, codename,<br/>changelog from Conventional Commits,<br/>Homebrew formula and PKGBUILD"]
@@ -142,6 +145,32 @@ flowchart TD
 
 A rerun after a failure resumes the same release without bumping again.
 Details are in [AGENTS.md](AGENTS.md#branches-pull-requests-and-commits).
+
+### Signing off on a Mac
+
+GitHub sometimes has no Mac free for the `macos` and `ios` jobs, and a
+release waits for both. Someone with a Mac can then check the commit instead
+and sign it off:
+
+```sh
+git fetch origin && git switch --detach origin/main
+rustup component add clippy llvm-tools && rustup target add aarch64-apple-ios
+python3 scripts/mac_signoff.py sign        # or: sign ~/.ssh/another_key
+```
+
+It runs what those jobs run, the iOS app included (Xcode is needed), then
+pushes the tag `mac/<commit>`, signed with your SSH key, and has a release
+that already gave up look again. It signs nothing if a check fails or the
+checkout is not exactly `origin/main`. A sign-off stands in only for a job
+that got no Mac, never for one that failed.
+
+You need write access to the repository, the [GitHub CLI](https://cli.github.com),
+Python 3.11 or later, and your public key in
+[`.github/mac-signers`](.github/mac-signers), added by a pull request. Use an
+Ed25519 key with a passphrase, or one kept on a security key. To take
+someone's word no longer, remove their line. The signature proves who vouched
+for which commit and that nobody changed it since; that they ran the checks
+is their word.
 
 ## Reporting bugs
 

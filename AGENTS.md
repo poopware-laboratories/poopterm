@@ -49,7 +49,8 @@ cd fuzz && cargo fuzz run tokenizer     # one fuzz target (needs cargo install c
   `scripts/build-changed.sh` lists those files. The ruleset requires
   `CI passed`, which waits for every job except the macOS and iOS ones: they
   still run on every pull request, but only a release on `main` waits for
-  them. A queued or failed Apple job must not hold up a merge.
+  them, or, when GitHub had no Mac for them, for a Mac owner's signed tag
+  (`scripts/mac_signoff.py`, see [`CONTRIBUTING.md`](CONTRIBUTING.md#signing-off-on-a-mac)). A queued or failed Apple job must not hold up a merge.
 - **Platform-gated code** (`#[cfg(target_os = ...)]`) is not compiled on your
   host. Before committing such changes, check the other targets too:
   `rustup target add aarch64-apple-darwin x86_64-unknown-freebsd`, then

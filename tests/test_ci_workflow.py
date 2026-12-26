@@ -122,7 +122,7 @@ class ArmDebianPackage(unittest.TestCase):
     def test_the_release_attaches_it_between_the_draft_and_its_publication(self):
         release = job('release-arm')
         self.assertIn('runs-on: ubuntu-26.04-arm\n', release)
-        self.assertIn("if: needs.release.outputs.version != ''", release)
+        self.assertIn("if: always() && needs.release.result == 'success' && needs.release.outputs.version != ''\n", release)
         self.assertIn('ref: v${{ needs.release.outputs.version }}', release)
         attach = step('Attach the arm64 package to the release')
         # Never interpolated into the shell command itself.
@@ -195,7 +195,7 @@ class ArmhfDebianPackage(unittest.TestCase):
 
     def test_the_release_attaches_it_between_the_draft_and_its_publication(self):
         release = job('release-armhf')
-        self.assertIn("if: needs.release.outputs.version != ''", release)
+        self.assertIn("if: always() && needs.release.result == 'success' && needs.release.outputs.version != ''\n", release)
         self.assertIn('ref: v${{ needs.release.outputs.version }}', release)
         # Never interpolated into the shell command itself.
         self.assertIn('VERSION: ${{ needs.release.outputs.version }}', step('Attach the armhf package to the release'))
@@ -354,12 +354,13 @@ class CiPassed(unittest.TestCase):
     def test_it_waits_for_every_other_non_apple_job(self):
         # A new non-Apple job left out here would not be required by the ruleset.
         jobs = set(re.findall(r'(?m)^  ([a-z-]+):$', WORKFLOW.split('\njobs:\n', 1)[1]))
-        later = {'ci-passed', 'release', 'release-arm', 'release-armhf', 'release-windows', 'release-ios'}
+        later = {'ci-passed', 'mac-checked', 'release', 'release-arm', 'release-armhf', 'release-windows', 'release-ios'}
         self.assertEqual(self.needs('ci-passed'), jobs - later - {'macos', 'ios'})
 
     def test_apple_jobs_gate_the_release_not_a_merge(self):
         self.assertFalse(self.needs('ci-passed') & {'macos', 'ios'})
-        self.assertLessEqual({'macos', 'ios'}, self.needs('release'))
+        self.assertEqual(self.needs('mac-checked'), {'macos', 'ios'})
+        self.assertIn('mac-checked', self.needs('release'))
 
     def test_it_is_the_name_the_ruleset_requires(self):
         self.assertRegex(job('ci-passed'), r'(?m)^    name: CI passed$')
@@ -374,11 +375,37 @@ class CiPassed(unittest.TestCase):
 
     def test_releases_wait_for_it_and_so_for_every_package(self):
         # Apple checks are advisory for a pull request, but not for a release.
-        self.assertEqual(self.needs('release'), {'ci-passed', 'macos', 'ios'})
+        self.assertEqual(self.needs('release'), {'ci-passed', 'mac-checked'})
         self.assertEqual(self.needs('release-arm'), {'release'})
         self.assertEqual(self.needs('release-armhf'), {'release'})
         # It publishes, so every other package must be attached before it.
         self.assertEqual(self.needs('release-ios'), {'release', 'release-arm', 'release-armhf', 'release-windows'})
+
+    def test_a_mac_owners_word_is_looked_for_whatever_became_of_the_apple_jobs(self):
+        body = job('mac-checked')
+        self.assertIn("    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'\n", body)
+        script = step("Ask the Apple jobs, or a Mac owner's sign-off")
+        self.assertIn('MACOS: ${{ needs.macos.result }}', script)
+        self.assertIn('IOS: ${{ needs.ios.result }}', script)
+        self.assertIn('python3 scripts/mac_signoff.py check "$GITHUB_SHA" "$MACOS" "$IOS"', script)
+        self.assertIn('"+refs/tags/mac/$GITHUB_SHA:refs/tags/mac/$GITHUB_SHA"', script)
+        self.assertNotIn('permissions:', body)
+
+    def test_a_signed_off_release_is_not_skipped_for_its_cancelled_apple_job(self):
+        # Without a status function in its condition a job is skipped when any
+        # job before it, however far back, did not succeed. With always() it
+        # must ask for each success it relies on itself.
+        for name in ['release', 'release-arm', 'release-armhf', 'release-windows', 'release-ios']:
+            condition = re.search(r'(?m)^    if: (.*(?:\n      .*)*)$', job(name))[1]
+            self.assertTrue(condition.replace('>-', '').strip().startswith('always() && '), name)
+            asked = set(re.findall(r"needs\.([a-z-]+)\.result == 'success'", condition))
+            self.assertEqual(asked, self.needs(name), name)
+            self.assertNotIn('||', condition, name)
+
+    def test_only_main_releases(self):
+        self.assertIn("github.ref == 'refs/heads/main' && github.event_name != 'pull_request'", job('release'))
+        for name in ['release-arm', 'release-armhf', 'release-windows', 'release-ios']:
+            self.assertIn("needs.release.outputs.version != ''", job(name), name)
 
 
 class WindowsRelease(unittest.TestCase):
@@ -444,7 +471,7 @@ class IosApp(unittest.TestCase):
         release = job('release')
         self.assertIn('version: ${{ steps.publish.outputs.version }}', release)
         self.assertIn('id: publish', step('Publish the checked main revision'))
-        self.assertIn("if: needs.release.outputs.version != ''", job('release-ios'))
+        self.assertIn("needs.release.outputs.version != ''", job('release-ios'))
 
     def test_the_release_app_is_built_from_the_tag(self):
         self.assertIn('ref: v${{ needs.release.outputs.version }}', job('release-ios'))
@@ -859,7 +886,7 @@ class WeeklyRelease(unittest.TestCase):
             trigger('release')
 
     def test_only_main_releases_and_never_from_a_pull_request(self):
-        self.assertIn("if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'\n", job('release'))
+        self.assertIn("&&\n      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'\n", job('release'))
 
     def test_the_release_script_knows_what_started_the_run(self):
         # release.sh reads GITHUB_EVENT_NAME, which Actions sets for every run.
