@@ -52,6 +52,8 @@ impl Term {
 				self.wrap_to_next_row();
 				self.cx = self.left_margin;
 				end = self.line_end() + 1;
+				// A double line's half may end left of the margin.
+				self.cx = self.cx.min(end.saturating_sub(width));
 			} else {
 				self.cx = end.saturating_sub(width);
 			}

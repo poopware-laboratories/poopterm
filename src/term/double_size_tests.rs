@@ -353,3 +353,44 @@ fn ed_1_at_the_last_column_of_a_double_line_erases_it_whole() {
 	feed(&mut t, "\x1b#6\x1b[2;1H\x1b#6\x1b[2;5H\x1b[1J");
 	assert_eq!(sizes(&t)[..2], [LineSize::Single, LineSize::Single]);
 }
+
+#[test]
+fn text_wraps_into_the_line_whose_half_ends_left_of_the_margin() {
+	for insert in ["", "\x1b[4h"] {
+		let mut t = Term::new(10, 1, Theme::from_kind(ThemeKind::Poop), "/".into());
+		feed(&mut t, &format!("\x1b#6\x1b[?69h\x1b[7;9s{insert}abcdef"));
+		assert_eq!(text(&t), ["abcdf"], "{insert:?}");
+		assert_eq!((t.cx, t.wrap_pending), (4, true), "{insert:?}");
+	}
+}
+
+#[test]
+fn wide_text_wraps_into_the_line_whose_half_ends_left_of_the_margin() {
+	for insert in ["", "\x1b[4h"] {
+		let mut t = Term::new(10, 1, Theme::from_kind(ThemeKind::Poop), "/".into());
+		feed(
+			&mut t,
+			&format!("\x1b#6\x1b[?69h\x1b[7;9s{insert}abcd\u{4f60}"),
+		);
+		let widths: Vec<u8> = t.grid[0].iter().map(|cell| cell.width).collect();
+		assert_eq!(widths, [1, 1, 1, 2, 0, 1, 1, 1, 1, 1], "{insert:?}");
+		assert_eq!((t.cx, t.wrap_pending), (4, true), "{insert:?}");
+	}
+}
+
+#[test]
+fn text_wraps_to_the_left_margin_of_a_single_line_below_a_double_one() {
+	for insert in ["", "\x1b[4h"] {
+		let mut t = terminal();
+		feed(
+			&mut t,
+			&format!("\x1b#6\x1b[?69h\x1b[7;9s{insert}abcdefghi"),
+		);
+		// The cursor starts left of the margin, so f to i go to row 2.
+		assert_eq!(
+			text(&t),
+			["abcde", "      fgh", "      i", ""],
+			"{insert:?}"
+		);
+	}
+}
