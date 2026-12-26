@@ -646,6 +646,19 @@ impl Term {
 			self.cy = 0;
 			self.wrap_pending = false;
 		}
+		self.keep_cursor_in_origin();
+	}
+
+	/// Origin mode keeps the cursor inside the margins. They may have moved
+	/// since the position now restored was saved.
+	pub(crate) fn keep_cursor_in_origin(&mut self) {
+		if !self.origin_mode {
+			return;
+		}
+		let cx = self.cx.clamp(self.left_margin, self.right_margin);
+		let cy = self.cy.clamp(self.scroll_top, self.scroll_bottom);
+		self.wrap_pending &= (cx, cy) == (self.cx, self.cy);
+		(self.cx, self.cy) = (cx, cy);
 	}
 
 	#[inline(always)]
